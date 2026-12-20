@@ -14,6 +14,37 @@ use ratash::lifecycle::{
 
 static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(target_os = "macos")]
+#[test]
+fn native_identity_preserves_v1_format_and_expires_when_the_peer_exits() {
+    use ratash::lifecycle::PsProcessInspector;
+    use std::process::{Command, Stdio};
+
+    let mut peer = Command::new("/bin/cat")
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("the fixture should wait on stdin");
+    let pid = peer.id();
+    let previous = Command::new("/bin/ps")
+        .args(["-o", "lstart=", "-p"])
+        .arg(pid.to_string())
+        .output()
+        .expect("the V1 process start value should be readable");
+    assert!(previous.status.success());
+    let expected = String::from_utf8_lossy(&previous.stdout);
+    for _ in 0..2 {
+        let actual = PsProcessInspector.identity(pid).expect("inspect live peer");
+        assert_eq!(actual.as_deref(), Some(expected.trim()));
+    }
+    assert!(peer.wait().expect("reap the fixture").success());
+    assert_eq!(
+        PsProcessInspector
+            .identity(pid)
+            .expect("inspect exited peer"),
+        None
+    );
+}
+
 struct TestDirectory {
     path: std::path::PathBuf,
 }

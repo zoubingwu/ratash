@@ -62,7 +62,7 @@
 - `src/ipc_runtime/client.rs` owns cancellable deadline-bounded request and streaming clients; `client_error.rs` owns safe client error translation; `server.rs` owns same-user authorization and the stoppable bounded Unix socket server; `stream.rs` owns bounded status and Core Log fan-out; `wire.rs` and `wire/status.rs` own private application DTO projections.
 - `src/frontend_ipc.rs` adapts status and Core Log streams for foreground clients with a count-and-byte-bounded delivery queue that preserves dropped and gap signals.
 - `src/cancellation.rs` owns the shared operation cancellation token and interrupt-registration boundary used to wake blocking foreground work.
-- `src/lifecycle.rs` owns state-root discovery, process identities, recoverable directory leases, instance records, and verified stale-socket cleanup.
+- `src/lifecycle.rs` owns state-root discovery, process identities, recoverable directory leases, instance records, and verified stale-socket cleanup. On macOS, check the kernel on each lookup and cache only the V1 start-time formatting keyed by PID and microsecond creation time.
 - `src/profile.rs` owns sanitized Subscription URLs, validated Profile Snapshots, Profile naming, catalog selection, and refresh revision checks.
 - `src/profile_source.rs` owns bounded HTTP(S) Profile downloads, redirect policy, metadata extraction, and safe download errors.
 - `src/persistence.rs` owns private content-addressed objects, recoverable transaction journals, the committed manifest pointer, and bounded reachability pruning after durable journal cleanup.

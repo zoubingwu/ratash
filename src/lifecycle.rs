@@ -89,19 +89,80 @@ pub struct PsProcessInspector;
 
 impl ProcessInspector for PsProcessInspector {
     fn identity(&self, pid: u32) -> io::Result<Option<String>> {
-        let output = Command::new("/bin/ps")
-            .args(["-o", "lstart=", "-p"])
-            .arg(pid.to_string())
-            .output()?;
-        if !output.status.success() {
+        #[cfg(target_os = "macos")]
+        return process_start::inspect(pid);
+        #[cfg(not(target_os = "macos"))]
+        ps_start_identity(pid)
+    }
+}
+
+fn ps_start_identity(pid: u32) -> io::Result<Option<String>> {
+    let output = Command::new("/bin/ps")
+        .args(["-o", "lstart=", "-p"])
+        .arg(pid.to_string())
+        .output()?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    let identity = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    Ok((!identity.is_empty()).then_some(identity))
+}
+
+#[cfg(target_os = "macos")]
+mod process_start {
+    use std::collections::VecDeque;
+    use std::io;
+    use std::sync::Mutex;
+
+    use proc_pidinfo::{Pid, ProcBSDInfo, proc_pidinfo};
+
+    #[derive(PartialEq)]
+    struct Instance {
+        pid: u32,
+        seconds: u64,
+        micros: u64,
+    }
+
+    fn instance(pid: u32) -> io::Result<Option<Instance>> {
+        let Some(info) = proc_pidinfo::<ProcBSDInfo>(Pid(pid))? else {
             return Ok(None);
+        };
+        if info.pbi_pid.0 != pid || info.pbi_start_tvsec == 0 || info.pbi_start_tvusec >= 1_000_000
+        {
+            return Err(io::ErrorKind::InvalidData.into());
         }
-        let identity = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        if identity.is_empty() {
-            Ok(None)
-        } else {
-            Ok(Some(identity))
+        Ok(Some(Instance {
+            pid,
+            seconds: info.pbi_start_tvsec,
+            micros: info.pbi_start_tvusec,
+        }))
+    }
+
+    pub(super) fn inspect(pid: u32) -> io::Result<Option<String>> {
+        // V1 leases and handshakes contain the formatted ps value. Cache only
+        // that formatting. The kernel must confirm the process on every lookup.
+        static FORMATTED: Mutex<VecDeque<(Instance, String)>> = Mutex::new(VecDeque::new());
+        let Some(start) = instance(pid)? else {
+            return super::ps_start_identity(pid);
+        };
+        let lock = || {
+            FORMATTED
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        };
+        if let Some((_, text)) = lock().iter().find(|(key, _)| key == &start) {
+            return Ok(Some(text.clone()));
         }
+        let Some(text) = super::ps_start_identity(pid)? else {
+            return Ok(None);
+        };
+        if instance(pid)?.as_ref() != Some(&start) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
+        let mut cache = lock();
+        cache.push_front((start, text.clone()));
+        cache.truncate(8);
+        Ok(Some(text))
     }
 }
 
