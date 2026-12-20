@@ -25,7 +25,7 @@ export function searchField(model: Model) {
   };
 }
 
-// The native List owns geometry. Retain the first page plus a sliding three-page window.
+// The native List owns geometry. Cache the visible pages and one on either side.
 export function windowed<Row, Page extends { rows: Row[]; total: number }>(
   key: () => string,
   reload: () => string,
@@ -44,8 +44,14 @@ export function windowed<Row, Page extends { rows: Row[]; total: number }>(
   let priorKey = "";
   let priorReload = "";
   let first = 0;
+  let last = 0;
+  let visibleCount = 1;
   let size = 1;
   let inFlight = new Set<number>();
+
+  function nearby(offset: number) {
+    return offset >= first - size && offset <= last + size;
+  }
 
   function load(index: number) {
     const start = Math.floor(index / size) * size;
@@ -55,10 +61,10 @@ export function windowed<Row, Page extends { rows: Row[]; total: number }>(
     inFlight.add(start);
     void fetch(start, false)
       .then((page) => {
-        if (sequence !== token || Math.abs(start - first) > size) return;
+        if (sequence !== token || !nearby(start)) return;
         cache.update((current) => {
           const next = new Map(current);
-          for (const offset of current.keys()) if (Math.abs(offset - first) > size) next.delete(offset);
+          for (const offset of current.keys()) if (!nearby(offset)) next.delete(offset);
           next.set(start, page.rows);
           return next;
         });
@@ -69,14 +75,18 @@ export function windowed<Row, Page extends { rows: Row[]; total: number }>(
       .finally(() => {
         if (sequence !== token) return;
         inFlight.delete(start);
-        if (!error() && Math.abs(start - first) > size) move(first);
+        if (!error()) fill();
       });
   }
-  function move(index: number) {
-    first = Math.floor(index / size) * size;
-    load(first);
-    load(first + size);
+  function fill() {
+    for (let start = first; start <= last && inFlight.size < 3; start += size) load(start);
+    load(last + size);
     if (first) load(first - size);
+  }
+  function move(start: number, end: number) {
+    first = Math.floor(start / size) * size;
+    last = Math.floor(end / size) * size;
+    fill();
   }
   effect(() => {
     updated();
@@ -99,23 +109,33 @@ export function windowed<Row, Page extends { rows: Row[]; total: number }>(
             if (refresh && priorReload === revision) updated.update((n) => n + 1);
             return;
           }
-          const offset = reset || first >= result.total ? 0 : first;
-          const visible = offset ? await fetch(offset, false) : result;
-          if (token !== sequence) return;
+          const nextSize = Math.max(1, result.rows.length);
+          const resetScroll = reset || first >= result.total;
+          const start = resetScroll ? 0 : first;
+          // Sorting does not change the viewable indices. Populate the entire
+          // viewport before swapping rows even if no new layout event arrives.
+          const end = Math.min(result.total, resetScroll ? visibleCount : last + 1);
+          const pages = new Map<number, Row[]>();
+          for (let index = start; index < end; index += nextSize) {
+            const page = index === 0 ? result : await fetch(index, false);
+            if (token !== sequence) return;
+            pages.set(index, page.rows);
+          }
           priorKey = request;
-          size = Math.max(1, result.rows.length);
-          if (reset || first >= result.total) {
+          size = nextSize;
+          if (resetScroll) {
             first = 0;
+            last = Math.floor(Math.max(0, end - 1) / size) * size;
             list?.scrollTo({ y: 0, animated: false });
           }
           batch(() => {
-            cache.set(new Map([[offset, visible.rows]]));
+            cache.set(pages);
             head.set(result);
             error.set("");
             loading.set(false);
             refreshing.set(false);
           });
-          move(first);
+          fill();
         } catch (e) {
           if (refresh && priorReload === revision) priorReload = "";
           if (token === sequence) {
@@ -144,11 +164,14 @@ export function windowed<Row, Page extends { rows: Row[]; total: number }>(
     },
     row: (index: number) => cache().get(Math.floor(index / size) * size)?.[index % size],
     view: (event: { viewableItems: { index: number }[] }) => {
-      const index = event.viewableItems[0]?.index;
-      if (index !== undefined) untracked(() => move(index));
+      const items = event.viewableItems;
+      if (items.length) {
+        visibleCount = items.length;
+        untracked(() => move(items[0].index, items[items.length - 1].index));
+      }
     },
     scroll: (index: number) => {
-      move(index);
+      if (index < first || index >= last + size) move(index, index);
       list?.scrollToIndex({ index, animated: false, viewPosition: 0.4 });
     },
   };

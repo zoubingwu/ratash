@@ -50,8 +50,17 @@ test("The last of 10,000 nodes and 20,000 rules is reachable without rendering e
   const app = await open("./Scale.tsx", window);
   await app.waitFor("10000 nodes");
   expect(app.shows("id:node-9999")).toBe(false);
+  await app.setViewport(2576, 1510);
+  const lowerCard = () => app.accessibility("id:node-228")?.name;
+  await app.waitUntil(() => !!lowerCard()?.includes("228"));
+  const original = lowerCard();
+  await app.press("id:sort");
+  await app.waitUntil(() => !!lowerCard() && lowerCard() !== original);
+  await app.press("id:sort");
+  await app.waitUntil(() => lowerCard() === original);
   await app.keyboard.press("End");
-  await app.waitFor("id:node-9999");
+  await app.waitUntil(() => !!app.accessibility("id:node-9999")?.name?.includes("9999"));
+  await app.setViewport(window.width, window.height);
   await app.type("id:search", "9999");
   await app.waitFor("1 node");
   expect(app.accessibility("id:node-0")?.name).toContain("9999");
