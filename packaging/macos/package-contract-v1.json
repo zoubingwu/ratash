@@ -3,7 +3,9 @@
   "package_identifier": "io.ratash",
   "service_label": "io.ratash.core-runtime",
   "mihomo_version": "v1.19.28",
+  "minimum_macos_version": "14.0",
   "paths": {
+    "desktop": "/Applications/Ratash.app",
     "cli": "/usr/local/bin/ratash",
     "service_executable": "/Library/PrivilegedHelperTools/ratash-core-runtime",
     "service_plist": "/Library/LaunchDaemons/io.ratash.core-runtime.plist",

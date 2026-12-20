@@ -6,6 +6,16 @@ script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 package="$script_dir/$package_name"
 checksum="$package.sha256"
 
+system_version=$(/usr/bin/sw_vers -productVersion)
+if [ "${system_version%%.*}" -lt 14 ]; then
+    echo 'Ratash requires macOS 14 or later.' >&2
+    exit 1
+fi
+if /usr/bin/pgrep -f '^/Applications/Ratash[.]app/Contents/MacOS/Ratash([[:space:]]|$)' >/dev/null; then
+    echo 'Quit Ratash from the menu bar and try again.' >&2
+    exit 1
+fi
+
 case "$package_name" in
     *-aarch64-apple-darwin-*) expected_machine='arm64' ;;
     *-x86_64-apple-darwin-*) expected_machine='x86_64' ;;
@@ -33,8 +43,10 @@ fi
 )
 
 /usr/bin/sudo -v
+restart=false
 if [ -x /usr/local/bin/ratash ]; then
-    /usr/local/bin/ratash stop --json
+    stopped=$(/usr/local/bin/ratash stop --json)
+    restart=$(printf '%s' "$stopped" | /usr/bin/plutil -extract data.changed raw -o - -)
 fi
 
 owner_uid=$(/usr/bin/id -u)
@@ -46,6 +58,7 @@ owner_uid=$(/usr/bin/id -u)
 
 /usr/local/bin/ratash --version
 /usr/bin/sudo /bin/launchctl print 'system/io.ratash.core-runtime' >/dev/null
-/usr/local/bin/ratash start --json
-
-echo 'Ratash was installed and started.'
+if [ "$restart" = true ]; then
+    /usr/local/bin/ratash start --json
+fi
+echo 'Ratash is installed. Open Ratash in Applications.'

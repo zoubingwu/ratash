@@ -2,13 +2,14 @@
 set -eu
 
 usage() {
-    echo 'usage: package-macos.sh --version VERSION --target TARGET --ratash PATH --mihomo PATH --mihomo-sha256 SHA256 --mihomo-license PATH --geodata-directory DIRECTORY --geodata-manifest PATH --geodata-license PATH (--output DIRECTORY | --stage-only DIRECTORY) [--application-identity IDENTITY] [--installer-identity IDENTITY]' >&2
+    echo 'usage: package-macos.sh --version VERSION --target TARGET --ratash PATH --app PATH --mihomo PATH --mihomo-sha256 SHA256 --mihomo-license PATH --geodata-directory DIRECTORY --geodata-manifest PATH --geodata-license PATH (--output DIRECTORY | --stage-only DIRECTORY) [--application-identity IDENTITY] [--installer-identity IDENTITY]' >&2
     exit 2
 }
 
 version=''
 target=''
 ratash=''
+app=''
 mihomo=''
 mihomo_sha256=''
 mihomo_license=''
@@ -22,7 +23,7 @@ installer_identity=''
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --version|--target|--ratash|--mihomo|--mihomo-sha256|--mihomo-license|--geodata-directory|--geodata-manifest|--geodata-license|--output|--stage-only|--application-identity|--installer-identity)
+        --version|--target|--ratash|--app|--mihomo|--mihomo-sha256|--mihomo-license|--geodata-directory|--geodata-manifest|--geodata-license|--output|--stage-only|--application-identity|--installer-identity)
             [ "$#" -ge 2 ] || usage
             option=$1
             value=$2
@@ -31,6 +32,7 @@ while [ "$#" -gt 0 ]; do
                 --version) version=$value ;;
                 --target) target=$value ;;
                 --ratash) ratash=$value ;;
+                --app) app=$value ;;
                 --mihomo) mihomo=$value ;;
                 --mihomo-sha256) mihomo_sha256=$value ;;
                 --mihomo-license) mihomo_license=$value ;;
@@ -49,6 +51,7 @@ done
 
 [ -n "$version" ] || usage
 [ -n "$ratash" ] || usage
+[ -n "$app" ] || usage
 [ -n "$mihomo" ] || usage
 [ -n "$mihomo_sha256" ] || usage
 [ -n "$mihomo_license" ] || usage
@@ -56,7 +59,8 @@ done
 [ -n "$geodata_manifest" ] || usage
 [ -n "$geodata_license" ] || usage
 case "$target" in
-    aarch64-apple-darwin|x86_64-apple-darwin) ;;
+    aarch64-apple-darwin) architecture='arm64' ;;
+    x86_64-apple-darwin) architecture='x86_64' ;;
     *) usage ;;
 esac
 case "$version" in
@@ -175,6 +179,21 @@ verify_geodata_asset 1 'Country.mmdb'
 verify_geodata_asset 2 'GeoIP.dat'
 verify_geodata_asset 3 'GeoSite.dat'
 
+if [ ! -d "$app" ] || [ -L "$app" ] || [ ! -x "$app/Contents/MacOS/Ratash" ] ||
+   [ ! -f "$app/Contents/Info.plist" ] || [ ! -f "$app/Contents/Resources/nsh/bundle.nshc" ] ||
+   [ -n "$(/usr/bin/find "$app" ! -type d ! -type f -print -quit)" ]; then
+    echo 'The Ratash desktop bundle is incomplete or contains unsupported files.' >&2
+    exit 1
+fi
+if [ -n "$output" ]; then
+    /usr/bin/lipo "$app/Contents/MacOS/Ratash" -verify_arch "$architecture"
+    [ "$(/usr/bin/plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = 'io.ratash.desktop' ] &&
+    [ "$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version" ] || {
+        echo 'The desktop identity or version does not match the installer.' >&2
+        exit 1
+    }
+fi
+
 work_dir=$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/ratash-package.XXXXXX")
 cleanup() {
     if [ -n "$work_dir" ] && [ -d "$work_dir" ]; then
@@ -187,6 +206,7 @@ stage="$work_dir/stage"
 payload="$stage/payload"
 package_scripts="$stage/scripts"
 /bin/mkdir -p \
+    "$payload/Applications" \
     "$payload/usr/local/bin" \
     "$payload/usr/local/share/man/man1" \
     "$payload/usr/local/share/bash-completion/completions" \
@@ -201,6 +221,8 @@ package_scripts="$stage/scripts"
     "$payload/Library/Application Support/ratash/share/geodata" \
     "$package_scripts"
 
+desktop="$payload/Applications/Ratash.app"
+/bin/cp -R "$app" "$desktop"
 /usr/bin/install -m 0755 "$ratash" "$payload/usr/local/bin/ratash"
 /usr/bin/install -m 0755 "$ratash" "$payload/Library/PrivilegedHelperTools/ratash-core-runtime"
 /usr/bin/install -m 0755 "$mihomo" "$payload/Library/Application Support/ratash/bin/ratash-mihomo"
@@ -226,9 +248,12 @@ done
 /usr/bin/install -m 0644 "$project_root/fixtures/release/benchmark-metadata-v1.json" "$payload/usr/local/share/ratash/release/benchmark-metadata-v1.json"
 /usr/bin/install -m 0644 "$project_root/packaging/macos/package-contract-v1.json" "$payload/usr/local/share/ratash/release/package-contract-v1.json"
 /usr/bin/install -m 0644 "$geodata_manifest" "$payload/usr/local/share/ratash/release/geodata-manifest.json"
+/usr/bin/sed "s/@ARCH@/$architecture/g" "$project_root/packaging/macos/scripts/preinstall" >"$package_scripts/preinstall"
+/bin/chmod 0755 "$package_scripts/preinstall"
 /usr/bin/install -m 0755 "$project_root/packaging/macos/scripts/postinstall" "$package_scripts/postinstall"
 
 if [ -n "$application_identity" ]; then
+    /usr/bin/codesign --force --options runtime --timestamp --sign "$application_identity" "$desktop"
     /usr/bin/codesign --force --options runtime --timestamp --identifier 'ratash' --sign "$application_identity" "$payload/usr/local/bin/ratash"
     /usr/bin/codesign --force --options runtime --timestamp --identifier 'io.ratash.core-runtime' --sign "$application_identity" "$payload/Library/PrivilegedHelperTools/ratash-core-runtime"
     /usr/bin/codesign --force --options runtime --timestamp --identifier 'mihomo' --sign "$application_identity" "$payload/Library/Application Support/ratash/bin/ratash-mihomo"
@@ -243,6 +268,7 @@ if [ -n "$stage_only" ]; then
     exit 0
 fi
 
+/usr/bin/codesign --verify --strict --deep "$desktop"
 /bin/mkdir -p "$output"
 unsigned_package="$work_dir/ratash-$version-$target-unsigned.pkg"
 final_package="$output/ratash-$version-$target.pkg"
@@ -250,6 +276,8 @@ final_package="$output/ratash-$version-$target.pkg"
 [ ! -e "$final_package.sha256" ] || { echo 'Output checksum already exists.' >&2; exit 1; }
 /usr/bin/pkgbuild \
     --root "$payload" \
+    --component-plist "$project_root/packaging/macos/component.plist" \
+    --compression latest --min-os-version 14.0 \
     --scripts "$package_scripts" \
     --identifier 'io.ratash' \
     --version "$version" \

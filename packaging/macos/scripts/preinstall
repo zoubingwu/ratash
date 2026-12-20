@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+
+version=$(/usr/bin/sw_vers -productVersion)
+if [ "${version%%.*}" -lt 14 ]; then
+    echo 'Ratash requires macOS 14 or later.' >&2
+    exit 1
+fi
+if [ "$(/usr/bin/uname -m)" != '@ARCH@' ]; then
+    echo 'This Ratash package requires @ARCH@.' >&2
+    exit 1
+fi
+
+desktop='/Applications/Ratash.app'
+if [ -L "$desktop" ] || { [ -e "$desktop" ] &&
+    [ "$(/usr/bin/plutil -extract CFBundleIdentifier raw "$desktop/Contents/Info.plist" 2>/dev/null)" != 'io.ratash.desktop' ]; }; then
+    echo 'An unrecognized app occupies /Applications/Ratash.app. Move it before installing.' >&2
+    exit 1
+fi
+
+if /usr/bin/pgrep -f '^/Applications/Ratash[.]app/Contents/MacOS/Ratash([[:space:]]|$)' >/dev/null; then
+    echo 'Quit Ratash from the menu bar before upgrading.' >&2
+    exit 1
+fi
+if /usr/bin/pgrep -f '^/usr/local/bin/ratash __supervisor([[:space:]]|$)' >/dev/null; then
+    echo 'Stop TUN before replacing a running Ratash installation.' >&2
+    exit 1
+fi

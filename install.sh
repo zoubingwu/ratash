@@ -92,6 +92,17 @@ require_macos_user() {
         || fail 'Run this script as your normal macOS user. It will request sudo itself.'
 }
 
+require_supported_system() {
+    system_version=$(/usr/bin/sw_vers -productVersion)
+    [ "${system_version%%.*}" -ge 14 ] || fail 'Ratash requires macOS 14 or later.'
+}
+
+require_desktop_closed() {
+    if /usr/bin/pgrep -f '^/Applications/Ratash[.]app/Contents/MacOS/Ratash([[:space:]]|$)' >/dev/null; then
+        fail 'Quit Ratash from the menu bar and try again.'
+    fi
+}
+
 release_target() {
     case "$(/usr/bin/uname -m)" in
         arm64) echo 'aarch64-apple-darwin' ;;
@@ -118,8 +129,10 @@ acquire_privileges() {
 }
 
 stop_ratash() {
+    restart=false
     if [ -x "$ratash_binary" ]; then
-        /usr/local/bin/ratash stop --json
+        stopped=$(/usr/local/bin/ratash stop --json)
+        restart=$(printf '%s' "$stopped" | /usr/bin/plutil -extract data.changed raw -o - -)
     fi
 }
 
@@ -138,6 +151,7 @@ verify_installation() {
     installed=$(installed_version)
     [ "$installed" = "$expected_version" ] \
         || fail "The installed package reports version ${installed:-unknown}; expected $expected_version."
+    [ -x /Applications/Ratash.app/Contents/MacOS/Ratash ] || fail 'The Ratash app is missing.'
     /usr/local/bin/ratash --version
     /usr/bin/sudo /bin/launchctl print 'system/io.ratash.core-runtime' >/dev/null
 }
@@ -151,7 +165,7 @@ has_installed_uninstaller() {
 }
 
 ratash_artifact_exists() {
-    [ -e "$ratash_binary" ]
+    [ -e "$ratash_binary" ] || [ -d /Applications/Ratash.app ]
 }
 
 run_uninstaller() {
@@ -167,6 +181,7 @@ install_release() {
         fail 'Ratash is not installed. Run the install command first.'
     fi
 
+    require_supported_system
     target=$(release_target)
     temporary_directory=$(make_temporary_directory)
     progress 'Checking for the latest release...'
@@ -187,6 +202,7 @@ install_release() {
     download "$asset_url.sha256" "$checksum"
     progress 'Verifying the downloaded package...'
     verify_package "$package_name" "$temporary_directory"
+    require_desktop_closed
     progress 'Requesting administrator access...'
     acquire_privileges
     progress 'Preparing the current service...'
@@ -195,9 +211,13 @@ install_release() {
     install_package "$package"
     progress 'Verifying the installation...'
     verify_installation "$version"
-    progress 'Starting the service...'
-    start_ratash >/dev/null
-    echo "Ratash $version is installed and running."
+    if [ "$restart" = true ]; then
+        progress 'Starting the service...'
+        start_ratash >/dev/null
+        echo "Ratash $version is installed and running."
+    else
+        echo "Ratash $version is installed. Open Ratash in Applications to get started."
+    fi
 }
 
 uninstall_ratash() {
@@ -209,6 +229,7 @@ uninstall_ratash() {
         fail 'The installed Ratash uninstaller is unavailable. Reinstall Ratash, then uninstall it.'
     fi
 
+    require_desktop_closed
     progress 'Requesting administrator access...'
     acquire_privileges
     progress 'Stopping the service...'

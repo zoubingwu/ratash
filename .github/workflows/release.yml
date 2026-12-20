@@ -46,6 +46,10 @@ jobs:
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked --all-targets
           cargo run --locked --example generate-release-assets -- --check
+      - name: Check and build the Native Shell desktop
+        run: |
+          ./scripts/desktop-macos.sh check
+          ./scripts/desktop-macos.sh build
       - name: Build Ratash
         run: cargo build --locked --release --no-default-features --features local-unsigned --target "${{ matrix.target }}"
       - name: Download and verify the pinned Mihomo Core
@@ -110,6 +114,7 @@ jobs:
             --version '${{ steps.release.outputs.version }}' \
             --target '${{ matrix.target }}' \
             --ratash 'target/${{ matrix.target }}/release/ratash' \
+            --app 'target/desktop/Ratash.app' \
             --mihomo "$RUNNER_TEMP/mihomo" \
             --mihomo-sha256 "$(shasum -a 256 "$RUNNER_TEMP/mihomo" | awk '{print $1}')" \
             --mihomo-license "$RUNNER_TEMP/Mihomo-GPL-3.0.txt" \

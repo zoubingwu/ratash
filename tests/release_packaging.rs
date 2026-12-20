@@ -98,6 +98,8 @@ fn release_contract_pins_both_macos_installers_and_core_artifacts() {
 
     assert_eq!(package["schema_version"], 1);
     assert_eq!(package["package_identifier"], "io.ratash");
+    assert_eq!(package["minimum_macos_version"], "14.0");
+    assert_eq!(package["paths"]["desktop"], "/Applications/Ratash.app");
     assert_eq!(package["service_label"], "io.ratash.core-runtime");
     assert_eq!(package["mihomo_version"], product["mihomo_version"]);
     assert_eq!(
@@ -165,7 +167,7 @@ fn package_staging_contains_the_complete_installation_contract() {
     let ratash = fixture.path.join("ratash");
     let mihomo = fixture.path.join("mihomo");
     let mihomo_license = fixture.path.join("Mihomo-GPL-3.0.txt");
-    let geodata = write_geodata_fixture(&fixture.path);
+    let assets = write_package_assets(&fixture.path);
     fs::write(&ratash, b"fixture ratash executable")
         .expect("fixture Ratash executable should be written");
     fs::write(&mihomo, b"fixture Mihomo executable")
@@ -189,7 +191,7 @@ fn package_staging_contains_the_complete_installation_contract() {
         .args(["--mihomo-sha256", &digest])
         .arg("--mihomo-license")
         .arg(&mihomo_license);
-    add_geodata_arguments(&mut command, &geodata);
+    add_package_assets(&mut command, &assets);
     let output = command
         .arg("--stage-only")
         .arg(&stage)
@@ -203,6 +205,7 @@ fn package_staging_contains_the_complete_installation_contract() {
     );
 
     for executable in [
+        "payload/Applications/Ratash.app/Contents/MacOS/Ratash",
         "payload/usr/local/bin/ratash",
         "payload/Library/PrivilegedHelperTools/ratash-core-runtime",
         "payload/Library/Application Support/ratash/bin/ratash-mihomo",
@@ -214,6 +217,8 @@ fn package_staging_contains_the_complete_installation_contract() {
     }
 
     for asset in [
+        "payload/Applications/Ratash.app/Contents/Info.plist",
+        "payload/Applications/Ratash.app/Contents/Resources/nsh/bundle.nshc",
         "payload/usr/local/share/man/man1/ratash.1",
         "payload/usr/local/share/man/man1/ratash-profile-add.1",
         "payload/usr/local/share/bash-completion/completions/ratash",
@@ -233,11 +238,12 @@ fn package_staging_contains_the_complete_installation_contract() {
         "payload/Library/Application Support/ratash/share/geodata/GeoIP.dat",
         "payload/Library/Application Support/ratash/share/geodata/GeoSite.dat",
         "payload/Library/LaunchDaemons/io.ratash.core-runtime.plist",
+        "scripts/preinstall",
         "scripts/postinstall",
     ] {
         let path = stage.join(asset);
         assert!(path.is_file(), "missing {}", path.display());
-        let expected_mode = if asset == "scripts/postinstall" {
+        let expected_mode = if asset.starts_with("scripts/") {
             0o755
         } else {
             0o644
@@ -277,7 +283,7 @@ fn package_builder_rejects_missing_symlinked_and_changed_geodata_assets() {
     let ratash = fixture.path.join("ratash");
     let mihomo = fixture.path.join("mihomo");
     let mihomo_license = fixture.path.join("Mihomo-GPL-3.0.txt");
-    let geodata = write_geodata_fixture(&fixture.path);
+    let assets = write_package_assets(&fixture.path);
     fs::write(&ratash, b"fixture ratash executable")
         .expect("fixture Ratash executable should be written");
     fs::write(&mihomo, b"fixture Mihomo executable")
@@ -298,7 +304,7 @@ fn package_builder_rejects_missing_symlinked_and_changed_geodata_assets() {
             .args(["--mihomo-sha256", &mihomo_digest])
             .arg("--mihomo-license")
             .arg(&mihomo_license);
-        add_geodata_arguments(&mut command, &geodata);
+        add_package_assets(&mut command, &assets);
         if !allow_custom_manifest {
             command.env_remove("RATASH_TEST_ALLOW_CUSTOM_GEODATA_MANIFEST");
         }
@@ -316,7 +322,7 @@ fn package_builder_rejects_missing_symlinked_and_changed_geodata_assets() {
             .contains("Geo data manifest identity does not match the bundled catalog")
     );
 
-    let country = geodata.directory.join("Country.mmdb");
+    let country = assets.directory.join("Country.mmdb");
     let original_country = fs::read(&country).expect("fixture Country database should be readable");
     let mut changed_country = original_country.clone();
     changed_country[0] ^= 0xff;
@@ -329,7 +335,7 @@ fn package_builder_rejects_missing_symlinked_and_changed_geodata_assets() {
     );
 
     fs::write(&country, original_country).expect("fixture Country database should be restored");
-    let geoip = geodata.directory.join("GeoIP.dat");
+    let geoip = assets.directory.join("GeoIP.dat");
     let geoip_target = fixture.path.join("GeoIP.dat.target");
     fs::rename(&geoip, &geoip_target).expect("fixture GeoIP database should move");
     symlink(&geoip_target, &geoip).expect("fixture GeoIP symlink should be created");
@@ -571,31 +577,24 @@ fn public_installer_executes_lifecycle_branches_in_order() {
     ]
     .join("\n")
         + "\n";
-    for scenario in ["install", "older-version-update"] {
+    for scenario in ["install", "stopped-update", "older-version-update"] {
         let (output, trace) = run_public_installer_scenario(scenario);
         assert!(
             output.status.success(),
             "{scenario}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert_eq!(trace, expected_install, "{scenario}");
-        assert_eq!(
-            String::from_utf8_lossy(&output.stdout),
-            [
-                "Ratash: Checking for the latest release...",
-                "Ratash: Downloading version 9.8.7 for this Mac...",
-                "Ratash: Verifying the downloaded package...",
-                "Ratash: Requesting administrator access...",
-                "Ratash: Preparing the current service...",
-                "Ratash: Installing version 9.8.7...",
-                "Ratash: Verifying the installation...",
-                "Ratash: Starting the service...",
-                "Ratash 9.8.7 is installed and running.",
-                "",
-            ]
-            .join("\n"),
-            "{scenario}"
-        );
+        let restarted = scenario == "older-version-update";
+        let expected = if restarted {
+            &expected_install
+        } else {
+            expected_install.trim_end_matches("start\n")
+        };
+        assert_eq!(trace, expected, "{scenario}");
+        let output = String::from_utf8_lossy(&output.stdout);
+        assert!(output.contains("Installing version 9.8.7..."));
+        assert_eq!(output.contains("installed and running"), restarted);
+        assert_eq!(output.contains("Open Ratash in Applications"), !restarted);
     }
 
     for scenario in ["same-version-install", "same-version-update"] {
@@ -658,7 +657,7 @@ fn package_builder_rejects_a_custom_manifest_for_installable_output() {
     let ratash = fixture.path.join("ratash");
     let mihomo = fixture.path.join("mihomo");
     let mihomo_license = fixture.path.join("Mihomo-GPL-3.0.txt");
-    let geodata = write_geodata_fixture(&fixture.path);
+    let assets = write_package_assets(&fixture.path);
     fs::write(&ratash, b"#!/bin/sh\nexit 0\n").expect("fixture Ratash should be written");
     fs::write(&mihomo, b"#!/bin/sh\nexit 0\n").expect("fixture Mihomo should be written");
     fs::write(&mihomo_license, b"fixture GPL-3.0 license")
@@ -680,7 +679,7 @@ fn package_builder_rejects_a_custom_manifest_for_installable_output() {
         .args(["--mihomo-sha256", &digest])
         .arg("--mihomo-license")
         .arg(&mihomo_license);
-    add_geodata_arguments(&mut command, &geodata);
+    add_package_assets(&mut command, &assets);
     let output = command
         .arg("--output")
         .arg(&output_directory)
@@ -877,10 +876,12 @@ fn package_scripts_are_valid_posix_shell() {
         "install.sh",
         "scripts/package-macos.sh",
         "scripts/package-local-macos.sh",
+        "scripts/desktop-macos.sh",
         "scripts/validate-pinned-mihomo-geodata.sh",
         "scripts/capture-release-benchmarks-macos.sh",
         "scripts/macos-release-resource-probe.sh",
         "packaging/macos/install-local.sh",
+        "packaging/macos/scripts/preinstall",
         "packaging/macos/scripts/postinstall",
         "packaging/macos/uninstall.sh",
         "scripts/publish-cloudflare-r2.sh",
@@ -910,6 +911,8 @@ fn local_and_release_builds_verify_and_pass_pinned_geodata() {
         "failed size verification",
         "failed SHA-256 verification",
         "validate-pinned-mihomo-geodata.sh",
+        "desktop-macos.sh",
+        "--app",
         "--geodata-directory",
         "--geodata-manifest",
         "--geodata-license",
@@ -927,6 +930,8 @@ fn local_and_release_builds_verify_and_pass_pinned_geodata() {
         "Validate the pinned Geo data with Mihomo",
         "./scripts/validate-pinned-mihomo-geodata.sh",
         "fixtures/mihomo/v1.19.28/geodata-manifest.json",
+        "desktop-macos.sh",
+        "--app",
         "--geodata-directory",
         "--geodata-manifest",
         "--geodata-license",
@@ -992,7 +997,7 @@ fn package_builder_rejects_partial_signing_configuration_before_staging() {
     let ratash = fixture.path.join("ratash");
     let mihomo = fixture.path.join("mihomo");
     let mihomo_license = fixture.path.join("Mihomo-GPL-3.0.txt");
-    let geodata = write_geodata_fixture(&fixture.path);
+    let assets = write_package_assets(&fixture.path);
     fs::write(&ratash, b"fixture ratash").expect("fixture Ratash should be written");
     fs::write(&mihomo, b"fixture mihomo").expect("fixture Mihomo should be written");
     fs::write(&mihomo_license, b"fixture license")
@@ -1011,7 +1016,7 @@ fn package_builder_rejects_partial_signing_configuration_before_staging() {
         .args(["--mihomo-sha256", &digest])
         .arg("--mihomo-license")
         .arg(&mihomo_license);
-    add_geodata_arguments(&mut command, &geodata);
+    add_package_assets(&mut command, &assets);
     let output = command
         .args(["--application-identity", "fixture identity"])
         .arg("--stage-only")
@@ -1109,6 +1114,9 @@ installed_version() {
     esac
 }
 
+require_supported_system() { :; }
+require_desktop_closed() { :; }
+
 release_target() {
     echo 'aarch64-apple-darwin'
 }
@@ -1138,6 +1146,8 @@ acquire_privileges() {
 
 stop_ratash() {
     record 'stop'
+    restart=false
+    if [ "$scenario" = 'older-version-update' ]; then restart=true; fi
     printf '{"data":{"status":"fixture stop lifecycle JSON"}}\n'
     [ "$scenario" != 'stop-failure' ] || return 42
 }
@@ -1169,7 +1179,7 @@ run_uninstaller() {
 
 case "$scenario" in
     install | same-version-install | stop-failure) install_release install ;;
-    older-version-update | same-version-update | missing-update) install_release update ;;
+    older-version-update | stopped-update | same-version-update | missing-update) install_release update ;;
     uninstall | absent-uninstall) uninstall_ratash ;;
     *) exit 64 ;;
 esac
@@ -1212,13 +1222,14 @@ fn hex_digest(content: &[u8]) -> String {
         .collect()
 }
 
-struct GeodataFixture {
+struct PackageAssets {
+    desktop: PathBuf,
     directory: PathBuf,
     manifest: PathBuf,
     license: PathBuf,
 }
 
-fn write_geodata_fixture(root: &Path) -> GeodataFixture {
+fn write_package_assets(root: &Path) -> PackageAssets {
     let directory = root.join("geodata");
     fs::create_dir(&directory).expect("fixture Geo data directory should be created");
     let assets = [
@@ -1277,16 +1288,28 @@ fn write_geodata_fixture(root: &Path) -> GeodataFixture {
     let license = root.join("MetaCubeX-meta-rules-dat-GPL-3.0.txt");
     fs::write(&license, b"fixture GPL-3.0-only license")
         .expect("fixture Geo data license should be written");
-    GeodataFixture {
+    let desktop = root.join("Ratash.app");
+    let contents = desktop.join("Contents");
+    fs::create_dir_all(contents.join("MacOS")).unwrap();
+    fs::create_dir_all(contents.join("Resources/nsh")).unwrap();
+    fs::write(contents.join("Info.plist"), b"fixture metadata").unwrap();
+    fs::write(contents.join("Resources/nsh/bundle.nshc"), b"fixture UI").unwrap();
+    let executable = contents.join("MacOS/Ratash");
+    fs::write(&executable, b"fixture desktop").unwrap();
+    set_mode(&executable, 0o755);
+    PackageAssets {
+        desktop,
         directory,
         manifest,
         license,
     }
 }
 
-fn add_geodata_arguments(command: &mut Command, fixture: &GeodataFixture) {
+fn add_package_assets(command: &mut Command, fixture: &PackageAssets) {
     command
         .env("RATASH_TEST_ALLOW_CUSTOM_GEODATA_MANIFEST", "1")
+        .arg("--app")
+        .arg(&fixture.desktop)
         .arg("--geodata-directory")
         .arg(&fixture.directory)
         .arg("--geodata-manifest")

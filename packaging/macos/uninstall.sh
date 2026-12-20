@@ -6,6 +6,15 @@ if [ "$(/usr/bin/id -u)" -ne 0 ]; then
     exit 1
 fi
 
+desktop='/Applications/Ratash.app'
+if [ -e "$desktop" ]; then
+    if [ -L "$desktop" ] || [ "$(/usr/bin/plutil -extract CFBundleIdentifier raw "$desktop/Contents/Info.plist")" != 'io.ratash.desktop' ]; then
+        echo 'An unrecognized app occupies /Applications/Ratash.app. Move it before uninstalling.' >&2
+        exit 1
+    fi
+    /bin/rm -rf -- "$desktop"
+fi
+
 SERVICE_LABEL='io.ratash.core-runtime'
 /bin/launchctl bootout "system/$SERVICE_LABEL" >/dev/null 2>&1 || true
 

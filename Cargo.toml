@@ -16,6 +16,12 @@ path = "src/main.rs"
 default = []
 local-unsigned = []
 
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
 [dependencies]
 async-trait = "0.1"
 clap = { version = "4", features = ["derive"] }

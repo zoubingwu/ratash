@@ -77,6 +77,7 @@ cleanup() {
 }
 trap cleanup EXIT HUP INT TERM
 
+"$project_root/scripts/desktop-macos.sh" build
 contract="$project_root/packaging/macos/package-contract-v1.json"
 url=$(jq -r ".targets[\"$target\"].url" "$contract")
 expected=$(jq -r ".targets[\"$target\"].sha256" "$contract")
@@ -153,6 +154,7 @@ unset RATASH_TEST_ALLOW_CUSTOM_GEODATA_MANIFEST
     --version "$version" \
     --target "$target" \
     --ratash "$work_dir/ratash" \
+    --app "$project_root/target/desktop/Ratash.app" \
     --mihomo "$work_dir/mihomo" \
     --mihomo-sha256 "$mihomo_sha256" \
     --mihomo-license "$work_dir/Mihomo-GPL-3.0.txt" \
