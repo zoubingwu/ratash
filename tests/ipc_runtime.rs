@@ -1738,6 +1738,7 @@ fn overload_request(path: &Path, request: &IpcRequest) -> io::Result<Option<Unix
                 io::ErrorKind::BrokenPipe
                     | io::ErrorKind::ConnectionAborted
                     | io::ErrorKind::ConnectionReset
+                    | io::ErrorKind::NotConnected
             ) =>
         {
             Ok(None)
@@ -1753,7 +1754,9 @@ fn connection_closed_or_pending(stream: &mut UnixStream) -> io::Result<bool> {
         Err(error)
             if matches!(
                 error.kind(),
-                io::ErrorKind::ConnectionAborted | io::ErrorKind::ConnectionReset
+                io::ErrorKind::ConnectionAborted
+                    | io::ErrorKind::ConnectionReset
+                    | io::ErrorKind::NotConnected
             ) =>
         {
             Ok(true)
