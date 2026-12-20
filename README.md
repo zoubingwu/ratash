@@ -2,22 +2,22 @@
 
 Ratash is a TUN client for macOS powered by Mihomo. Use the menu bar to check the connection or switch recent nodes. Open the app to manage subscriptions, choose a node, edit routing rules, and inspect connections and logs.
 
-The desktop app is in preview for macOS 14 or later on Apple Silicon and Intel. It uses TUN capture and rule-based routing. Your system proxy settings stay unchanged.
+Ratash supports macOS 14 or later on Apple Silicon and Intel. It uses TUN capture and rule-based routing. Your system proxy settings stay unchanged.
 
 ## Install
 
-For the desktop preview, open the Ratash installer package for your Mac. It installs Ratash in Applications, the command-line tools, Mihomo, offline Geo data, and the privileged service needed for TUN. Installation requires administrator access.
+Download the [latest signed and notarized installer](https://github.com/zoubingwu/ratash/releases/latest) for your Mac. Choose `aarch64` for Apple Silicon or `x86_64` for Intel. Open the package to install Ratash in Applications, the command-line tools, Mihomo, offline Geo data, and the privileged service needed for TUN. Installation requires administrator access.
 
-To build the preview from a checkout on your Mac, use a current stable Rust toolchain, Xcode Command Line Tools, and `jq`. Run the following command and open the resulting `.pkg` in `dist`. Local preview packages are ad-hoc signed and have no Apple notarization.
-
-```sh
-./scripts/package-local-macos.sh
-```
-
-The command below installs the latest published release. Until the first desktop release, it installs the command-line version.
+You can also install the latest release from Terminal. The script selects the package for your Mac and verifies its checksum and signing identity before requesting administrator access.
 
 ```sh
 curl -fsSL https://ratash.zoubingwu.com/install.sh | sh
+```
+
+To build a local preview from a checkout, use a current stable Rust toolchain, Xcode Command Line Tools, and `jq`. Open the resulting `.pkg` in `dist`. Local preview packages are ad-hoc signed and have no Apple notarization.
+
+```sh
+./scripts/package-local-macos.sh
 ```
 
 ## Use
