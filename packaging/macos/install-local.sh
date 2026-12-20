@@ -18,7 +18,6 @@ fi
 
 case "$package_name" in
     *-aarch64-apple-darwin-*) expected_machine='arm64' ;;
-    *-x86_64-apple-darwin-*) expected_machine='x86_64' ;;
     *)
         echo 'The Ratash package architecture is unavailable.' >&2
         exit 1

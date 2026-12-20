@@ -104,11 +104,9 @@ require_desktop_closed() {
 }
 
 release_target() {
-    case "$(/usr/bin/uname -m)" in
-        arm64) echo 'aarch64-apple-darwin' ;;
-        x86_64) echo 'x86_64-apple-darwin' ;;
-        *) fail 'This Mac architecture is unsupported.' ;;
-    esac
+    [ "$(/usr/bin/uname -m)" = arm64 ] || [ "$(/usr/sbin/sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ] \
+        || fail 'Ratash requires a Mac with Apple silicon.'
+    echo 'aarch64-apple-darwin'
 }
 
 make_temporary_directory() {

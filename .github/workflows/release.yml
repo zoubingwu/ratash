@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   verify:
-    name: Verify both notarized installers
+    name: Verify the notarized Apple Silicon installer
     if: github.ref == 'refs/heads/main'
     runs-on: macos-15
     permissions:
@@ -31,14 +31,13 @@ jobs:
           gh release view "v$version" --json isDraft,targetCommitish |
             jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha'
           gh release download "v$version" --dir dist \
-            --pattern "ratash-$version-aarch64-apple-darwin.pkg" \
-            --pattern "ratash-$version-x86_64-apple-darwin.pkg"
+            --pattern "ratash-$version-aarch64-apple-darwin.pkg"
           echo "version=$version" >>"$GITHUB_OUTPUT"
-      - name: Validate Developer ID, notarization, architectures and versions
+      - name: Validate Developer ID, notarization, architecture and version
         run: ./scripts/verify-release-macos.sh "${{ steps.release.outputs.version }}" "$GITHUB_SHA" dist
       - uses: actions/upload-artifact@v7
         with:
-          name: verified-installers
+          name: verified-installer
           path: dist/
           if-no-files-found: error
 
@@ -54,7 +53,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: verified-installers
+          name: verified-installer
           path: dist
       - name: Attach installer and release contracts
         run: |

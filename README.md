@@ -2,11 +2,11 @@
 
 Ratash is a TUN client for macOS powered by Mihomo. Use the menu bar to check the connection or switch recent nodes. Open the app to manage subscriptions, choose a node, edit routing rules, and inspect connections and logs.
 
-Ratash supports macOS 14 or later on Apple Silicon and Intel. It uses TUN capture and rule-based routing. Your system proxy settings stay unchanged.
+Ratash requires macOS 14 or later on Apple silicon. It uses TUN capture and rule-based routing. Your system proxy settings stay unchanged.
 
 ## Install
 
-Download the [latest signed and notarized installer](https://github.com/zoubingwu/ratash/releases/latest) for your Mac. Choose `aarch64` for Apple Silicon or `x86_64` for Intel. Open the package to install Ratash in Applications, the command-line tools, Mihomo, offline Geo data, and the privileged service needed for TUN. Installation requires administrator access.
+Download the [signed and notarized Apple silicon installer](https://github.com/zoubingwu/ratash/releases/latest) ending in `aarch64-apple-darwin.pkg`. Open the package to install Ratash in Applications, the command-line tools, Mihomo, offline Geo data, and the privileged service needed for TUN. Installation requires administrator access.
 
 You can also install the latest release from Terminal. The script selects the package for your Mac and verifies its checksum and signing identity before requesting administrator access.
 

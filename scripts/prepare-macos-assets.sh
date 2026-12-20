@@ -6,7 +6,7 @@ target=$1
 work_dir=$2
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 case "$target" in
-    aarch64-apple-darwin|x86_64-apple-darwin) ;;
+    aarch64-apple-darwin) ;;
     *) echo 'Unsupported Mac architecture.' >&2; exit 2 ;;
 esac
 mkdir -p "$work_dir"

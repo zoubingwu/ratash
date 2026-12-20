@@ -28,7 +28,6 @@ done
 }
 case $(/usr/bin/uname -m) in
     arm64) target='aarch64-apple-darwin' ;;
-    x86_64) target='x86_64-apple-darwin' ;;
     *)
         echo 'The current Mac architecture is unsupported.' >&2
         exit 1

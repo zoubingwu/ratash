@@ -90,7 +90,7 @@ fn geodata_manifest_pins_immutable_core_assets_and_source() {
 }
 
 #[test]
-fn release_contract_pins_both_macos_installers_and_core_artifacts() {
+fn release_contract_pins_the_apple_silicon_installer_and_core_artifact() {
     let product: serde_json::Value =
         serde_json::from_str(PRODUCT_CONTRACT).expect("product contract should be valid JSON");
     let package: serde_json::Value =
@@ -132,8 +132,8 @@ fn release_contract_pins_both_macos_installers_and_core_artifacts() {
         "40cdae2fab4b18df15f40eaa9dc3af70ab3d8be7f77164ae1e5f1af3a2a4fb44"
     );
     assert_eq!(
-        package["targets"]["x86_64-apple-darwin"]["sha256"],
-        "03e0ce01921f1bcc75e51e6505853330e2956e4dac123564a37620e2a68f823f"
+        product["supported_targets"],
+        serde_json::json!(["aarch64-apple-darwin"])
     );
 
     let product_targets = product["supported_targets"]
@@ -417,7 +417,6 @@ fn public_installer_owns_install_update_and_uninstall_lifecycle() {
         "install|update",
         "uninstall)",
         "aarch64-apple-darwin",
-        "x86_64-apple-darwin",
         "latest/download/latest.json",
         "download/$tag/$package_name",
         "--proto '=https'",
@@ -448,6 +447,7 @@ fn public_installer_owns_install_update_and_uninstall_lifecycle() {
         .expect("public installer should stop the current Supervisor");
     let gatekeeper = installer.find("/usr/sbin/spctl --assess").unwrap();
     assert!(checksum < gatekeeper && gatekeeper < stop);
+    assert!(!installer.contains("x86_64-apple-darwin"));
     assert!(!installer.contains("-allowUntrusted"));
     assert!(!installer.contains("stop --json || true"));
 }

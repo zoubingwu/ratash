@@ -27,51 +27,46 @@ installer=$(identity Installer)
 work="$PWD/target/signing/$revision/$1"
 out="$work/packages"
 mkdir -p "$out"
-targets='aarch64-apple-darwin x86_64-apple-darwin'
+target='aarch64-apple-darwin'
 
-# Keep the exact submitted packages and receipts across retries.
-for target in $targets; do
-    pkg="$out/ratash-$version-$target.pkg"
-    receipt="$work/$target.json"
-    if [ ! -f "$pkg" ]; then
-        [ ! -e "$receipt" ] || fail "Missing submitted package for $target."
-        inputs=$(mktemp -d "$work/inputs.XXXXXX")
-        gh run download "$1" --repo "$repository" --name "ratash-$target" --dir "$inputs"
-        tar -xf "$inputs/$target.tar" -C "$inputs"
-        expected=$(jq -er --arg target "$target" '.targets[$target].sha256' packaging/macos/package-contract-v1.json)
-        [ "$(shasum -a 256 "$inputs/mihomo.gz" | awk '{print $1}')" = "$expected" ] || fail 'Mihomo archive mismatch.'
-        gzip -dc "$inputs/mihomo.gz" >"$inputs/mihomo"
-        plutil -insert RatashSourceRevision -string "$revision" "$inputs/Ratash.app/Contents/Info.plist"
-        ./scripts/package-macos.sh \
-            --version "$version" --target "$target" --ratash "$inputs/ratash" --app "$inputs/Ratash.app" \
-            --mihomo "$inputs/mihomo" --mihomo-sha256 "$(shasum -a 256 "$inputs/mihomo" | awk '{print $1}')" \
-            --mihomo-license "$inputs/Mihomo-GPL-3.0.txt" \
-            --geodata-directory "$inputs/geodata" \
-            --geodata-manifest fixtures/mihomo/v1.19.28/geodata-manifest.json \
-            --geodata-license "$inputs/MetaCubeX-meta-rules-dat-GPL-3.0.txt" \
-            --application-identity "$application" --installer-identity "$installer" --output "$inputs/packages"
-        mv "$inputs/packages/ratash-$version-$target.pkg" "$pkg"
-        rm -rf -- "$inputs"
-    fi
-    if [ ! -s "$receipt" ]; then
-        xcrun notarytool submit "$pkg" --keychain-profile "$RATASH_NOTARY_PROFILE" \
-            --no-wait --output-format json >"$receipt.tmp"
-        jq -e '.id' "$receipt.tmp"
-        mv "$receipt.tmp" "$receipt"
-    fi
-done
+# Keep the exact submitted package and receipt across retries.
+pkg="$out/ratash-$version-$target.pkg"
+receipt="$work/$target.json"
+if [ ! -f "$pkg" ]; then
+    [ ! -e "$receipt" ] || fail "Missing submitted package for $target."
+    inputs=$(mktemp -d "$work/inputs.XXXXXX")
+    gh run download "$1" --repo "$repository" --name "ratash-$target" --dir "$inputs"
+    tar -xf "$inputs/$target.tar" -C "$inputs"
+    expected=$(jq -er --arg target "$target" '.targets[$target].sha256' packaging/macos/package-contract-v1.json)
+    [ "$(shasum -a 256 "$inputs/mihomo.gz" | awk '{print $1}')" = "$expected" ] || fail 'Mihomo archive mismatch.'
+    gzip -dc "$inputs/mihomo.gz" >"$inputs/mihomo"
+    plutil -insert RatashSourceRevision -string "$revision" "$inputs/Ratash.app/Contents/Info.plist"
+    ./scripts/package-macos.sh \
+        --version "$version" --target "$target" --ratash "$inputs/ratash" --app "$inputs/Ratash.app" \
+        --mihomo "$inputs/mihomo" --mihomo-sha256 "$(shasum -a 256 "$inputs/mihomo" | awk '{print $1}')" \
+        --mihomo-license "$inputs/Mihomo-GPL-3.0.txt" \
+        --geodata-directory "$inputs/geodata" \
+        --geodata-manifest fixtures/mihomo/v1.19.28/geodata-manifest.json \
+        --geodata-license "$inputs/MetaCubeX-meta-rules-dat-GPL-3.0.txt" \
+        --application-identity "$application" --installer-identity "$installer" --output "$inputs/packages"
+    mv "$inputs/packages/ratash-$version-$target.pkg" "$pkg"
+    rm -rf -- "$inputs"
+fi
+if [ ! -s "$receipt" ]; then
+    xcrun notarytool submit "$pkg" --keychain-profile "$RATASH_NOTARY_PROFILE" \
+        --no-wait --output-format json >"$receipt.tmp"
+    jq -e '.id' "$receipt.tmp"
+    mv "$receipt.tmp" "$receipt"
+fi
 
-for target in $targets; do
-    pkg="$out/ratash-$version-$target.pkg"
-    id=$(jq -er '.id' "$work/$target.json")
-    echo "Checking $target submission $id"
-    xcrun notarytool wait "$id" --keychain-profile "$RATASH_NOTARY_PROFILE" \
-        --timeout 15m --output-format json >"$work/$target-status.json"
-    jq -e '.status == "Accepted"' "$work/$target-status.json" >/dev/null || fail "Apple did not accept $id."
-    if ! xcrun stapler validate "$pkg" >/dev/null 2>&1; then
-        xcrun stapler staple "$pkg"
-    fi
-done
+id=$(jq -er '.id' "$receipt")
+echo "Checking $target submission $id"
+xcrun notarytool wait "$id" --keychain-profile "$RATASH_NOTARY_PROFILE" \
+    --timeout 15m --output-format json >"$work/$target-status.json"
+jq -e '.status == "Accepted"' "$work/$target-status.json" >/dev/null || fail "Apple did not accept $id."
+if ! xcrun stapler validate "$pkg" >/dev/null 2>&1; then
+    xcrun stapler staple "$pkg"
+fi
 
 ./scripts/verify-release-macos.sh "$version" "$revision" "$out"
 echo "Verified $out"

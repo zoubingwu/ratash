@@ -60,7 +60,6 @@ done
 [ -n "$geodata_license" ] || usage
 case "$target" in
     aarch64-apple-darwin) architecture='arm64' ;;
-    x86_64-apple-darwin) architecture='x86_64' ;;
     *) usage ;;
 esac
 case "$version" in
