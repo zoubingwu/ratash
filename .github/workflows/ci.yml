@@ -104,7 +104,7 @@ jobs:
         run: cargo test --locked --all-targets
       - name: Run the local unsigned macOS contract suite
         run: cargo test --locked --all-targets --no-default-features --features local-unsigned
-      - name: Check the Native Shell desktop on AppKit
+      - name: Check desktop formatting, linting, and types
         run: ./scripts/desktop-macos.sh check
       - name: Build the release executable
         run: cargo build --locked --release --target "${{ matrix.target }}"

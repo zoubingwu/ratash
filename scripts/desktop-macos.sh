@@ -2,8 +2,8 @@
 set -eu
 
 case "${1:-}" in
-    check|build) action=$1 ;;
-    *) echo 'usage: desktop-macos.sh check|build' >&2; exit 2 ;;
+    check|test-ui|build) action=$1 ;;
+    *) echo 'usage: desktop-macos.sh check|test-ui|build' >&2; exit 2 ;;
 esac
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -42,6 +42,10 @@ if [ "$action" = 'check' ]; then
     cargo fmt --manifest-path "$manifest" -- --check
     cargo clippy --locked --manifest-path "$manifest" --all-targets -- -D warnings
     "$nsh" check gui
+    exit 0
+fi
+
+if [ "$action" = 'test-ui' ]; then
     "$nsh" test gui/tests/desktop.test.ts --target macos --headless --release
     exit 0
 fi
