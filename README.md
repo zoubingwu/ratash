@@ -24,7 +24,7 @@ curl -fsSL https://ratash.zoubingwu.com/install.sh | sh
 
 1. Open Ratash from Applications. Choose **Start Ratash** if it is stopped. With an existing active profile, starting Ratash resumes TUN.
 2. For a new setup, choose **Add subscription**, paste an HTTP or HTTPS Clash subscription URL, and confirm **Add and enable TUN**. This routes system traffic and DNS through Mihomo.
-3. In **Proxies**, choose a group and click a node. Press **⌘F** to search, use the arrow keys to move around the grid, and press **Return** to select. Click a latency reading to retest that node. Automatic groups choose their own nodes.
+3. In **Proxies**, choose a group and click a node. Press **⌘F** to search, use the arrow keys to move around the grid, and press **Return** to select. The crosshair beside the sort button jumps to the selected node. Click **Queued** or a latency reading to prioritize a test for that node. Automatic groups choose their own nodes.
 4. Use **Profiles** to refresh or switch subscriptions. Your first subscription seeds the local rules. After that, **Rules** controls the ordered rules across profiles. Switching or refreshing a subscription preserves your edits.
 
 Use **Connections** to see which rule and route a request used. In **Logs**, filter or pause entries and open one to copy its details.

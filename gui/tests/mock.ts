@@ -230,6 +230,7 @@ export function fixture(
         rows: rows.slice(offset, offset + 96).map((r) => ({ ...r })),
         selected: selected?.name,
         selectedId: selected?.id,
+        selectedIndex: selected && rows.includes(selected) ? rows.indexOf(selected) : undefined,
       };
     },
     rules: async (_, query, offset) => {

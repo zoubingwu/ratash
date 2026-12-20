@@ -209,6 +209,20 @@ export function Proxies(props: WithModel) {
           {data.head() ? data.length() + (data.length() === 1 ? " node" : " nodes") : "Loading…"}
         </Text>
         <View style={{ flex: 1 }} />
+        {data.head()?.selectedIndex != null && (
+          <Button
+            small
+            quiet
+            icon="locate"
+            id="locate"
+            hint={"Show selected node · " + data.head()?.selected}
+            disabled={busy() || confirmed() != null}
+            onPress={() => {
+              const index = data.head()?.selectedIndex;
+              if (index != null) move(index, true);
+            }}
+          />
+        )}
         <Button
           small
           quiet

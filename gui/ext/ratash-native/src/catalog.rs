@@ -23,6 +23,14 @@ struct Nodes {
     group: Group,
     groups: Vec<Group>,
     rows: Vec<(String, Node)>,
+    order: Option<NodeOrder>,
+}
+
+struct NodeOrder {
+    query: String,
+    by_delay: bool,
+    indices: Vec<usize>,
+    selected: Option<usize>,
 }
 
 struct Rules {
@@ -74,6 +82,7 @@ pub struct NodePage {
     total: usize,
     selected: Option<String>,
     selected_id: Option<String>,
+    selected_index: Option<usize>,
 }
 
 #[derive(Clone, JsObject)]
@@ -104,13 +113,13 @@ impl Details {
         reload: bool,
     ) -> Result<NodePage, String> {
         let cached_page = || {
-            let cache = self
+            let mut cache = self
                 .catalog
                 .nodes
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             cache
-                .as_ref()
+                .as_mut()
                 .filter(|data| {
                     data.revision == revision
                         && (group.is_empty() || data.group.id == group || data.group.name == group)
@@ -180,7 +189,8 @@ impl Details {
                 )
             })
             .collect();
-        let nodes = Nodes {
+        let mut nodes = Nodes {
+            order: None,
             revision,
             group: list.group.into(),
             groups: list
@@ -255,25 +265,47 @@ impl Details {
 }
 
 impl Nodes {
-    fn page(&self, query: &str, by_delay: bool, offset: usize) -> NodePage {
-        let needle = query.trim().to_lowercase();
-        let selected = self.rows.iter().find(|(_, r)| r.selected).map(|(_, r)| r);
-        let mut matches = self
-            .rows
-            .iter()
-            .filter(|(search, _)| search.contains(&needle))
-            .map(|(_, row)| row)
-            .collect::<Vec<_>>();
-        if by_delay {
-            matches.sort_by_key(|row| {
-                (
-                    row.issue.is_some(),
-                    row.delay.is_none(),
-                    row.stale,
-                    row.delay,
-                )
-            });
+    fn page(&mut self, query: &str, by_delay: bool, offset: usize) -> NodePage {
+        let query = query.trim().to_lowercase();
+        let rows = &self.rows;
+        // Keep one ordering per snapshot. Scrolling should only clone a page.
+        if self
+            .order
+            .as_ref()
+            .is_some_and(|o| o.query != query || o.by_delay != by_delay)
+        {
+            self.order = None;
         }
+        let order = self.order.get_or_insert_with(|| {
+            let mut indices: Vec<_> = (0..rows.len())
+                .filter(|&i| rows[i].0.contains(&query))
+                .collect();
+            if by_delay {
+                indices.sort_by_key(|&i| {
+                    let row = &rows[i].1;
+                    (
+                        row.issue.is_some(),
+                        row.delay.is_none(),
+                        row.stale,
+                        row.delay,
+                    )
+                });
+            }
+            let selected = indices.iter().position(|&i| rows[i].1.selected);
+            NodeOrder {
+                query,
+                by_delay,
+                indices,
+                selected,
+            }
+        });
+        let selected = if offset == 0 {
+            rows.iter()
+                .find(|(_, node)| node.selected)
+                .map(|(_, node)| node)
+        } else {
+            None
+        };
         NodePage {
             group: self.group.clone(),
             groups: if offset == 0 {
@@ -281,15 +313,17 @@ impl Nodes {
             } else {
                 Vec::new()
             },
-            total: matches.len(),
-            rows: matches
-                .into_iter()
+            total: order.indices.len(),
+            rows: order
+                .indices
+                .iter()
                 .skip(offset)
                 .take(PAGE)
-                .cloned()
+                .map(|&i| rows[i].1.clone())
                 .collect(),
             selected: selected.map(|n| n.name.clone()),
             selected_id: selected.and_then(|n| n.id.clone()),
+            selected_index: order.selected,
         }
     }
 }

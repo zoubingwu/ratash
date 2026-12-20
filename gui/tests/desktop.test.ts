@@ -60,6 +60,8 @@ test("The last of 10,000 nodes and 20,000 rules is reachable without rendering e
   await app.waitUntil(() => lowerCard() === original);
   await app.keyboard.press("End");
   await app.waitUntil(() => !!app.accessibility("id:node-9999")?.name?.includes("9999"));
+  await app.press("id:locate");
+  await app.waitUntil(() => !!app.accessibility("id:node-2")?.selected);
   await app.setViewport(window.width, window.height);
   await app.type("id:search", "9999");
   await app.waitFor("1 node");
@@ -68,6 +70,15 @@ test("The last of 10,000 nodes and 20,000 rules is reachable without rendering e
   await app.press("id:test-0");
   await app.waitFor("27 ms");
   expect(app.accessibility("id:node-0")?.selected).toBe(false);
+  await app.press("id:node-0");
+  await app.waitUntil(() => !!app.accessibility("id:node-0")?.selected);
+  const selected = app.accessibility("id:node-0")!.name!;
+  await app.clear("id:search");
+  await app.waitFor("10000 nodes");
+  await app.press("id:sort");
+  await app.waitUntil(() => app.enabled("id:locate"));
+  await app.press("id:locate");
+  await app.waitFor(selected);
   await app.press("id:nav-Rules");
   await app.waitFor("20000");
   await app.type("id:search", "site-19999");
