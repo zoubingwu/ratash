@@ -81,6 +81,10 @@ use crate::service::{
 #[cfg(test)]
 use crate::shutdown_ipc::request_shutdown as request_shutdown_over_control;
 use crate::shutdown_ipc::{ShutdownControlError, ShutdownControlHandler, ShutdownIpcServer};
+use crate::signals::{
+    MonotonicClock, ProcessSignalSource, RuntimeClock, RuntimeWaiter, RuntimeWaker,
+    ShutdownSignal as ProcessShutdownSignal,
+};
 use crate::state::AuthoritativeStateStore;
 use crate::supervisor::{
     BlockingProfileFetchPort, CoordinatedSupervisorTransactions, DirectSupervisorCorePort,
@@ -91,10 +95,6 @@ use crate::transaction::{
     CandidateRevisionSource, CandidateRevisions, ConfigTransactionCoordinator,
     ConfigTransactionDependencies, CoreRuntimeApplyAdapter, RuntimeApplyPort,
     RuntimeBundleResolver, TransactionStore,
-};
-use crate::tui_runtime::{
-    MonotonicClock, ProcessSignalSource, RuntimeClock, RuntimeWaiter, RuntimeWaker,
-    ShutdownSignal as ProcessShutdownSignal,
 };
 use crate::validator::MihomoCommandValidator;
 

@@ -6,15 +6,16 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ratash::application::{ApplicationService, ApplicationService as FixtureApplication};
+use ratash::cancellation::CancellationToken;
 use ratash::error::ProcessExitCode;
 use ratash::frontend_ipc::{
     ForegroundLogFollower, IpcStatusLogEventSource, LogFollowCancellation, LogFollowFormat,
 };
+use ratash::frontend_ipc::{StatusLogEvent, StatusLogEventSource};
 use ratash::ipc_runtime::{
     IpcClient, IpcServer, IpcServerConfig, IpcStreamBroker, SameUserPeerAuthorizer,
 };
 use ratash::telemetry::{CoreLogRecord, LogLevel, LogSource};
-use ratash::tui_runtime::{CancellationToken, StatusLogEvent, StatusLogEventSource};
 
 static NEXT_TEMP_ID: AtomicU64 = AtomicU64::new(1);
 

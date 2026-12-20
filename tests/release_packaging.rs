@@ -750,7 +750,7 @@ fn release_metadata_names_every_required_resource_measurement() {
     assert_eq!(metadata["workloads"]["active_nodes"], 10_000);
     assert_eq!(metadata["workloads"]["local_rules"], 20_000);
     assert_eq!(metadata["workloads"]["application_seam_scale"], true);
-    assert_eq!(metadata["workloads"]["tui_duration_seconds"], 1_800);
+    assert_eq!(metadata["workloads"]["telemetry_duration_seconds"], 1_800);
     assert_eq!(
         metadata["measurement_environment"]["idle_observation_seconds"],
         60
@@ -760,7 +760,7 @@ fn release_metadata_names_every_required_resource_measurement() {
         1_800
     );
     assert_eq!(
-        metadata["measurement_environment"]["tui_observation_seconds"],
+        metadata["measurement_environment"]["observer_observation_seconds"],
         1_800
     );
     assert_eq!(
@@ -774,14 +774,14 @@ fn release_metadata_names_every_required_resource_measurement() {
             "privileged_service_rss_bytes",
             "combined_background_rss_bytes",
             "telemetry_rss_bytes",
-            "tui_rss_bytes"
+            "observer_rss_bytes"
         ])
     );
     assert_eq!(
         metadata["workload_generator"]["name"],
         "ratash-release-workload"
     );
-    assert_eq!(metadata["workload_generator"]["version"], 2);
+    assert_eq!(metadata["workload_generator"]["version"], 3);
     assert_eq!(
         metadata["workload_generator"]["seed"],
         5_210_471_535_391_298_131_u64
@@ -830,9 +830,9 @@ fn release_metadata_names_every_required_resource_measurement() {
         "rule_single_mutation_20000_ms",
         "telemetry_sustained_cpu_percent",
         "telemetry_peak_memory_bytes",
-        "tui_cold_start_ms",
-        "tui_idle_rss_bytes",
-        "tui_peak_memory_bytes",
+        "observer_cold_start_ms",
+        "observer_idle_rss_bytes",
+        "observer_peak_memory_bytes",
     ];
     for field in [
         "measurements",
@@ -1043,7 +1043,7 @@ fn signed_payload_preserves_stable_code_identifiers() {
 fn readme_stays_user_facing_and_documents_the_installed_workflow() {
     let readme = include_str!("../README.md");
     for required in [
-        "AI-agent-friendly TUI Clash client",
+        "TUN client for macOS",
         "## Install",
         "## Use",
         "## Update",

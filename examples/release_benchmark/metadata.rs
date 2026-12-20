@@ -61,7 +61,7 @@ pub(super) fn validate_metadata(
     require_string_object(environment, "summary_statistic", "median")?;
     require_u64_object(environment, "idle_observation_seconds", 60)?;
     require_u64_object(environment, "telemetry_observation_seconds", 1_800)?;
-    require_u64_object(environment, "tui_observation_seconds", 1_800)?;
+    require_u64_object(environment, "observer_observation_seconds", 1_800)?;
     require_u64_object(environment, "rss_sample_interval_seconds", 1)?;
     if environment["rss_curve_names"] != json!(CURVE_KEYS) {
         return Err(invalid(
@@ -81,7 +81,7 @@ pub(super) fn validate_metadata(
     require_bool_object(workloads, "application_seam_scale", true)?;
     require_u64_object(
         workloads,
-        "tui_duration_seconds",
+        "telemetry_duration_seconds",
         RELEASE_SCALE.telemetry_seconds,
     )?;
     require_bool_object(workloads, "sustained_core_logs", true)?;

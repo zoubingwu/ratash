@@ -8,16 +8,15 @@ use std::time::{Duration, Instant};
 
 use nix::sys::signal::kill;
 use nix::unistd::Pid;
-use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use serde_json::{Map, Value, json};
 
 use ratash::domain::{NodeRecordId, ProfileId};
 use ratash::lifecycle::{ProcessIdentity, ProcessInspector, PsProcessInspector};
-use ratash::tui_runtime::ShutdownSignal;
+use ratash::signals::ShutdownSignal;
 
 use super::collection::capture_results_with_environment;
 use super::metadata::validate_metadata;
-use super::process_support::{ProcessChildGuard, PtyChildGuard};
+use super::process_support::ProcessChildGuard;
 use super::profile_server::read_ndjson;
 use super::reporting::{
     TemporaryDirectory, collector_source_sha256, command_output, exact_numeric_measurements,
@@ -54,7 +53,6 @@ fn release_workload_is_deterministic_and_complete() {
     validate_manifest_scale(&first, RELEASE_SCALE).expect("release scale should validate");
     assert_eq!(first["scale"]["core_log_records"], 7_200);
     assert_eq!(first["scale"]["traffic_sample_records"], 1_800);
-    assert_eq!(first["scale"]["tui_frame_records"], 7_200);
     let workload_root = first_manifest
         .parent()
         .expect("workload manifest should have a parent");
@@ -265,7 +263,7 @@ fn release_aggregation_rejects_smoke_samples_and_short_curves() {
             ObservationDurations {
                 background_seconds: 60,
                 telemetry_seconds: 1_800,
-                tui_seconds: 1_800,
+                observer_seconds: 1_800,
             },
         )
         .is_err()
@@ -330,7 +328,7 @@ fn summary_requires_all_twenty_one_measurements_and_uses_the_median() {
                 "observation_seconds": {
                     "background": 60,
                     "telemetry": 1_800,
-                    "tui": 1_800
+                    "observer": 1_800
                 },
                 "measurements": measurements,
                 "curves": {
@@ -338,7 +336,7 @@ fn summary_requires_all_twenty_one_measurements_and_uses_the_median() {
                     "privileged_service_rss_bytes": curve,
                     "combined_background_rss_bytes": curve,
                     "telemetry_rss_bytes": curve,
-                    "tui_rss_bytes": curve
+                    "observer_rss_bytes": curve
                 }
             }),
         )
@@ -407,32 +405,6 @@ fn retryable_error_matching_requires_the_exact_code_and_retryable_flag() {
         br#"{"error":{"code":"rule_busy","retryable":false}}"#,
         "rule_busy"
     ));
-}
-
-#[test]
-fn pty_guard_reaps_a_stalled_status_interface_child() {
-    let pair = native_pty_system()
-        .openpty(PtySize {
-            rows: 24,
-            cols: 80,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .expect("fixture PTY should open");
-    let mut command = CommandBuilder::new("/bin/sleep");
-    command.arg("30");
-    let child = PtyChildGuard::new(
-        pair.slave
-            .spawn_command(command)
-            .expect("fixture PTY child should start"),
-    );
-    let pid = child.process_id().expect("fixture PTY PID should exist");
-
-    drop(child);
-    drop(pair.slave);
-    drop(pair.master);
-
-    assert_process_exited(pid);
 }
 
 #[test]

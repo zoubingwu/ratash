@@ -22,15 +22,15 @@
 
 - The product name is Ratash, the repository is `ratash`, and the executable is `ratash`.
 - Ratash is a Rust control-plane wrapper around Mihomo. Mihomo remains the data plane for proxy traffic, rule matching, connections, logs, traffic telemetry, and network delay measurement.
-- The MVP targets macOS and uses TUN Capture with Rule Routing Mode.
+- Target macOS. TUN Capture and Rule Routing Mode are the only supported modes. Never manage system proxy settings.
 - Start with one Cargo package and one `ratash` executable. Internal modes may run the Supervisor and the macOS privileged service.
-- Use stable Rust, Tokio, Clap, Ratatui, and Crossterm. Keep the dependency set small.
-- Keep the first package organized around `cli`, `ipc`, `application`, `domain`, `persistence`, `profile`, `config`, `core`, `scheduler`, `telemetry`, and `tui` modules. Split crates only after a concrete boundary appears.
-- Keep Tauri, WebView, and browser frontend dependencies outside the CLI and TUI implementation.
+- Use stable Rust, Tokio, and Clap. Keep the dependency set small.
+- Keep the first package organized around `cli`, `ipc`, `application`, `domain`, `persistence`, `profile`, `config`, `core`, `scheduler`, and `telemetry` modules. Split crates only after a concrete boundary appears.
+- Keep Tauri, WebView, and browser frontend dependencies outside the project.
 
 ## Architecture Boundaries
 
-- The One-shot CLI and Ratatui Status Interface are foreground clients of the same application use cases over user-local IPC.
+- Foreground clients use the same application operations over user-local IPC. The One-shot CLI prints one text or JSON snapshot for `ratash status`.
 - The Supervisor is the sole authoritative owner and writer of Profiles, the Local Rule Set, Effective Configuration, Runtime Apply state, Probe Queue state, and telemetry buffers.
 - A zero-Profile Supervisor is ready while the Core state is `unconfigured`. The first valid Profile creates the initial Local Rule Set, Active Profile, Runtime Generation, and Managed Core through one recoverable transaction.
 - The macOS privileged service implements the narrow `CoreRuntime` boundary. It authenticates owner sessions, stages verified runtime bundles, performs Core process operations, and forwards process logs. It owns no product or domain state.
@@ -41,7 +41,7 @@
 - Serialize every Runtime Generation producer through one Config Transaction Coordinator. Use the lock order `Config Transaction Coordinator -> lifecycle lock` and revalidate captured revisions before apply.
 - Persist immutable objects and transaction bundles. Commit through one manifest pointer and journal `Prepared(candidate, previous)` before changing the Core. Recovery converges the Core to the committed pointer.
 - Keep Runtime Generation, Core Instance Generation, and Probe Generation as distinct concepts. Carry the appropriate generation or revision through asynchronous work and discard stale results.
-- Keep CLI, TUI, persistence, scheduling, HTTP, IPC transport, and Mihomo integration behind explicit application boundaries.
+- Keep CLI, GUI, persistence, scheduling, HTTP, IPC transport, and Mihomo integration behind explicit application boundaries.
 
 ## Current Source Layout
 
@@ -85,11 +85,8 @@
 - `src/rule.rs` owns Rule String parsing, ordered Local Rule Set mutations, revisions, and deterministic `rules.yaml` serialization.
 - `src/scheduler.rs` owns deterministic bounded Profile Refresh and Active Profile Delay Probe scheduling state.
 - `src/telemetry.rs` owns generation-scoped latest values, fixed traffic history, bounded active-connection snapshots, the count-and-byte-bounded authoritative Core Log ring, and bounded latest-tail projection.
-- `src/tui.rs` is the concise Ratatui facade. `src/tui/state.rs` owns revision-aware view state, bounded projections, command palette state, list viewport and zoom state, count-and-byte-bounded Core Log state, and bounded text input; `src/tui/reducer.rs` owns state transitions, Runtime-Generation-bound Rule loading and mutation, and cancellable command production; `src/tui/input.rs` maps Crossterm keyboard and mouse input through the shared interaction model.
-- `src/tui/render.rs` is the pure rendering facade. `src/tui/render/layout.rs` owns compact responsive geometry and interaction projection; `frame.rs` owns the shared three-line status header, navigation, footer, command, Profile, editor, and confirmation sheets; `proxies.rs`, `connections.rs`, `rules.rs`, and `logs.rs` own page rendering. `src/tui/event_inbox.rs` owns fair bounded event scheduling; `src/tui/terminal.rs` owns reversible Crossterm terminal sessions.
-- `src/tui_runtime.rs` owns pre-terminal bootstrap, latest-intent mutation dispatch, cancellable foreground waits, bounded snapshot resynchronization, reconnect timing, live status and log intake, the coalesced event loop, signal handling, and the Ratatui/Crossterm runner.
-- `src/tui_runtime/command.rs` owns cancellable application command execution and the bounded latest-intent dispatcher; `src/tui_runtime/snapshot.rs` owns full snapshot loading and transport-independent TUI view projection.
-- `src/constants.rs` centralizes versioned product intervals, capacities, terminal limits, and input-size boundaries.
+- `src/signals.rs` owns process shutdown signals, monotonic timing, and wakeable waits.
+- `src/constants.rs` centralizes versioned product intervals, capacities, and input-size boundaries.
 - `src/digest.rs` is the internal SHA-256 helper shared by stable identities, immutable storage, and compiler policies.
 - `src/cli/command.rs` defines the public Clap command tree and maps parsed commands to typed invocations.
 - `src/cli/process.rs` owns process argument errors, JSON usage envelopes, and sensitive argument redaction.
@@ -97,14 +94,14 @@
 - `src/cli/runner.rs` executes typed invocations against an injected application client and owns stdout/stderr formatting.
 - `skills/ratash/` is the packaged AI Skill and treats `ratash help agent` as the live command authority.
 - `examples/generate-release-assets.rs` derives Bash, Zsh, Fish, and `ratash(1)` assets from the public Clap command tree and verifies committed copies.
-- `examples/release-benchmark.rs` is the command facade for the deterministic fixture-backed release workload; `examples/release_benchmark/` separates fixture generation, workload execution, collection orchestration, process sampling, profile serving, reporting, runtime support, and tests. `support.rs` owns leaf helpers, `process_support.rs` owns child-process and PTY guards, and sibling dependencies remain acyclic. The collector digest covers every collector source file.
+- `examples/release-benchmark.rs` is the command facade for the deterministic fixture-backed release workload; `examples/release_benchmark/` separates fixture generation, workload execution, collection orchestration, process sampling, profile serving, reporting, runtime support, and tests. `support.rs` owns leaf helpers, `process_support.rs` owns child-process guards for the fixture and IPC observer, and sibling dependencies remain acyclic. The collector digest covers every collector source file.
 - `scripts/capture-release-benchmarks-macos.sh`, `scripts/macos-release-resource-probe.sh`, and `packaging/release/benchmark-capture.md` define fixed-runner capture, resource sampling, provenance approval, and the release gate without exercising live network capture.
 - `scripts/publish-cloudflare-r2.sh` publishes complete versioned macOS installer sets to the `ratash-releases` R2 bucket and advances the public latest pointer last; `packaging/release/cloudflare-r2.md` records the custom-domain, cache, and CI credential contract.
 - `scripts/test-profile-connectivity-docker.sh` runs an explicit local Profile and Mihomo data-plane acceptance test through digest-pinned Alpine containers and disposable Docker networks.
 - `install.sh` is the fixed public lifecycle entry point for installing, updating, and uninstalling signed Ratash releases while preserving user Profile and rule data.
 - `packaging/macos/` and `scripts/package-macos.sh` define the signed per-architecture installer payload, install the privileged service executable as `ratash-core-runtime` and the bundled Core as `ratash-mihomo`, and retain `io.ratash.core-runtime` as the stable LaunchDaemon label. They also own the pinned Mihomo and Geo-data artifacts and uninstaller without performing installation during development. `scripts/package-local-macos.sh` builds a personal `local-unsigned` package with the same payload and pinned resources using credential-free ad-hoc code identities. `scripts/validate-pinned-mihomo-geodata.sh` runs parse-only MMDB and DAT acceptance checks through pinned Mihomo without starting the Core data plane.
 - `.github/workflows/ci.yml` validates formatting, linting, tests, generated assets, and release-scale bounds; `.github/workflows/release.yml` builds, signs, notarizes, checksums, and publishes both macOS installer targets.
-- `src/production.rs` composes privileged-service startup, Supervisor ownership, shutdown coordination, and production adapters; `src/production/foreground.rs` owns the public application client, CLI and TUI runners, lifecycle error projection, shutdown control, and foreground log signal bridge; `src/production/tests.rs` owns focused unit fixtures and lifecycle tests.
+- `src/production.rs` composes privileged-service startup, Supervisor ownership, shutdown coordination, and production adapters; `src/production/foreground.rs` owns the public application client, CLI and log runners, lifecycle error projection, shutdown control, and foreground log signal bridge; `src/production/tests.rs` owns focused unit fixtures and lifecycle tests.
 - `src/main.rs` remains the thin executable composition root.
 
 ## Product Constraints
@@ -155,19 +152,17 @@ Use these terms with their exact meanings and capitalization:
 - **Rule Mutation**: one atomic add, replace, or remove operation.
 - **Policy Target**: the Proxy Group, Node, or built-in action selected by a rule.
 - **One-shot CLI**: one `ratash` command that performs an operation and exits.
-- **Status Interface**: the foreground Ratatui interface launched by `ratash status`.
 - **Core Log** and **Traffic Sample**: runtime data emitted by the Core.
 
 Keep Core, Wrapper, Supervisor, Profile selection, Node selection, Profile Refresh, Runtime Apply, and Delay Probe separate in code and documentation.
 
-## Rust and TUI Constraints
+## Rust and GUI Constraints
 
-- Keep domain and application logic independent from Clap, Ratatui, Crossterm, IPC transport, persistence, HTTP, and Mihomo adapters.
-- Keep blocking I/O and long-running work outside the TUI event loop.
-- Model TUI behavior with typed events, intents, state transitions, and cancellable commands.
+- Keep domain and application logic independent from Clap, GUI rendering, IPC transport, persistence, HTTP, and Mihomo adapters.
+- Keep blocking I/O and long-running work outside the GUI event loop.
+- Model GUI behavior with typed events, intents, state transitions, and cancellable commands.
 - Map keyboard and mouse input to the same intent and application operation.
 - Keep rendering free of domain side effects.
-- Restore raw mode, alternate screen, mouse capture, focus reporting, bracketed paste, and cursor state after normal exit, errors, signals, and panic.
 - Keep unsafe code outside the project unless a documented platform boundary requires it.
 
 ## Testing
@@ -175,12 +170,10 @@ Keep Core, Wrapper, Supervisor, Profile selection, Node selection, Profile Refre
 - Test user-observable behavior at the highest practical seam.
 - Use the application service as the primary behavior seam with real domain logic and persistence plus a fake clock, subscription source, Mihomo adapter, and CoreRuntime adapter.
 - Keep focused contract suites for IPC framing, CLI JSON and exit codes, Mihomo APIs, and privileged process boundaries.
-- Use Ratatui `TestBackend` or `Buffer` for layout and rendering behavior.
-- Use a small PTY suite for terminal lifecycle, input, resize, signals, panic cleanup, and shell restoration.
 - Test keyboard and mouse parity through shared intents.
 - Inject failures around validation, atomic commit, Runtime Apply, and rollback.
 - Test scheduler generations, cancellation, bounded concurrency, stale results, and deterministic deadlines with a fake clock.
-- Include regression coverage for 100 Profiles, 10,000 Active Nodes, 20,000 Local Rules, sustained Core Log and Traffic Sample input, and long-running TUI resource bounds.
+- Include regression coverage for 100 Profiles, 10,000 Active Nodes, 20,000 Local Rules, sustained Core Log and Traffic Sample input, and long-running GUI resource bounds.
 - Run `scripts/test-profile-connectivity-docker.sh <profile.yaml>` explicitly when validating a real Profile against the pinned Mihomo data plane. Keep this credential-bearing network acceptance outside deterministic CI and treat it as separate from Ratash control-plane, privileged-service, and TUN end-to-end coverage.
 - Run formatting, Clippy, unit tests, integration tests, and relevant benchmarks before publication.
 

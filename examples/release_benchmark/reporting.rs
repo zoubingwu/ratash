@@ -13,7 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use ratash::tui_runtime::ShutdownSignal;
+use ratash::signals::ShutdownSignal;
 
 use super::process_support::ProcessChildGuard;
 use super::support::invalid;
@@ -85,7 +85,7 @@ pub(super) fn validate_release_manifest(
         "profiles",
         "active_nodes",
         "local_rules",
-        "tui_duration_seconds",
+        "telemetry_duration_seconds",
     ] {
         if manifest["scale"][key] != metadata["workloads"][key] {
             return Err(invalid(format!(
@@ -109,7 +109,6 @@ pub(super) fn validate_manifest_artifacts(
         "active-nodes.ndjson",
         "rules.yaml",
         "telemetry.ndjson",
-        "tui-events.ndjson",
     ] {
         let expected = artifacts
             .get(name)
@@ -160,7 +159,6 @@ pub(super) fn validate_manifest_scale(
         ("active_nodes", expected.active_nodes),
         ("local_rules", expected.local_rules),
         ("telemetry_duration_seconds", expected.telemetry_seconds),
-        ("tui_duration_seconds", expected.telemetry_seconds),
     ] {
         require_u64_object(scale, key, value)?;
     }
@@ -495,7 +493,7 @@ pub(super) fn validate_curves(
             | "privileged_service_rss_bytes"
             | "combined_background_rss_bytes" => observations.background_seconds,
             "telemetry_rss_bytes" => observations.telemetry_seconds,
-            "tui_rss_bytes" => observations.tui_seconds,
+            "observer_rss_bytes" => observations.observer_seconds,
             _ => unreachable!("curve keys are validated above"),
         };
         let minimum_points = usize::try_from(expected_seconds.max(1))?;
@@ -534,7 +532,7 @@ pub(super) fn validate_observation_durations(
     let observations = require_object(sample, "observation_seconds")?;
     require_u64_object(observations, "background", expected.background_seconds)?;
     require_u64_object(observations, "telemetry", expected.telemetry_seconds)?;
-    require_u64_object(observations, "tui", expected.tui_seconds)
+    require_u64_object(observations, "observer", expected.observer_seconds)
 }
 
 fn exact_measurement_keys(values: &Map<String, Value>, field: &str) -> Result<(), Box<dyn Error>> {

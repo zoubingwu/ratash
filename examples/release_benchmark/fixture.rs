@@ -27,7 +27,7 @@ use ratash::service::{
     RuntimeManifestFileV1, SecretGenerator, ServicePlatformError, ServicePlatformErrorKind,
     TunCapabilityPreflight,
 };
-use ratash::tui_runtime::{ProcessSignalSource, ShutdownSignal};
+use ratash::signals::{ProcessSignalSource, ShutdownSignal};
 
 use super::CORE_FIXTURE_WORKER_COUNT;
 use super::reporting::sha256_file;

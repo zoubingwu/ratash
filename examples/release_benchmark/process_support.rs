@@ -1,4 +1,4 @@
-//! Owns bounded child-process and PTY lifecycles.
+//! Owns bounded child-process lifecycles.
 
 use std::error::Error;
 use std::io::Read;
@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 
-use ratash::tui_runtime::ShutdownSignal;
+use ratash::signals::ShutdownSignal;
 
 use super::CHILD_CLEANUP_TIMEOUT;
 use super::support::{ensure_collection_running, invalid};
@@ -142,74 +142,5 @@ fn terminate_process_child(
             return Err(invalid("benchmark child did not exit after termination"));
         }
         thread::sleep(Duration::from_millis(25));
-    }
-}
-
-pub(super) struct PtyChildGuard {
-    child: Option<Box<dyn portable_pty::Child + Send + Sync>>,
-}
-
-impl PtyChildGuard {
-    pub(super) fn new(child: Box<dyn portable_pty::Child + Send + Sync>) -> Self {
-        Self { child: Some(child) }
-    }
-
-    pub(super) fn process_id(&self) -> Option<u32> {
-        self.child.as_ref().and_then(|child| child.process_id())
-    }
-
-    pub(super) fn terminate_and_reap(
-        &mut self,
-        timeout: Duration,
-    ) -> Result<Option<portable_pty::ExitStatus>, Box<dyn Error>> {
-        let Some(child) = self.child.as_mut() else {
-            return Ok(None);
-        };
-        if let Some(status) = child.try_wait()? {
-            self.child.take();
-            return Ok(Some(status));
-        }
-        let _ = child.kill();
-        let deadline = Instant::now() + timeout;
-        loop {
-            if let Some(status) = child.try_wait()? {
-                self.child.take();
-                return Ok(Some(status));
-            }
-            if Instant::now() >= deadline {
-                return Err(invalid("Status Interface did not exit after termination"));
-            }
-            thread::sleep(Duration::from_millis(25));
-        }
-    }
-
-    pub(super) fn wait_bounded(
-        &mut self,
-        graceful_timeout: Duration,
-    ) -> Result<portable_pty::ExitStatus, Box<dyn Error>> {
-        let deadline = Instant::now() + graceful_timeout;
-        loop {
-            let child = self
-                .child
-                .as_mut()
-                .ok_or_else(|| invalid("Status Interface child is unavailable"))?;
-            if let Some(status) = child.try_wait()? {
-                self.child.take();
-                return Ok(status);
-            }
-            if Instant::now() >= deadline {
-                break;
-            }
-            thread::sleep(Duration::from_millis(25));
-        }
-
-        self.terminate_and_reap(CHILD_CLEANUP_TIMEOUT)?
-            .ok_or_else(|| invalid("Status Interface child is unavailable"))
-    }
-}
-
-impl Drop for PtyChildGuard {
-    fn drop(&mut self) {
-        let _ = self.terminate_and_reap(CHILD_CLEANUP_TIMEOUT);
     }
 }

@@ -31,17 +31,10 @@ impl ApplicationClient for RecordingClient {
 
 #[derive(Default)]
 struct RecordingForeground {
-    status_calls: RefCell<usize>,
     log_formats: RefCell<Vec<OutputMode>>,
 }
 
 impl ForegroundRunner for RecordingForeground {
-    fn run_status_interface(&self, stderr: &mut dyn Write) -> ProcessExitCode {
-        *self.status_calls.borrow_mut() += 1;
-        writeln!(stderr, "status interface").expect("fixture output should succeed");
-        ProcessExitCode::Success
-    }
-
     fn follow_logs(
         &self,
         output: OutputMode,
@@ -55,7 +48,7 @@ impl ForegroundRunner for RecordingForeground {
 }
 
 #[test]
-fn foreground_status_and_logs_are_dispatched_to_the_injected_runner() {
+fn status_is_one_query_and_only_logs_use_the_foreground_runner() {
     let client = RecordingClient {
         calls: RefCell::new(Vec::new()),
         result: Ok(ApplicationOutput::Status(
@@ -67,17 +60,20 @@ fn foreground_status_and_logs_are_dispatched_to_the_injected_runner() {
     let mut stderr = Vec::new();
 
     let status_exit = run_invocation_with_frontend(
-        Invocation::LaunchStatusInterface,
+        Invocation::Application {
+            operation: ApplicationOperation::GetStatus,
+            output: OutputMode::Human,
+        },
         &client,
         &foreground,
         &mut stdout,
         &mut stderr,
     );
     assert_eq!(status_exit, ProcessExitCode::Success);
-    assert_eq!(*foreground.status_calls.borrow(), 1);
-    assert_eq!(stderr, b"status interface\n");
-
-    stderr.clear();
+    assert_eq!(client.calls.take(), vec![ApplicationOperation::GetStatus]);
+    assert!(stderr.is_empty());
+    assert!(!stdout.is_empty());
+    stdout.clear();
     let logs_exit = run_invocation_with_frontend(
         Invocation::FollowLogs {
             output: OutputMode::Json,

@@ -130,7 +130,6 @@ fn release_fixture_freezes_capacities_and_input_boundaries() {
         ("log_subscriber", LOG_SUBSCRIBER_MAX_BYTES),
         ("connection_field", CONNECTION_FIELD_MAX_BYTES),
         ("json_output", JSON_OUTPUT_MAX_BYTES),
-        ("tui_search", TUI_SEARCH_MAX_BYTES),
     ] {
         assert_eq!(byte_limits[name], actual, "{name} drifted");
     }
@@ -139,18 +138,6 @@ fn release_fixture_freezes_capacities_and_input_boundaries() {
     assert_eq!(
         contract["other_limits"]["ipc_list_page"],
         IPC_LIST_PAGE_SIZE
-    );
-    assert_eq!(
-        contract["other_limits"]["minimum_terminal_width"],
-        MINIMUM_TERMINAL_WIDTH
-    );
-    assert_eq!(
-        contract["other_limits"]["minimum_terminal_height"],
-        MINIMUM_TERMINAL_HEIGHT
-    );
-    assert_eq!(
-        contract["other_limits"]["tui_search_characters"],
-        TUI_SEARCH_MAX_CHARACTERS
     );
     assert_eq!(contract["probe_url"], PROBE_URL);
 }

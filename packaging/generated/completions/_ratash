@@ -253,7 +253,7 @@ _ratash_commands() {
 'start:Start the background Supervisor and wait until it is ready' \
 'stop:Stop the Supervisor and its Managed Core' \
 'restart:Restart the Supervisor and restore its committed runtime' \
-'status:Open the Status Interface or print one JSON status snapshot' \
+'status:Print one status snapshot' \
 'profile:Add, list, activate, and remove subscription Profiles' \
 'proxy:List Proxy Groups and select Nodes' \
 'latency:Inspect latency for Active Profile Nodes' \

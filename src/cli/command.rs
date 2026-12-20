@@ -6,7 +6,7 @@ use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 #[command(
     name = "ratash",
     version,
-    about = "Manage Mihomo from the command line and a terminal interface",
+    about = "Manage Ratash, a TUN client powered by Mihomo",
     disable_help_subcommand = true,
     after_help = "For automation guidance, run: ratash help agent"
 )]
@@ -28,11 +28,7 @@ impl Cli {
                 Invocation::application(ApplicationOperation::Restart, args)
             }
             Some(Command::Status(args)) => {
-                if args.json {
-                    Invocation::application(ApplicationOperation::GetStatus, args)
-                } else {
-                    Invocation::LaunchStatusInterface
-                }
+                Invocation::application(ApplicationOperation::GetStatus, args)
             }
             Some(Command::Profile(args)) => match args.command {
                 ProfileCommand::Add(args) => Invocation::Application {
@@ -125,7 +121,7 @@ enum Command {
     Stop(OutputArgs),
     /// Restart the Supervisor and restore its committed runtime.
     Restart(OutputArgs),
-    /// Open the Status Interface or print one JSON status snapshot.
+    /// Print one status snapshot.
     Status(OutputArgs),
     /// Add, list, activate, and remove subscription Profiles.
     Profile(ProfileArgs),
@@ -357,7 +353,6 @@ pub enum OutputMode {
 pub enum Invocation {
     PrintGeneralHelp,
     PrintAgentHelp,
-    LaunchStatusInterface,
     FollowLogs {
         output: OutputMode,
     },

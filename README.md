@@ -1,6 +1,6 @@
 # Ratash
 
-Ratash is an AI-agent-friendly TUI Clash client for macOS, powered by Mihomo and Ratatui. Use it interactively in the terminal or through scriptable JSON commands.
+Ratash is a TUN client for macOS powered by Mihomo. Use the command line or scriptable JSON commands to manage subscriptions, nodes, and routing rules.
 
 Apple Silicon and Intel Macs are supported.
 
@@ -22,13 +22,11 @@ ratash profile list
 ratash profile use '<profile>'
 ```
 
-Open the TUI:
+Check the current status
 
 ```sh
 ratash status
 ```
-
-Use `↑`/`↓` to move, `Enter` to select, `:` to open commands, and `q` to quit.
 
 Use Ratash from scripts or AI agents:
 

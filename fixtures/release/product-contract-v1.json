@@ -83,15 +83,11 @@
     "log_tail": 4194304,
     "log_subscriber": 4194304,
     "connection_field": 512,
-    "json_output": 134217728,
-    "tui_search": 256
+    "json_output": 134217728
   },
   "other_limits": {
     "yaml_depth": 64,
-    "ipc_list_page": 128,
-    "minimum_terminal_width": 80,
-    "minimum_terminal_height": 24,
-    "tui_search_characters": 128
+    "ipc_list_page": 128
   },
   "probe_url": "https://www.gstatic.com/generate_204",
   "exit_codes": {

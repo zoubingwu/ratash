@@ -1,4 +1,4 @@
-//! Collects background-process and Status Interface measurements.
+//! Collects background-process and status subscription measurements.
 
 use std::error::Error;
 use std::io::{Read, Write};
@@ -8,13 +8,12 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use serde_json::Value;
 
-use ratash::tui_runtime::ShutdownSignal;
+use ratash::signals::ShutdownSignal;
 
 use super::CHILD_CLEANUP_TIMEOUT;
-use super::process_support::{ProcessChildGuard, PtyChildGuard};
+use super::process_support::ProcessChildGuard;
 use super::reporting::{child_metric, resource_metric};
 use super::runtime_support::{LifecycleGuard, curve_point};
 use super::support::{elapsed_ms, ensure_collection_running, invalid};
@@ -82,134 +81,89 @@ pub(super) fn collect_background_process_metrics(
     })
 }
 
-pub(super) struct TuiProcessMetrics {
+pub(super) struct ObserverProcessMetrics {
     pub(super) cold_start_ms: f64,
     pub(super) idle_rss: f64,
     pub(super) peak_memory: f64,
     pub(super) rss_curve: Vec<Value>,
 }
 
-pub(super) fn collect_tui_process_metrics(
+pub(super) fn collect_observer_process_metrics(
     lifecycle: &LifecycleGuard,
     resource_probe: &Path,
     observation_seconds: u64,
     signal: &dyn ShutdownSignal,
-) -> Result<TuiProcessMetrics, Box<dyn Error>> {
-    let pair = native_pty_system().openpty(PtySize {
-        rows: 40,
-        cols: 120,
-        pixel_width: 0,
-        pixel_height: 0,
-    })?;
-    let mut command = CommandBuilder::new(&lifecycle.release_binary);
-    command.arg("status");
-    command.env("RATASH_STATE_DIR", &lifecycle.state_root);
-    command.env("RATASH_CORE_SERVICE_SOCKET", &lifecycle.service_socket);
-    command.env("RATASH_MIHOMO_PATH", &lifecycle.mihomo);
-    command.env("TERM", "xterm-256color");
+) -> Result<ObserverProcessMetrics, Box<dyn Error>> {
+    let socket = ratash::lifecycle::StatePaths::for_root(&lifecycle.state_root).ipc_socket;
     let start = Instant::now();
-    let mut child = PtyChildGuard::new(pair.slave.spawn_command(command)?);
-    let pid = child
-        .process_id()
-        .ok_or_else(|| invalid("Status Interface PTY did not expose a process ID"))?;
-    drop(pair.slave);
-    let mut reader = pair.master.try_clone_reader()?;
-    let mut writer = pair.master.take_writer()?;
-    let (sender, receiver) = mpsc::channel();
-    let reader_thread = thread::spawn(move || {
-        let mut buffer = [0_u8; 8 * 1_024];
-        loop {
-            match reader.read(&mut buffer) {
-                Ok(0) | Err(_) => break,
-                Ok(read) => {
-                    if sender.send(buffer[..read].to_vec()).is_err() {
-                        break;
-                    }
-                }
-            }
-        }
+    let mut process = Command::new(std::env::current_exe()?)
+        .arg("observe")
+        .arg(socket)
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut stdout = process.stdout.take().expect("observer stdout is piped");
+    let mut child = ProcessChildGuard::new(process);
+    let pid = child.id()?.to_string();
+    let (sender, receiver) = mpsc::sync_channel(1);
+    let reader = thread::spawn(move || {
+        let mut byte = [0];
+        let _ = sender.send(stdout.read_exact(&mut byte).is_ok() && byte == [1]);
     });
-    let result = (|| -> Result<TuiProcessMetrics, Box<dyn Error>> {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let mut output = Vec::new();
-        while !output
-            .windows("Proxies".len())
-            .any(|bytes| bytes == b"Proxies")
-        {
-            ensure_collection_running(signal)?;
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                let tail = &output[output.len().saturating_sub(1_024)..];
-                return Err(invalid(format!(
-                    "Status Interface did not render its first frame: {}",
-                    String::from_utf8_lossy(tail).escape_default()
-                )));
-            }
-            match receiver.recv_timeout(remaining.min(Duration::from_millis(100))) {
-                Ok(chunk) => output.extend_from_slice(&chunk),
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    let tail = &output[output.len().saturating_sub(1_024)..];
-                    return Err(invalid(format!(
-                        "Status Interface PTY closed before its first frame: {}",
-                        String::from_utf8_lossy(tail).escape_default()
-                    )));
-                }
-            }
-        }
-        let cold_start_ms = elapsed_ms(start);
-        let idle_rss = resource_metric(resource_probe, "rss", &[pid.to_string()])?;
-        let observation_deadline = Instant::now() + Duration::from_secs(observation_seconds);
-        let observation_start = Instant::now();
-        let mut peak_rss = idle_rss;
-        let mut rss_curve = vec![curve_point(0, idle_rss)];
-        while Instant::now() < observation_deadline {
-            ensure_collection_running(signal)?;
-            while receiver.try_recv().is_ok() {}
-            let current_rss = resource_metric(resource_probe, "rss", &[pid.to_string()])?;
-            peak_rss = peak_rss.max(current_rss);
-            rss_curve.push(curve_point(
-                u64::try_from(observation_start.elapsed().as_millis())?,
-                current_rss,
-            ));
-            thread::sleep(
-                Duration::from_secs(1)
-                    .min(observation_deadline.saturating_duration_since(Instant::now())),
-            );
-        }
-        writer.write_all(b"q")?;
-        writer.flush()?;
-        let status = child.wait_bounded(Duration::from_secs(5))?;
-        if status.exit_code() != 0 {
-            return Err(invalid("Status Interface exited unsuccessfully"));
-        }
-        Ok(TuiProcessMetrics {
-            cold_start_ms,
-            idle_rss,
-            peak_memory: peak_rss,
-            rss_curve,
-        })
-    })();
-    let cleanup = if result.is_err() {
-        child.terminate_and_reap(CHILD_CLEANUP_TIMEOUT)
-    } else {
-        Ok(None)
-    };
-    drop(writer);
-    drop(pair.master);
-    let cleanup_failed = cleanup.is_err();
-    drop(child);
-    if cleanup_failed {
-        drop(reader_thread);
-    } else if reader_thread.join().is_err() {
-        return Err(invalid("Status Interface PTY reader failed"));
+    if !receiver
+        .recv_timeout(Duration::from_secs(15))
+        .unwrap_or(false)
+    {
+        return Err(invalid("status observer did not receive a snapshot"));
     }
-    match (result, cleanup) {
-        (Ok(metrics), Ok(_)) => Ok(metrics),
-        (Err(error), Ok(_)) => Err(error),
-        (Err(error), Err(cleanup_error)) => Err(invalid(format!(
-            "{error}; Status Interface cleanup failed: {cleanup_error}"
-        ))),
-        (Ok(_), Err(cleanup_error)) => Err(cleanup_error),
+    reader
+        .join()
+        .map_err(|_| invalid("status observer pipe failed"))?;
+    let cold_start_ms = elapsed_ms(start);
+    let idle_rss = resource_metric(resource_probe, "rss", std::slice::from_ref(&pid))?;
+    let observation_start = Instant::now();
+    let deadline = observation_start + Duration::from_secs(observation_seconds);
+    let mut peak_memory = idle_rss;
+    let mut rss_curve = vec![curve_point(0, idle_rss)];
+    while Instant::now() < deadline {
+        ensure_collection_running(signal)?;
+        thread::sleep(
+            Duration::from_secs(1).min(deadline.saturating_duration_since(Instant::now())),
+        );
+        let current = resource_metric(resource_probe, "rss", std::slice::from_ref(&pid))?;
+        peak_memory = peak_memory.max(current);
+        rss_curve.push(curve_point(
+            u64::try_from(observation_start.elapsed().as_millis())?,
+            current,
+        ));
     }
+    let status = child.terminate_and_reap_with_timeout(CHILD_CLEANUP_TIMEOUT)?;
+    if status.is_none_or(|status| status.code().is_some()) {
+        return Err(invalid("the status observer stopped before cleanup"));
+    }
+    Ok(ObserverProcessMetrics {
+        cold_start_ms,
+        idle_rss,
+        peak_memory,
+        rss_curve,
+    })
+}
+
+// Measure the client side of the IPC boundary independently of GUI rendering.
+pub(super) fn observe(socket: &Path) -> Result<(), Box<dyn Error>> {
+    use ratash::ipc_runtime::{IpcClient, StatusStreamUpdate};
+    let mut stream = IpcClient::new(socket.to_owned())
+        .subscribe_status(None, 1)
+        .map_err(|e| invalid(e.message))?;
+    let mut ready = false;
+    while let Some(update) = stream.next_item().map_err(|e| invalid(e.message))? {
+        if matches!(update.item, StatusStreamUpdate::ResyncRequired { .. }) {
+            return Err(invalid("status observer fell behind"));
+        }
+        if !ready {
+            std::io::stdout().write_all(&[1])?;
+            std::io::stdout().flush()?;
+            ready = true;
+        }
+    }
+    Err(invalid("status observer disconnected"))
 }

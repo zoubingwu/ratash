@@ -21,13 +21,11 @@ pub(super) fn generate_workload(
     let nodes = root.join("active-nodes.ndjson");
     let rules = root.join("rules.yaml");
     let telemetry = root.join("telemetry.ndjson");
-    let tui_events = root.join("tui-events.ndjson");
 
     write_profiles(&profiles, scale.profiles)?;
     write_nodes(&nodes, scale.active_nodes)?;
     write_rules(&rules, scale.local_rules)?;
     write_telemetry(&telemetry, scale)?;
-    write_tui_events(&tui_events, scale)?;
 
     let manifest = json!({
         "schema_version": 1,
@@ -42,9 +40,7 @@ pub(super) fn generate_workload(
             "local_rules": scale.local_rules,
             "telemetry_duration_seconds": scale.telemetry_seconds,
             "core_log_records": scale.telemetry_seconds * scale.core_logs_per_second,
-            "traffic_sample_records": scale.telemetry_seconds,
-            "tui_duration_seconds": scale.telemetry_seconds,
-            "tui_frame_records": scale.telemetry_seconds * scale.tui_frames_per_second
+            "traffic_sample_records": scale.telemetry_seconds
         },
         "artifacts": {
             "profiles.ndjson": artifact_metadata(&profiles, scale.profiles)?,
@@ -53,10 +49,6 @@ pub(super) fn generate_workload(
             "telemetry.ndjson": artifact_metadata(
                 &telemetry,
                 scale.telemetry_seconds * (scale.core_logs_per_second + 1)
-            )?,
-            "tui-events.ndjson": artifact_metadata(
-                &tui_events,
-                scale.telemetry_seconds * scale.tui_frames_per_second
             )?
         }
     });
@@ -143,25 +135,6 @@ fn write_telemetry(path: &Path, scale: WorkloadScale) -> Result<(), Box<dyn Erro
                 }),
             )?;
         }
-    }
-    output.flush()?;
-    Ok(())
-}
-
-fn write_tui_events(path: &Path, scale: WorkloadScale) -> Result<(), Box<dyn Error>> {
-    let mut output = new_buffered_file(path)?;
-    let frames = scale.telemetry_seconds * scale.tui_frames_per_second;
-    for frame in 0..frames {
-        let page = ["proxies", "connections", "rules", "logs"][usize::try_from((frame / 240) % 4)?];
-        write_json_line(
-            &mut output,
-            &json!({
-                "frame": frame,
-                "page": page,
-                "timestamp_ms": frame * 1_000 / scale.tui_frames_per_second,
-                "type": "render_tick"
-            }),
-        )?;
     }
     output.flush()?;
     Ok(())

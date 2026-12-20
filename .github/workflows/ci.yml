@@ -105,5 +105,3 @@ jobs:
         run: cargo test --locked --release --test rule_parser rules_yaml_accepts_the_twenty_thousand_rule_regression_boundary -- --exact
       - name: Check sustained telemetry bounds
         run: cargo test --locked --release --test telemetry_buffers sustained_traffic_input_keeps_a_fixed_capacity_series -- --exact
-      - name: Check release-scale Status Interface caches
-        run: cargo test --locked --release --test tui_contract view_caches_remain_bounded_at_release_scale -- --exact

@@ -13,9 +13,8 @@ use nix::unistd::Pid;
 use serde_json::{Value, json};
 
 use ratash::lifecycle::{ProcessIdentity, ProcessInspector, PsProcessInspector};
+use ratash::signals::ShutdownSignal;
 use ratash::telemetry::LogLevel;
-use ratash::tui::Page;
-use ratash::tui_runtime::ShutdownSignal;
 
 use super::process_support::ProcessChildGuard;
 use super::profile_server::wait_for_socket;
@@ -36,16 +35,6 @@ pub(super) fn parse_log_level(value: &str) -> Result<LogLevel, Box<dyn Error>> {
         "warn" => Ok(LogLevel::Warn),
         "error" => Ok(LogLevel::Error),
         _ => Err(invalid("Core Log level is unsupported")),
-    }
-}
-
-pub(super) fn parse_page(value: &str) -> Result<Page, Box<dyn Error>> {
-    match value {
-        "proxies" => Ok(Page::Proxies),
-        "connections" => Ok(Page::Connections),
-        "rules" => Ok(Page::Rules),
-        "logs" => Ok(Page::Logs),
-        _ => Err(invalid("TUI event page is unsupported")),
     }
 }
 

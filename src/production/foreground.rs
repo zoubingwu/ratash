@@ -24,15 +24,10 @@ use crate::domain::{
     TrafficSample, TunReason,
 };
 use crate::error::{ErrorCode, ProcessExitCode};
-use crate::frontend_ipc::{
-    ForegroundLogFollower, IpcStatusLogEventSource, LogFollowCancellation, LogFollowFormat,
-};
+use crate::frontend_ipc::{ForegroundLogFollower, LogFollowCancellation, LogFollowFormat};
 use crate::ipc_runtime::IpcClient;
 use crate::lifecycle::StatePaths;
 use crate::shutdown_ipc::request_shutdown as request_shutdown_over_control;
-use crate::tui_runtime::{
-    StatusInterfaceErrorKind, StatusInterfaceSources, run_crossterm_status_interface,
-};
 
 pub struct ProductionApplicationClient {
     ipc: Arc<IpcClient>,
@@ -154,33 +149,6 @@ impl IpcForegroundRunner {
 }
 
 impl ForegroundRunner for IpcForegroundRunner {
-    fn run_status_interface(&self, stderr: &mut dyn Write) -> ProcessExitCode {
-        let events = Arc::new(IpcStatusLogEventSource::new(Arc::clone(&self.client)));
-        let sources = StatusInterfaceSources::from_application(Arc::clone(&self.client), events);
-        match run_crossterm_status_interface(sources) {
-            Ok(()) => ProcessExitCode::Success,
-            Err(error) => {
-                let exit = match error.kind {
-                    StatusInterfaceErrorKind::Snapshot | StatusInterfaceErrorKind::Stream => {
-                        ProcessExitCode::SupervisorUnavailable
-                    }
-                    StatusInterfaceErrorKind::InvalidConfiguration
-                    | StatusInterfaceErrorKind::Command
-                    | StatusInterfaceErrorKind::CommandQueue
-                    | StatusInterfaceErrorKind::TerminalInput
-                    | StatusInterfaceErrorKind::TerminalSetup
-                    | StatusInterfaceErrorKind::Render
-                    | StatusInterfaceErrorKind::Signal => ProcessExitCode::InternalFailure,
-                };
-                if writeln!(stderr, "{error}").is_ok() {
-                    exit
-                } else {
-                    ProcessExitCode::InternalFailure
-                }
-            }
-        }
-    }
-
     fn follow_logs(
         &self,
         output: OutputMode,
@@ -233,9 +201,7 @@ pub fn run_public_invocation(
 fn invocation_output_mode(invocation: &Invocation) -> OutputMode {
     match invocation {
         Invocation::Application { output, .. } | Invocation::FollowLogs { output } => *output,
-        Invocation::PrintGeneralHelp
-        | Invocation::PrintAgentHelp
-        | Invocation::LaunchStatusInterface => OutputMode::Human,
+        Invocation::PrintGeneralHelp | Invocation::PrintAgentHelp => OutputMode::Human,
     }
 }
 

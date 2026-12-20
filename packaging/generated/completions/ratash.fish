@@ -29,7 +29,7 @@ complete -c ratash -n "__fish_ratash_needs_command" -s V -l version -d 'Print ve
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "start" -d 'Start the background Supervisor and wait until it is ready'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "stop" -d 'Stop the Supervisor and its Managed Core'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "restart" -d 'Restart the Supervisor and restore its committed runtime'
-complete -c ratash -n "__fish_ratash_needs_command" -f -a "status" -d 'Open the Status Interface or print one JSON status snapshot'
+complete -c ratash -n "__fish_ratash_needs_command" -f -a "status" -d 'Print one status snapshot'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "profile" -d 'Add, list, activate, and remove subscription Profiles'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "proxy" -d 'List Proxy Groups and select Nodes'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "latency" -d 'Inspect latency for Active Profile Nodes'

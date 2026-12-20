@@ -11,8 +11,6 @@ use std::fmt::Write as _;
 use std::io::{self, Write};
 
 pub trait ForegroundRunner {
-    fn run_status_interface(&self, stderr: &mut dyn Write) -> ProcessExitCode;
-
     fn follow_logs(
         &self,
         output: OutputMode,
@@ -24,10 +22,6 @@ pub trait ForegroundRunner {
 struct UnavailableForeground;
 
 impl ForegroundRunner for UnavailableForeground {
-    fn run_status_interface(&self, stderr: &mut dyn Write) -> ProcessExitCode {
-        write_application_error(supervisor_unavailable(), OutputMode::Human, stderr)
-    }
-
     fn follow_logs(
         &self,
         output: OutputMode,
@@ -75,7 +69,6 @@ pub fn run_invocation_with_frontend(
                 ProcessExitCode::Success
             }
         }
-        Invocation::LaunchStatusInterface => foreground.run_status_interface(stderr),
         Invocation::FollowLogs { output } => foreground.follow_logs(output, stdout, stderr),
     }
 }

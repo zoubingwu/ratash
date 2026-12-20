@@ -75,10 +75,6 @@ impl RuntimeClock for FixedMaintenanceClock {
     fn now(&self) -> Duration {
         Duration::ZERO
     }
-
-    fn now_unix_ms(&self) -> u64 {
-        0
-    }
 }
 
 struct RequestingWaiter {

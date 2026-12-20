@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use ratash::constants::PROBE_WORKER_COUNT;
-use ratash::tui_runtime::ShutdownSignal;
+use ratash::signals::ShutdownSignal;
 
 #[path = "release_benchmark/collection.rs"]
 mod collection;
@@ -35,8 +35,8 @@ use fixture::{argument_value, run_fixture_core, run_fixture_core_service};
 use metadata::validate_metadata_file;
 use workload::generate_workload;
 
-const CAPTURE_TOOL_VERSION: u64 = 1;
-const WORKLOAD_GENERATOR_VERSION: u64 = 2;
+const CAPTURE_TOOL_VERSION: u64 = 2;
+const WORKLOAD_GENERATOR_VERSION: u64 = 3;
 const WORKLOAD_SEED: u64 = 0x484f_5041_5348_5253;
 const CHILD_CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
 const SERVICE_CLEANUP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -61,16 +61,16 @@ const MEASUREMENT_KEYS: [&str; 21] = [
     "rule_single_mutation_20000_ms",
     "telemetry_sustained_cpu_percent",
     "telemetry_peak_memory_bytes",
-    "tui_cold_start_ms",
-    "tui_idle_rss_bytes",
-    "tui_peak_memory_bytes",
+    "observer_cold_start_ms",
+    "observer_idle_rss_bytes",
+    "observer_peak_memory_bytes",
 ];
 const CURVE_KEYS: [&str; 5] = [
     "supervisor_rss_bytes",
     "privileged_service_rss_bytes",
     "combined_background_rss_bytes",
     "telemetry_rss_bytes",
-    "tui_rss_bytes",
+    "observer_rss_bytes",
 ];
 const COLLECTOR_SOURCE_FILES: [&str; 12] = [
     "examples/release-benchmark.rs",
@@ -91,7 +91,7 @@ const COLLECTOR_SOURCE_FILES: [&str; 12] = [
 struct ObservationDurations {
     background_seconds: u64,
     telemetry_seconds: u64,
-    tui_seconds: u64,
+    observer_seconds: u64,
 }
 
 struct CollectionControl<'a> {
@@ -102,7 +102,7 @@ struct CollectionControl<'a> {
 const SMOKE_OBSERVATIONS: ObservationDurations = ObservationDurations {
     background_seconds: 1,
     telemetry_seconds: 1,
-    tui_seconds: 2,
+    observer_seconds: 2,
 };
 
 #[derive(Clone, Copy)]
@@ -112,7 +112,6 @@ struct WorkloadScale {
     local_rules: u64,
     telemetry_seconds: u64,
     core_logs_per_second: u64,
-    tui_frames_per_second: u64,
 }
 
 const RELEASE_SCALE: WorkloadScale = WorkloadScale {
@@ -121,7 +120,6 @@ const RELEASE_SCALE: WorkloadScale = WorkloadScale {
     local_rules: 20_000,
     telemetry_seconds: 1_800,
     core_logs_per_second: 4,
-    tui_frames_per_second: 4,
 };
 
 const SMOKE_SCALE: WorkloadScale = WorkloadScale {
@@ -130,7 +128,6 @@ const SMOKE_SCALE: WorkloadScale = WorkloadScale {
     local_rules: 200,
     telemetry_seconds: 5,
     core_logs_per_second: 2,
-    tui_frames_per_second: 2,
 };
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -142,6 +139,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         return run_fixture_core(Path::new(socket));
     }
     match arguments.as_slice() {
+        [_, command, socket] if command == "observe" => {
+            process_metrics::observe(Path::new(socket))?;
+        }
         [_, command, metadata] if command == "validate" => {
             validate_metadata_file(Path::new(metadata), false)?;
         }

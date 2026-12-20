@@ -10,27 +10,25 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
 use serde_json::{Map, Value, json};
 
-use ratash::application::PolicyTargetValidation;
 use ratash::constants::{
     CORE_LOG_LINE_MAX_BYTES, LOG_CAPACITY, PROBE_WORKER_COUNT, TRAFFIC_SERIES_CAPACITY,
 };
 use ratash::domain::{
-    CoreInstanceGeneration, LocalRuleSetRevision, NodeRecordId, ProbeGeneration, ProfileId,
-    SampleState, TrafficSample,
+    CoreInstanceGeneration, LocalRuleSetRevision, NodeRecordId, ProbeGeneration, SampleState,
+    TrafficSample,
 };
 use ratash::lifecycle::{InstanceRecord, StatePaths};
 use ratash::rule::{LocalRuleSet, RuleSetLimits};
 use ratash::scheduler::{ProbeCompletion, ProbeOutcome, ProbeScheduler};
+use ratash::signals::ProcessSignalSource;
 use ratash::telemetry::{LogSource, TelemetryStore};
-use ratash::tui::{AppState, ProfileRow, RuleRow, ViewLogRecord, render_buffer};
-use ratash::tui_runtime::ProcessSignalSource;
 
 use super::metadata::{validate_metadata, validate_metadata_file};
-use super::process_metrics::{collect_background_process_metrics, collect_tui_process_metrics};
+use super::process_metrics::{
+    collect_background_process_metrics, collect_observer_process_metrics,
+};
 use super::process_support::ProcessChildGuard;
 use super::profile_server::{ProfileServer, read_ndjson};
 use super::reporting::{
@@ -41,7 +39,7 @@ use super::reporting::{
     validate_sample_environment, validate_sample_inputs, write_json_new,
 };
 use super::runtime_support::{
-    LifecycleGuard, command_json, curve_point, parse_log_level, parse_page, spawn_fixture_service,
+    LifecycleGuard, command_json, curve_point, parse_log_level, spawn_fixture_service,
     validate_release_application_scale, wait_for_active_status,
 };
 use super::support::{elapsed_ms, ensure_collection_running, invalid};
@@ -121,9 +119,9 @@ pub(super) fn collect_sample(
             telemetry_seconds: metadata["measurement_environment"]["telemetry_observation_seconds"]
                 .as_u64()
                 .ok_or_else(|| invalid("telemetry observation must be an integer"))?,
-            tui_seconds: metadata["measurement_environment"]["tui_observation_seconds"]
+            observer_seconds: metadata["measurement_environment"]["observer_observation_seconds"]
                 .as_u64()
-                .ok_or_else(|| invalid("TUI observation must be an integer"))?,
+                .ok_or_else(|| invalid("Observer observation must be an integer"))?,
         }
     };
     let control = CollectionControl {
@@ -165,7 +163,7 @@ pub(super) fn collect_sample(
             "observation_seconds": {
                 "background": observations.background_seconds,
                 "telemetry": observations.telemetry_seconds,
-                "tui": observations.tui_seconds
+                "observer": observations.observer_seconds
             },
             "measurements": measurements,
             "curves": curves
@@ -259,8 +257,12 @@ fn collect_lifecycle_metrics(
             observations.background_seconds,
             signal,
         )?;
-        let tui =
-            collect_tui_process_metrics(&guard, resource_probe, observations.tui_seconds, signal)?;
+        let observer = collect_observer_process_metrics(
+            &guard,
+            resource_probe,
+            observations.observer_seconds,
+            signal,
+        )?;
         curves.insert(
             "supervisor_rss_bytes".to_owned(),
             Value::Array(background.supervisor_curve),
@@ -273,7 +275,10 @@ fn collect_lifecycle_metrics(
             "combined_background_rss_bytes".to_owned(),
             Value::Array(background.combined_curve),
         );
-        curves.insert("tui_rss_bytes".to_owned(), Value::Array(tui.rss_curve));
+        curves.insert(
+            "observer_rss_bytes".to_owned(),
+            Value::Array(observer.rss_curve),
+        );
 
         let mut measurements = Map::new();
         insert_measurement(
@@ -316,9 +321,21 @@ fn collect_lifecycle_metrics(
             "rule_single_mutation_20000_ms",
             rule_mutation_ms,
         );
-        insert_measurement(&mut measurements, "tui_cold_start_ms", tui.cold_start_ms);
-        insert_measurement(&mut measurements, "tui_idle_rss_bytes", tui.idle_rss);
-        insert_measurement(&mut measurements, "tui_peak_memory_bytes", tui.peak_memory);
+        insert_measurement(
+            &mut measurements,
+            "observer_cold_start_ms",
+            observer.cold_start_ms,
+        );
+        insert_measurement(
+            &mut measurements,
+            "observer_idle_rss_bytes",
+            observer.idle_rss,
+        );
+        insert_measurement(
+            &mut measurements,
+            "observer_peak_memory_bytes",
+            observer.peak_memory,
+        );
         Ok(measurements)
     })();
     let cleanup = guard.shutdown();
@@ -351,29 +368,6 @@ fn collect_product_metrics(
     let rule_needle = format!("rule-{last_rule:05}");
     let mut measurements = Map::new();
 
-    let profile_records = read_ndjson(&root.join("profiles.ndjson"))?;
-    let mut profile_rows = Vec::with_capacity(profile_records.len());
-    for profile in profile_records {
-        let profile_id = ProfileId::parse(
-            profile["id"]
-                .as_str()
-                .ok_or_else(|| invalid("workload Profile ID must be a string"))?,
-        )?;
-        let name = profile["name"]
-            .as_str()
-            .ok_or_else(|| invalid("workload Profile name must be a string"))?;
-        profile_rows.push(ProfileRow {
-            id: profile_id,
-            name: name.to_owned(),
-            active: profile["active"]
-                .as_bool()
-                .ok_or_else(|| invalid("workload Profile active state must be a boolean"))?,
-            fresh: true,
-            last_success_at_unix_ms: 0,
-            next_refresh_at_unix_ms: 0,
-            error: None,
-        });
-    }
     let node_ids = read_ndjson(&root.join("active-nodes.ndjson"))?
         .into_iter()
         .map(|node| {
@@ -450,18 +444,6 @@ fn collect_product_metrics(
         .iter()
         .filter(|entry| entry.rule.as_str().contains(&rule_needle))
         .count();
-    let rule_rows = listed_rules
-        .entries
-        .into_iter()
-        .map(|entry| RuleRow {
-            index: entry.index,
-            rule_string: entry.rule.as_str().to_owned(),
-            rule_type: entry.parsed.rule_type.as_str().to_owned(),
-            payload: entry.parsed.payload.map(str::to_owned),
-            policy_target: entry.parsed.policy_target.to_owned(),
-            policy_target_validation: PolicyTargetValidation::Valid,
-        })
-        .collect();
     let rule_filter_ms = elapsed_ms(rule_filter_start);
     if matching_rules != 1 {
         return Err(invalid(
@@ -479,21 +461,15 @@ fn collect_product_metrics(
         CORE_LOG_LINE_MAX_BYTES,
         TRAFFIC_SERIES_CAPACITY,
     )?;
-    let mut state = AppState::new();
-    state.profiles.rows = profile_rows;
-    state.rules.initialized = true;
-    state.rules.revision = Some(LocalRuleSetRevision(1));
-    state.rules.rows = rule_rows;
-    let area = Rect::new(0, 0, 120, 40);
-    let mut buffer = Buffer::empty(area);
-    let _ = render_buffer(&state, area, &mut buffer);
     let telemetry_records = read_ndjson(&root.join("telemetry.ndjson"))?;
-    let tui_events = read_ndjson(&root.join("tui-events.ndjson"))?;
-    if telemetry_records.is_empty() || tui_events.is_empty() {
-        return Err(invalid(
-            "release telemetry and TUI schedules must be non-empty",
-        ));
+    if telemetry_records.is_empty() {
+        return Err(invalid("release telemetry schedule must be non-empty"));
     }
+    let seconds = workload_manifest["scale"]["telemetry_duration_seconds"]
+        .as_u64()
+        .and_then(|s| u32::try_from(s).ok())
+        .filter(|&s| s > 0)
+        .ok_or_else(|| invalid("invalid telemetry duration"))?;
     let initial_rss = current_rss(resource_probe)?;
     let cpu_pid = std::process::id().to_string();
     let duration = observation_seconds.to_string();
@@ -507,14 +483,11 @@ fn collect_product_metrics(
     let observation_start = Instant::now();
     let observation = Duration::from_secs(observation_seconds);
     let mut telemetry_index = 0_usize;
-    let mut log_sequence = 0_u64;
     let mut peak_memory = initial_rss;
     let mut telemetry_rss_curve = vec![curve_point(0, initial_rss)];
-    for (frame_index, event) in tui_events.iter().enumerate() {
+    for second in 0..seconds {
         ensure_collection_running(signal)?;
-        let event_timestamp = event["timestamp_ms"]
-            .as_u64()
-            .ok_or_else(|| invalid("TUI event timestamp must be an integer"))?;
+        let event_timestamp = u64::from(second) * 1000;
         while telemetry_index < telemetry_records.len()
             && telemetry_records[telemetry_index]["second"]
                 .as_u64()
@@ -552,17 +525,6 @@ fn collect_product_metrics(
                         LogSource::CoreApi,
                         message,
                     )?;
-                    log_sequence = log_sequence.saturating_add(1);
-                    if state.logs.records.len() == LOG_CAPACITY {
-                        state.logs.records.pop_front();
-                    }
-                    state.logs.records.push_back(ViewLogRecord {
-                        sequence: log_sequence,
-                        timestamp_unix_ms,
-                        level,
-                        source: LogSource::CoreApi,
-                        message: message.to_owned(),
-                    });
                 }
                 "traffic" => {
                     let upload = record["upload_bytes_per_second"]
@@ -589,24 +551,13 @@ fn collect_product_metrics(
             }
             telemetry_index += 1;
         }
-        state.page = parse_page(
-            event["page"]
-                .as_str()
-                .ok_or_else(|| invalid("TUI event page must be a string"))?,
-        )?;
-        let _ = render_buffer(&state, area, &mut buffer);
-        if frame_index % 4 == 0 {
-            let current = current_rss(resource_probe)?;
-            peak_memory = peak_memory.max(current);
-            telemetry_rss_curve.push(curve_point(
-                u64::try_from(observation_start.elapsed().as_millis())?,
-                current,
-            ));
-        }
-        let completed_frames = u32::try_from(frame_index.saturating_add(1))?;
-        let total_frames = u32::try_from(tui_events.len())?;
-        let next_frame =
-            observation_start + observation.saturating_mul(completed_frames) / total_frames;
+        let current = current_rss(resource_probe)?;
+        peak_memory = peak_memory.max(current);
+        telemetry_rss_curve.push(curve_point(
+            u64::try_from(observation_start.elapsed().as_millis())?,
+            current,
+        ));
+        let next_frame = observation_start + observation.saturating_mul(second + 1) / seconds;
         if let Some(remaining) = next_frame.checked_duration_since(Instant::now()) {
             thread::sleep(remaining);
         }
@@ -683,9 +634,9 @@ pub(super) fn capture_results_with_environment(
         telemetry_seconds: metadata["measurement_environment"]["telemetry_observation_seconds"]
             .as_u64()
             .ok_or_else(|| invalid("telemetry observation must be an integer"))?,
-        tui_seconds: metadata["measurement_environment"]["tui_observation_seconds"]
+        observer_seconds: metadata["measurement_environment"]["observer_observation_seconds"]
             .as_u64()
-            .ok_or_else(|| invalid("TUI observation must be an integer"))?,
+            .ok_or_else(|| invalid("Observer observation must be an integer"))?,
     };
     let mut values = MEASUREMENT_KEYS
         .iter()

@@ -16,14 +16,14 @@
     "summary_statistic": "median",
     "idle_observation_seconds": 60,
     "telemetry_observation_seconds": 1800,
-    "tui_observation_seconds": 1800,
+    "observer_observation_seconds": 1800,
     "rss_sample_interval_seconds": 1,
     "rss_curve_names": [
       "supervisor_rss_bytes",
       "privileged_service_rss_bytes",
       "combined_background_rss_bytes",
       "telemetry_rss_bytes",
-      "tui_rss_bytes"
+      "observer_rss_bytes"
     ]
   },
   "workloads": {
@@ -33,11 +33,11 @@
     "application_seam_scale": true,
     "sustained_core_logs": true,
     "sustained_traffic_samples": true,
-    "tui_duration_seconds": 1800
+    "telemetry_duration_seconds": 1800
   },
   "workload_generator": {
     "name": "ratash-release-workload",
-    "version": 2,
+    "version": 3,
     "seed": 5210471535391298131
   },
   "versioned_defaults": {
@@ -65,9 +65,9 @@
     "rule_single_mutation_20000_ms": null,
     "telemetry_sustained_cpu_percent": null,
     "telemetry_peak_memory_bytes": null,
-    "tui_cold_start_ms": null,
-    "tui_idle_rss_bytes": null,
-    "tui_peak_memory_bytes": null
+    "observer_cold_start_ms": null,
+    "observer_idle_rss_bytes": null,
+    "observer_peak_memory_bytes": null
   },
   "baseline_measurements": {
     "wrapper_binary_bytes": null,
@@ -88,9 +88,9 @@
     "rule_single_mutation_20000_ms": null,
     "telemetry_sustained_cpu_percent": null,
     "telemetry_peak_memory_bytes": null,
-    "tui_cold_start_ms": null,
-    "tui_idle_rss_bytes": null,
-    "tui_peak_memory_bytes": null
+    "observer_cold_start_ms": null,
+    "observer_idle_rss_bytes": null,
+    "observer_peak_memory_bytes": null
   },
   "thresholds": {
     "wrapper_binary_bytes": null,
@@ -111,9 +111,9 @@
     "rule_single_mutation_20000_ms": null,
     "telemetry_sustained_cpu_percent": null,
     "telemetry_peak_memory_bytes": null,
-    "tui_cold_start_ms": null,
-    "tui_idle_rss_bytes": null,
-    "tui_peak_memory_bytes": null
+    "observer_cold_start_ms": null,
+    "observer_idle_rss_bytes": null,
+    "observer_peak_memory_bytes": null
   },
   "regression_budgets_percent": {
     "wrapper_binary_bytes": null,
@@ -134,9 +134,9 @@
     "rule_single_mutation_20000_ms": null,
     "telemetry_sustained_cpu_percent": null,
     "telemetry_peak_memory_bytes": null,
-    "tui_cold_start_ms": null,
-    "tui_idle_rss_bytes": null,
-    "tui_peak_memory_bytes": null
+    "observer_cold_start_ms": null,
+    "observer_idle_rss_bytes": null,
+    "observer_peak_memory_bytes": null
   },
   "approved_capture": null
 }

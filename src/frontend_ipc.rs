@@ -1,4 +1,4 @@
-//! Foreground IPC adapters for the Status Interface and streaming Core Logs.
+//! Foreground IPC adapters for status and streaming Core Logs.
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -10,6 +10,7 @@ use std::thread::{self, JoinHandle};
 use serde::Serialize;
 
 use crate::application::ApplicationError;
+use crate::cancellation::CancellationToken;
 use crate::constants::{
     CORE_LOG_LINE_MAX_BYTES, JSON_OUTPUT_MAX_BYTES, LOG_SUBSCRIBER_CAPACITY,
     LOG_SUBSCRIBER_MAX_BYTES,
@@ -21,17 +22,83 @@ use crate::ipc::{LogRecordV1, LogStreamItem, LogTailV1};
 use crate::ipc_runtime::{
     IpcClient, IpcStreamCancellation, LogStream, StatusStream, StatusStreamUpdate,
 };
+use crate::signals::RuntimeWaker;
 use crate::telemetry::{LogLevel, LogSource};
-use crate::tui::ViewLogRecord;
-use crate::tui_runtime::{
-    CancellationToken, LogTail, RuntimeWaker, StatusInterfaceError, StatusInterfaceErrorKind,
-    StatusLogEvent, StatusLogEventSource,
-};
+use std::io;
+
+#[derive(Clone, Eq, PartialEq)]
+pub struct ViewLogRecord {
+    pub sequence: u64,
+    pub timestamp_unix_ms: u64,
+    pub level: LogLevel,
+    pub source: LogSource,
+    pub message: String,
+}
+
+impl fmt::Debug for ViewLogRecord {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ViewLogRecord")
+            .field("sequence", &self.sequence)
+            .field("timestamp_unix_ms", &self.timestamp_unix_ms)
+            .field("level", &self.level)
+            .field("source", &self.source)
+            .field("message_bytes", &self.message.len())
+            .finish()
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct LogTail {
+    pub records: Vec<ViewLogRecord>,
+    pub gap: bool,
+    pub dropped_total: u64,
+}
+
+#[derive(Clone, Debug)]
+pub enum StatusLogEvent {
+    Status {
+        connection_generation: u64,
+        status: Box<StatusSnapshot>,
+    },
+    Logs {
+        connection_generation: u64,
+        records: Vec<ViewLogRecord>,
+        gap: bool,
+        dropped_total: u64,
+    },
+    Disconnected {
+        connection_generation: u64,
+    },
+}
+
+pub trait StatusLogEventSource: Send + Sync {
+    fn install_waker(&self, _waker: RuntimeWaker) {}
+
+    fn connect(
+        &self,
+        connection_generation: u64,
+        cancellation: &CancellationToken,
+    ) -> Result<(), io::Error>;
+
+    /// Returns immediately when no event is ready.
+    fn try_next(&self) -> Result<Option<StatusLogEvent>, io::Error>;
+
+    fn fetch_log_tail(
+        &self,
+        connection_generation: u64,
+        after_sequence: Option<u64>,
+        cancellation: &CancellationToken,
+    ) -> Result<LogTail, io::Error>;
+
+    /// Closes the matching generation and is safe to call repeatedly.
+    fn disconnect(&self, connection_generation: u64);
+}
 
 const SAFE_ERROR_MAX_CHARACTERS: usize = 512;
 
 // -----------------------------------------------------------------------------
-// Ratatui status and log event source
+// Foreground status and log event source
 // -----------------------------------------------------------------------------
 
 pub struct IpcStatusLogEventSource {
@@ -101,7 +168,7 @@ impl IpcStatusLogEventSource {
         status: StatusStream,
         logs: LogStream,
         cancellation: &CancellationToken,
-    ) -> Result<(), StatusInterfaceError> {
+    ) -> Result<(), io::Error> {
         let status_cancellation = status.cancellation();
         let log_cancellation = logs.cancellation();
         let control = Arc::new(ConnectionControl {
@@ -156,10 +223,7 @@ impl IpcStatusLogEventSource {
         Ok(())
     }
 
-    fn active_buffer(
-        &self,
-        generation: u64,
-    ) -> Result<Arc<ConnectionBuffer>, StatusInterfaceError> {
+    fn active_buffer(&self, generation: u64) -> Result<Arc<ConnectionBuffer>, io::Error> {
         let state = self
             .state
             .lock()
@@ -187,7 +251,7 @@ impl StatusLogEventSource for IpcStatusLogEventSource {
         &self,
         connection_generation: u64,
         cancellation: &CancellationToken,
-    ) -> Result<(), StatusInterfaceError> {
+    ) -> Result<(), io::Error> {
         if cancellation.is_cancelled() {
             return Err(cancelled_stream_error());
         }
@@ -221,7 +285,7 @@ impl StatusLogEventSource for IpcStatusLogEventSource {
         self.install_connection(connection_generation, status, logs, cancellation)
     }
 
-    fn try_next(&self) -> Result<Option<StatusLogEvent>, StatusInterfaceError> {
+    fn try_next(&self) -> Result<Option<StatusLogEvent>, io::Error> {
         let (generation, buffer) = {
             let mut state = self
                 .state
@@ -251,7 +315,7 @@ impl StatusLogEventSource for IpcStatusLogEventSource {
         connection_generation: u64,
         after_sequence: Option<u64>,
         cancellation: &CancellationToken,
-    ) -> Result<LogTail, StatusInterfaceError> {
+    ) -> Result<LogTail, io::Error> {
         if cancellation.is_cancelled() {
             return Err(cancelled_stream_error());
         }
@@ -441,7 +505,7 @@ impl ConnectionBuffer {
         }
     }
 
-    fn publish_tail(&self, tail: LogTailV1) -> Result<(), StatusInterfaceError> {
+    fn publish_tail(&self, tail: LogTailV1) -> Result<(), io::Error> {
         let records = convert_log_records(tail.records)?;
         let mut state = self
             .state
@@ -560,7 +624,7 @@ fn spawn_status_reader(
     control: Arc<ConnectionControl>,
     buffer: Arc<ConnectionBuffer>,
     resume: Arc<Mutex<ResumeState>>,
-) -> Result<JoinHandle<()>, StatusInterfaceError> {
+) -> Result<JoinHandle<()>, io::Error> {
     thread::Builder::new()
         .name(format!("ratash-status-ipc-{generation}"))
         .spawn(move || {
@@ -607,7 +671,7 @@ fn spawn_log_reader(
     client: Arc<IpcClient>,
     control: Arc<ConnectionControl>,
     buffer: Arc<ConnectionBuffer>,
-) -> Result<JoinHandle<()>, StatusInterfaceError> {
+) -> Result<JoinHandle<()>, io::Error> {
     thread::Builder::new()
         .name(format!("ratash-log-ipc-{generation}"))
         .spawn(move || run_log_reader(generation, stream, &client, &control, &buffer))
@@ -994,13 +1058,11 @@ fn write_follow_error(
 // Projection and errors
 // -----------------------------------------------------------------------------
 
-fn convert_log_records(
-    records: Vec<LogRecordV1>,
-) -> Result<Vec<ViewLogRecord>, StatusInterfaceError> {
+fn convert_log_records(records: Vec<LogRecordV1>) -> Result<Vec<ViewLogRecord>, io::Error> {
     records.into_iter().map(convert_log_record).collect()
 }
 
-fn convert_log_record(record: LogRecordV1) -> Result<ViewLogRecord, StatusInterfaceError> {
+fn convert_log_record(record: LogRecordV1) -> Result<ViewLogRecord, io::Error> {
     validate_log_record(&record).map_err(|()| invalid_log_record_error())?;
     let level = match record.level.as_str() {
         "debug" => LogLevel::Debug,
@@ -1055,37 +1117,25 @@ fn terminal_safe(value: &str, max_characters: usize) -> String {
         .collect()
 }
 
-fn status_stream_error(error: ApplicationError) -> StatusInterfaceError {
+fn status_stream_error(error: ApplicationError) -> io::Error {
     let message = terminal_safe(&error.message, SAFE_ERROR_MAX_CHARACTERS);
-    StatusInterfaceError::new(StatusInterfaceErrorKind::Stream, message)
+    io::Error::other(message)
 }
 
-fn cancelled_stream_error() -> StatusInterfaceError {
-    StatusInterfaceError::new(
-        StatusInterfaceErrorKind::Stream,
-        "The foreground IPC operation was cancelled",
-    )
+fn cancelled_stream_error() -> io::Error {
+    io::Error::other("The foreground IPC operation was cancelled")
 }
 
-fn disconnected_stream_error() -> StatusInterfaceError {
-    StatusInterfaceError::new(
-        StatusInterfaceErrorKind::Stream,
-        "The Supervisor IPC stream is disconnected",
-    )
+fn disconnected_stream_error() -> io::Error {
+    io::Error::other("The Supervisor IPC stream is disconnected")
 }
 
-fn invalid_log_record_error() -> StatusInterfaceError {
-    StatusInterfaceError::new(
-        StatusInterfaceErrorKind::Stream,
-        "The Supervisor IPC log record is invalid",
-    )
+fn invalid_log_record_error() -> io::Error {
+    io::Error::other("The Supervisor IPC log record is invalid")
 }
 
-fn thread_spawn_error() -> StatusInterfaceError {
-    StatusInterfaceError::new(
-        StatusInterfaceErrorKind::Stream,
-        "The foreground IPC reader could not start",
-    )
+fn thread_spawn_error() -> io::Error {
+    io::Error::other("The foreground IPC reader could not start")
 }
 
 fn disconnected_application_error() -> ApplicationError {

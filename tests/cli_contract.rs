@@ -41,15 +41,21 @@ fn lifecycle_commands_preserve_the_output_mode() {
 }
 
 #[test]
-fn status_selects_the_terminal_interface_or_json_query() {
-    let interactive = Cli::try_parse_from(["ratash", "status"])
-        .expect("interactive status should parse")
+fn status_queries_one_snapshot_in_either_format() {
+    let human = Cli::try_parse_from(["ratash", "status"])
+        .expect("human status should parse")
         .into_invocation();
     let json = Cli::try_parse_from(["ratash", "status", "--json"])
         .expect("JSON status should parse")
         .into_invocation();
 
-    assert_eq!(interactive, Invocation::LaunchStatusInterface);
+    assert_eq!(
+        human,
+        Invocation::Application {
+            operation: ApplicationOperation::GetStatus,
+            output: OutputMode::Human
+        }
+    );
     assert_eq!(
         json,
         Invocation::Application {
