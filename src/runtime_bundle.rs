@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 use crate::config::{EffectiveConfiguration, ProviderKind};
@@ -203,8 +204,8 @@ impl std::error::Error for RuntimeGenerationPruneError {}
 struct RuntimeGenerationEntry {
     generation: RuntimeGeneration,
     path: PathBuf,
-    device: u64,
-    inode: u64,
+    identity: (u64, u64),
+    #[cfg(unix)]
     owner_uid: u32,
 }
 
@@ -284,8 +285,7 @@ fn prune_runtime_generations_with_reserved_and_hook(
         removed_generations += 1;
     }
     if removed_generations > 0 {
-        File::open(root)
-            .and_then(|directory| directory.sync_all())
+        crate::platform_fs::sync_directory(root)
             .map_err(|_| RuntimeGenerationPruneError::new(RuntimeGenerationPruneErrorKind::Io))?;
     }
 
@@ -309,14 +309,12 @@ fn scan_runtime_generations(
     let root_metadata = fs::symlink_metadata(root).map_err(|_| {
         RuntimeGenerationPruneError::new(RuntimeGenerationPruneErrorKind::RootUnavailable)
     })?;
-    if root_metadata.file_type().is_symlink()
-        || !root_metadata.is_dir()
-        || root_metadata.mode() & 0o022 != 0
-    {
+    if crate::platform_fs::check_directory(&root_metadata).is_err() {
         return Err(RuntimeGenerationPruneError::new(
             RuntimeGenerationPruneErrorKind::RootUnavailable,
         ));
     }
+    #[cfg(unix)]
     let owner_uid = root_metadata.uid();
     let mut entries = Vec::new();
     let mut quarantines = Vec::new();
@@ -344,12 +342,14 @@ fn scan_runtime_generations(
         let metadata = fs::symlink_metadata(entry.path()).map_err(|_| {
             RuntimeGenerationPruneError::new(RuntimeGenerationPruneErrorKind::UnsafeEntry)
         })?;
+        #[cfg(unix)]
+        if metadata.uid() != owner_uid {
+            return Err(RuntimeGenerationPruneError::new(
+                RuntimeGenerationPruneErrorKind::UnsafeEntry,
+            ));
+        }
         if reserved_directories.contains(&name) {
-            if metadata.file_type().is_symlink()
-                || !metadata.is_dir()
-                || metadata.uid() != owner_uid
-                || metadata.mode() & 0o022 != 0
-            {
+            if crate::platform_fs::check_directory(&metadata).is_err() {
                 return Err(RuntimeGenerationPruneError::new(
                     RuntimeGenerationPruneErrorKind::UnsafeEntry,
                 ));
@@ -366,7 +366,7 @@ fn scan_runtime_generations(
                 RuntimeGenerationPruneErrorKind::UnsafeEntry,
             ));
         };
-        if !strict_generation_metadata(&metadata, owner_uid) {
+        if !strict_generation_metadata(&metadata) {
             return Err(RuntimeGenerationPruneError::new(
                 RuntimeGenerationPruneErrorKind::UnsafeEntry,
             ));
@@ -374,8 +374,8 @@ fn scan_runtime_generations(
         let entry = RuntimeGenerationEntry {
             generation,
             path: entry.path(),
-            device: metadata.dev(),
-            inode: metadata.ino(),
+            identity: generation_identity(&entry.path(), &metadata)?,
+            #[cfg(unix)]
             owner_uid,
         };
         if quarantine {
@@ -421,9 +421,14 @@ fn verify_generation_identity(
     let metadata = fs::symlink_metadata(&entry.path).map_err(|_| {
         RuntimeGenerationPruneError::new(RuntimeGenerationPruneErrorKind::UnsafeEntry)
     })?;
-    if !strict_generation_metadata(&metadata, entry.owner_uid)
-        || metadata.dev() != entry.device
-        || metadata.ino() != entry.inode
+    #[cfg(unix)]
+    if metadata.uid() != entry.owner_uid {
+        return Err(RuntimeGenerationPruneError::new(
+            RuntimeGenerationPruneErrorKind::UnsafeEntry,
+        ));
+    }
+    if !strict_generation_metadata(&metadata)
+        || generation_identity(&entry.path, &metadata)? != entry.identity
     {
         return Err(RuntimeGenerationPruneError::new(
             RuntimeGenerationPruneErrorKind::UnsafeEntry,
@@ -432,11 +437,29 @@ fn verify_generation_identity(
     Ok(())
 }
 
-fn strict_generation_metadata(metadata: &fs::Metadata, owner_uid: u32) -> bool {
-    !metadata.file_type().is_symlink()
-        && metadata.is_dir()
-        && metadata.uid() == owner_uid
-        && metadata.mode() & 0o777 == 0o700
+#[cfg(unix)]
+fn generation_identity(
+    _path: &Path,
+    metadata: &fs::Metadata,
+) -> Result<(u64, u64), RuntimeGenerationPruneError> {
+    Ok((metadata.dev(), metadata.ino()))
+}
+
+#[cfg(windows)]
+fn generation_identity(
+    path: &Path,
+    _metadata: &fs::Metadata,
+) -> Result<(u64, u64), RuntimeGenerationPruneError> {
+    ratash_windows::file_identity(path)
+        .map(|(volume, id)| (volume.into(), id))
+        .map_err(|_| RuntimeGenerationPruneError::new(RuntimeGenerationPruneErrorKind::UnsafeEntry))
+}
+
+fn strict_generation_metadata(metadata: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    return metadata.file_type().is_dir() && metadata.mode() & 0o777 == 0o700;
+    #[cfg(windows)]
+    crate::platform_fs::check_directory(metadata).is_ok()
 }
 
 pub struct RuntimeBundleStager {
@@ -699,8 +722,7 @@ fn prepare_private_root(root: &Path) -> Result<(), RuntimeBundleStageError> {
             RuntimeBundleStageErrorKind::RootUnavailable,
         ));
     }
-    fs::set_permissions(root, fs::Permissions::from_mode(0o700))
-        .map_err(RuntimeBundleStageError::io)
+    crate::platform_fs::private_directory(root).map_err(RuntimeBundleStageError::io)
 }
 
 fn verify_binary(path: &Path, expected_sha256: &str) -> Result<(), RuntimeBundleStageError> {
@@ -720,7 +742,7 @@ fn open_binary(path: &Path) -> Result<File, RuntimeBundleStageError> {
         .map_err(|_| RuntimeBundleStageError::new(RuntimeBundleStageErrorKind::InvalidBinary))?;
     if metadata.file_type().is_symlink()
         || !metadata.is_file()
-        || metadata.permissions().mode() & 0o111 == 0
+        || !crate::platform_fs::executable(&metadata)
         || metadata.len() > MIHOMO_BINARY_MAX_BYTES as u64
     {
         return Err(RuntimeBundleStageError::new(
@@ -729,10 +751,9 @@ fn open_binary(path: &Path) -> Result<File, RuntimeBundleStageError> {
     }
     let file = File::open(path)
         .map_err(|_| RuntimeBundleStageError::new(RuntimeBundleStageErrorKind::InvalidBinary))?;
-    let opened = file
-        .metadata()
-        .map_err(|_| RuntimeBundleStageError::new(RuntimeBundleStageErrorKind::InvalidBinary))?;
-    if opened.dev() != metadata.dev() || opened.ino() != metadata.ino() {
+    if !crate::platform_fs::same_file(path, &metadata, &file)
+        .map_err(RuntimeBundleStageError::io)?
+    {
         return Err(RuntimeBundleStageError::new(
             RuntimeBundleStageErrorKind::InvalidBinary,
         ));
@@ -859,7 +880,7 @@ fn read_existing_file(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
 
 fn write_new(path: &Path, content: &[u8], mode: u32) -> Result<(), RuntimeBundleStageError> {
     let mut options = OpenOptions::new();
-    options.write(true).create_new(true).mode(mode);
+    crate::platform_fs::create_file(&mut options, mode);
     let mut file = options.open(path).map_err(RuntimeBundleStageError::io)?;
     file.write_all(content)
         .and_then(|()| file.sync_all())
@@ -874,8 +895,7 @@ fn create_private_directory(path: &Path) -> Result<(), RuntimeBundleStageError> 
             RuntimeBundleStageErrorKind::InvalidProviderPath,
         ));
     }
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-        .map_err(RuntimeBundleStageError::io)
+    crate::platform_fs::private_directory(path).map_err(RuntimeBundleStageError::io)
 }
 
 fn sync_tree_directories(root: &Path) -> Result<(), RuntimeBundleStageError> {
@@ -905,9 +925,7 @@ fn sync_tree_directories(root: &Path) -> Result<(), RuntimeBundleStageError> {
 }
 
 fn sync_directory(path: &Path) -> Result<(), RuntimeBundleStageError> {
-    File::open(path)
-        .and_then(|directory| directory.sync_all())
-        .map_err(RuntimeBundleStageError::io)
+    crate::platform_fs::sync_directory(path).map_err(RuntimeBundleStageError::io)
 }
 
 fn remove_pending(root: &Path, pending: &Path) -> Result<(), RuntimeBundleStageError> {
@@ -956,11 +974,10 @@ mod generation_prune_tests {
             uuid::Uuid::new_v4()
         ));
         fs::create_dir(&root).expect("the fixture root should be created");
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700))
-            .expect("the fixture root should be private");
+        crate::platform_fs::private_directory(&root).expect("the fixture root should be private");
         let generation = root.join("generation-00000000000000000001");
         fs::create_dir(&generation).expect("the generation should be created");
-        fs::set_permissions(&generation, fs::Permissions::from_mode(0o700))
+        crate::platform_fs::private_directory(&generation)
             .expect("the generation should be private");
         let original = root.join("original-generation");
 
@@ -971,7 +988,7 @@ mod generation_prune_tests {
             |source| {
                 fs::rename(source, &original).expect("the original should be moved");
                 fs::create_dir(source).expect("the replacement should be created");
-                fs::set_permissions(source, fs::Permissions::from_mode(0o700))
+                crate::platform_fs::private_directory(source)
                     .expect("the replacement should be private");
             },
         )

@@ -1,13 +1,19 @@
 //! Bounded status and Core Log stream transport and fan-out.
 
+#[cfg(windows)]
+use crate::windows::pipe::Pipe as UnixStream;
 use std::fmt;
 use std::io;
 use std::net::Shutdown;
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
+#[cfg(windows)]
+use crate::windows::pipe::Waker;
+#[cfg(unix)]
 use mio::Waker;
 use serde::Serialize;
 

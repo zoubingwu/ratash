@@ -1,10 +1,12 @@
 //! Production process composition for the public CLI and hidden service modes.
 
 use std::collections::BTreeSet;
+#[cfg(unix)]
 use std::ffi::OsString;
 use std::fmt;
 use std::fs;
 use std::io;
+#[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -42,9 +44,10 @@ use crate::constants::{
 use crate::core::{
     CoreRuntime, MihomoAdapter, OwnerSessionProof, OwnerSessionRequest, ProcessOutputSource,
 };
+use crate::core_service_ipc::CoreServiceClient;
+#[cfg(unix)]
 use crate::core_service_ipc::{
-    CoreServiceClient, CoreServicePeerAuthorizer, CoreServicePeerIdentity, CoreServiceServer,
-    CoreServiceServerConfig,
+    CoreServicePeerAuthorizer, CoreServicePeerIdentity, CoreServiceServer, CoreServiceServerConfig,
 };
 #[cfg(test)]
 use crate::daemon::ShutdownPort;
@@ -54,6 +57,7 @@ use crate::daemon::{
 };
 use crate::domain::{CoreLifecycle, LocalRuleSetRevision, SupervisorLifecycle};
 use crate::error::ErrorCode;
+#[cfg(unix)]
 use crate::geodata::GeoDataCatalog;
 #[cfg(test)]
 use crate::ipc_runtime::IpcClient;
@@ -104,21 +108,39 @@ pub use foreground::{IpcForegroundRunner, ProductionApplicationClient, run_publi
 use foreground::ShutdownControlPort;
 use foreground::expect_status;
 
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use windows::{CoreServiceInvocation, run_core_service};
+#[cfg(windows)]
+pub const BUNDLED_MIHOMO_PATH: &str = r"C:\Program Files\Ratash\ratash-mihomo.exe";
+#[cfg(windows)]
+pub const BUNDLED_GEODATA_PATH: &str = r"C:\Program Files\Ratash\geodata";
+#[cfg(windows)]
+pub(crate) const INSTALLED_RATASH_PATH: &str = r"C:\Program Files\Ratash\ratash.exe";
+#[cfg(windows)]
+fn core_service_client() -> io::Result<CoreServiceClient> {
+    Ok(CoreServiceClient::new(crate::windows::SERVICE_PIPE))
+}
+
 pub const INTERNAL_CORE_SERVICE_MODE: &str = "__core-service";
+#[cfg(unix)]
 pub const CORE_SERVICE_SOCKET_PATH: &str = "/var/run/ratash/core-service.sock";
 #[cfg(target_os = "linux")]
 pub const BUNDLED_MIHOMO_PATH: &str = "/usr/local/lib/ratash/ratash-mihomo";
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(unix, not(target_os = "linux")))]
 pub const BUNDLED_MIHOMO_PATH: &str = "/Library/Application Support/ratash/bin/ratash-mihomo";
 #[cfg(target_os = "linux")]
 pub const BUNDLED_GEODATA_PATH: &str = "/usr/local/share/ratash/geodata";
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(unix, not(target_os = "linux")))]
 pub const BUNDLED_GEODATA_PATH: &str = "/Library/Application Support/ratash/share/geodata";
 
+#[cfg(unix)]
 const INSTALLED_RATASH_PATH: &str = "/usr/local/bin/ratash";
 pub const RATASH_CODE_IDENTIFIER: &str = "ratash";
 
 #[cfg(debug_assertions)]
+#[cfg(unix)]
 const DEBUG_CORE_SERVICE_SOCKET_ENV: &str = "RATASH_CORE_SERVICE_SOCKET";
 #[cfg(debug_assertions)]
 const DEBUG_BENCHMARK_FIXTURE_ENV: &str = "RATASH_BENCHMARK_FIXTURE";
@@ -130,6 +152,7 @@ const OBSERVER_LOG_BATCH: usize = 256;
 // -----------------------------------------------------------------------------
 
 #[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg(unix)]
 pub struct CoreServiceInvocation {
     pub owner_uid: u32,
     pub socket_path: PathBuf,
@@ -137,6 +160,7 @@ pub struct CoreServiceInvocation {
     pub mihomo_binary: PathBuf,
 }
 
+#[cfg(unix)]
 impl CoreServiceInvocation {
     pub fn parse_process_arguments(args: &[OsString]) -> io::Result<Option<Self>> {
         if args.get(1).and_then(|value| value.to_str()) != Some(INTERNAL_CORE_SERVICE_MODE) {
@@ -182,12 +206,14 @@ impl CoreServiceInvocation {
 }
 
 #[derive(Clone, Debug)]
+#[cfg(unix)]
 struct InstalledRatashPeerAuthorizer {
     executable: PathBuf,
     identity: InstalledFileIdentity,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg(unix)]
 struct InstalledFileIdentity {
     device: u64,
     inode: u64,
@@ -218,6 +244,7 @@ impl RuntimeConfigurationPolicy for BundledConfigurationPolicy {
     }
 }
 
+#[cfg(unix)]
 impl InstalledRatashPeerAuthorizer {
     fn new() -> io::Result<Self> {
         let expected = PathBuf::from(INSTALLED_RATASH_PATH);
@@ -257,6 +284,7 @@ impl InstalledRatashPeerAuthorizer {
 }
 
 #[cfg(target_os = "macos")]
+#[cfg(unix)]
 fn check_installed_signature(executable: &Path) -> io::Result<()> {
     let requirement = installed_code_requirement()?;
     let url = CFURL::from_path(executable, false).ok_or_else(|| {
@@ -273,6 +301,7 @@ fn check_installed_signature(executable: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 impl CoreServicePeerAuthorizer for InstalledRatashPeerAuthorizer {
     fn authorize(&self, peer: &CoreServicePeerIdentity) -> io::Result<()> {
         let executable = self.peer_executable(peer)?;
@@ -298,6 +327,7 @@ impl CoreServicePeerAuthorizer for InstalledRatashPeerAuthorizer {
     }
 }
 
+#[cfg(unix)]
 impl InstalledRatashPeerAuthorizer {
     #[cfg(target_os = "macos")]
     fn peer_executable(&self, peer: &CoreServicePeerIdentity) -> io::Result<PathBuf> {
@@ -357,6 +387,7 @@ impl InstalledRatashPeerAuthorizer {
 }
 
 #[cfg(any(target_os = "linux", feature = "local-unsigned"))]
+#[cfg(unix)]
 fn validate_local_install_ancestors(executable: &Path) -> io::Result<()> {
     for ancestor in executable.ancestors().skip(1) {
         let metadata = fs::symlink_metadata(ancestor).map_err(peer_signature_error)?;
@@ -402,6 +433,7 @@ fn installed_code_requirement() -> io::Result<SecRequirement> {
     .map_err(peer_signature_error)
 }
 
+#[cfg(unix)]
 fn peer_signature_error(error: impl fmt::Debug) -> io::Error {
     let _ = error;
     io::Error::new(
@@ -441,6 +473,7 @@ impl CallerCredentialValidator for ExactCallerCredentials {
     }
 }
 
+#[cfg(unix)]
 pub fn run_core_service(invocation: CoreServiceInvocation) -> io::Result<()> {
     if !nix::unistd::Uid::effective().is_root() {
         return Err(io::Error::new(
@@ -502,6 +535,7 @@ pub fn run_core_service(invocation: CoreServiceInvocation) -> io::Result<()> {
     server_result.and(service_result)
 }
 
+#[cfg(unix)]
 fn run_core_service_maintenance_loop(
     signal: &dyn ProcessShutdownSignal,
     clock: &dyn RuntimeClock,
@@ -624,7 +658,10 @@ fn run_owned_supervisor(
         .ok_or_else(|| startup_internal("The Supervisor ownership state is unavailable"))?;
     let session = core_runtime
         .open_owner_session(&OwnerSessionRequest {
+            #[cfg(unix)]
             owner_uid: nix::unistd::Uid::effective().as_raw(),
+            #[cfg(windows)]
+            owner_uid: crate::windows::DESKTOP_OWNER,
             supervisor_pid: process.pid,
             supervisor_start_identity: process.start_identity.clone(),
             instance_token: instance_token.clone(),
@@ -1615,6 +1652,7 @@ fn bundled_mihomo_path() -> io::Result<PathBuf> {
     }
 }
 
+#[cfg(unix)]
 fn core_service_client() -> io::Result<CoreServiceClient> {
     #[cfg(debug_assertions)]
     if let Some(socket_path) = std::env::var_os(DEBUG_CORE_SERVICE_SOCKET_ENV) {
@@ -1643,7 +1681,7 @@ fn verified_binary(path: &Path) -> io::Result<(fs::File, String)> {
     let metadata = fs::symlink_metadata(path)?;
     if metadata.file_type().is_symlink()
         || !metadata.is_file()
-        || metadata.permissions().mode() & 0o111 == 0
+        || !crate::platform_fs::executable(&metadata)
         || metadata.len() > MIHOMO_BINARY_MAX_BYTES as u64
     {
         return Err(io::Error::new(
@@ -1652,8 +1690,7 @@ fn verified_binary(path: &Path) -> io::Result<(fs::File, String)> {
         ));
     }
     let file = fs::File::open(path)?;
-    let opened = file.metadata()?;
-    if opened.dev() != metadata.dev() || opened.ino() != metadata.ino() {
+    if !crate::platform_fs::same_file(path, &metadata, &file)? {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "the Mihomo executable changed while opening",
@@ -1670,6 +1707,7 @@ fn invalid_product_configuration(_error: impl fmt::Display) -> io::Error {
     )
 }
 
+#[cfg(unix)]
 fn core_process_controller_startup_error(error: io::Error) -> io::Error {
     io::Error::new(
         error.kind(),

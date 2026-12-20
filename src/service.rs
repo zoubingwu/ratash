@@ -17,7 +17,9 @@ pub use platform::{
 };
 
 use std::collections::VecDeque;
+#[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
 use std::io;
 #[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
@@ -193,12 +195,17 @@ impl OwnedCoreState {
 }
 
 #[derive(Clone)]
+#[cfg(unix)]
 struct OwnedEndpointIdentity {
     device: u64,
     inode: u64,
     change_time_seconds: i64,
     change_time_nanoseconds: i64,
 }
+
+#[cfg(windows)]
+#[derive(Clone)]
+struct OwnedEndpointIdentity;
 
 struct ServiceState {
     owner_generation: u64,
@@ -1063,6 +1070,7 @@ fn maintenance_result(
     }
 }
 
+#[cfg(unix)]
 fn capture_endpoint_identity(path: &Path) -> Option<OwnedEndpointIdentity> {
     let metadata = fs::symlink_metadata(path).ok()?;
     if !metadata.file_type().is_socket() {
@@ -1076,6 +1084,7 @@ fn capture_endpoint_identity(path: &Path) -> Option<OwnedEndpointIdentity> {
     })
 }
 
+#[cfg(unix)]
 fn remove_matching_endpoint(
     path: &Path,
     expected: Option<&OwnedEndpointIdentity>,
@@ -1107,6 +1116,19 @@ fn remove_matching_endpoint(
             "owned Core endpoint cleanup failed",
         )
     })
+}
+
+// Closing the process handles removes the named pipe in the kernel.
+#[cfg(windows)]
+fn capture_endpoint_identity(_: &Path) -> Option<OwnedEndpointIdentity> {
+    None
+}
+#[cfg(windows)]
+fn remove_matching_endpoint(
+    _: &Path,
+    _: Option<&OwnedEndpointIdentity>,
+) -> Result<(), CoreRuntimeError> {
+    Ok(())
 }
 
 impl CoreRuntime for PrivilegedCoreRuntimeService {
@@ -1202,8 +1224,11 @@ impl CoreRuntime for PrivilegedCoreRuntimeService {
             session_token,
         );
         let endpoint = CoreControlEndpoint::new(
+            #[cfg(unix)]
             self.control_root
                 .join(format!("owner-{owner_generation}.sock")),
+            #[cfg(windows)]
+            format!(r"\\.\pipe\ratash-core-{}", uuid::Uuid::new_v4()),
             endpoint_secret,
         );
         self.reset_apply_cancellation(&proof, owner_generation)?;

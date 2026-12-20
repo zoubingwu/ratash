@@ -2,8 +2,11 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read};
+#[cfg(unix)]
 use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -78,12 +81,34 @@ impl GeoDataCatalog {
 
         for asset in &self.assets {
             verify_asset(source_root, asset)?;
-            let source = source_root.join(asset.file_name());
-            cleanup_pending_link(&pending_link_path(destination_root, asset), &source)?;
-            if installed_link_is_current(destination_root, asset, &source) {
-                continue;
+            #[cfg(windows)]
+            if verify_asset(destination_root, asset).is_err() {
+                let destination = destination_root.join(asset.file_name());
+                let pending = destination_root.join(uuid::Uuid::new_v4().to_string());
+                let source = File::open(source_root.join(asset.file_name()))
+                    .map_err(|_| GeoDataError::Io)?;
+                let result =
+                    crate::installed_asset::stage(source, &pending, 0o600, asset.size() as usize)
+                        .and_then(|(digest, len)| {
+                            if digest != asset.sha256() || len != asset.size() {
+                                return Err(io::ErrorKind::InvalidData.into());
+                            }
+                            fs::rename(&pending, destination)
+                        });
+                if result.is_err() {
+                    let _ = fs::remove_file(pending);
+                    return Err(GeoDataError::Io);
+                }
             }
-            install_asset_link(destination_root, asset, &source)?;
+            #[cfg(unix)]
+            {
+                let source = source_root.join(asset.file_name());
+                cleanup_pending_link(&pending_link_path(destination_root, asset), &source)?;
+                if installed_link_is_current(destination_root, asset, &source) {
+                    continue;
+                }
+                install_asset_link(destination_root, asset, &source)?;
+            }
         }
         sync_directory(destination_root).map_err(|_| GeoDataError::Io)
     }
@@ -223,12 +248,14 @@ fn verify_asset(root: &Path, asset: &GeoDataAsset) -> Result<(), GeoDataError> {
     Ok(())
 }
 
+#[cfg(unix)]
 fn installed_link_is_current(root: &Path, asset: &GeoDataAsset, source: &Path) -> bool {
     let destination = root.join(asset.file_name());
     fs::symlink_metadata(&destination).is_ok_and(|metadata| metadata.file_type().is_symlink())
         && fs::read_link(destination).is_ok_and(|target| target == source)
 }
 
+#[cfg(unix)]
 fn install_asset_link(
     root: &Path,
     asset: &GeoDataAsset,
@@ -245,10 +272,12 @@ fn install_asset_link(
     result
 }
 
+#[cfg(unix)]
 fn pending_link_path(root: &Path, asset: &GeoDataAsset) -> PathBuf {
     root.join(format!(".ratash-geodata-{}.pending", asset.file_name()))
 }
 
+#[cfg(unix)]
 fn cleanup_pending_link(path: &Path, source: &Path) -> Result<(), GeoDataError> {
     match fs::symlink_metadata(path) {
         Ok(metadata)
@@ -264,7 +293,7 @@ fn cleanup_pending_link(path: &Path, source: &Path) -> Result<(), GeoDataError> 
 }
 
 fn sync_directory(path: &Path) -> io::Result<()> {
-    File::open(path)?.sync_all()
+    crate::platform_fs::sync_directory(path)
 }
 
 #[cfg(test)]

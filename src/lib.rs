@@ -8,6 +8,7 @@ pub mod config;
 pub mod constants;
 pub mod contract;
 pub mod core;
+#[cfg(unix)]
 pub mod core_guardian;
 pub mod core_service_ipc;
 pub mod daemon;
@@ -24,6 +25,7 @@ pub mod lifecycle;
 pub mod mihomo;
 mod mihomo_command;
 pub mod persistence;
+mod platform_fs;
 pub mod process_controller;
 pub mod production;
 pub mod profile;
@@ -39,5 +41,11 @@ pub mod state;
 pub mod supervisor;
 pub mod telemetry;
 pub mod transaction;
+#[cfg(unix)]
 mod unix_io;
 pub mod validator;
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::pipe as unix_io;

@@ -2,9 +2,10 @@ use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt};
+#[cfg(unix)]
+use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(unix, not(target_os = "linux")))]
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
@@ -48,7 +49,10 @@ impl StatePaths {
                 .filter(|path| path.is_absolute())
                 .map(|path| path.join("ratash").into_os_string())
         });
+        #[cfg(unix)]
         let home = std::env::var_os("HOME");
+        #[cfg(windows)]
+        let home = std::env::var_os("LOCALAPPDATA");
         Self::from_environment(override_root.as_deref(), home.as_deref())
     }
 
@@ -67,7 +71,9 @@ impl StatePaths {
             None => PathBuf::from(
                 home.ok_or_else(|| LifecycleError::new(LifecycleErrorKind::HomeUnavailable))?,
             )
-            .join(if cfg!(target_os = "linux") {
+            .join(if cfg!(windows) {
+                ""
+            } else if cfg!(target_os = "linux") {
                 ".local/state"
             } else {
                 "Library/Application Support"
@@ -104,7 +110,9 @@ impl ProcessInspector for PsProcessInspector {
         return process_start::inspect(pid);
         #[cfg(target_os = "linux")]
         return linux_start_identity(pid);
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        #[cfg(windows)]
+        return ratash_windows::start_identity(pid);
+        #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
         ps_start_identity(pid)
     }
 }
@@ -136,7 +144,7 @@ fn linux_start_identity(pid: u32) -> io::Result<Option<String>> {
     Ok(Some(format!("{}-{start}", boot.trim())))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(unix, not(target_os = "linux")))]
 fn ps_start_identity(pid: u32) -> io::Result<Option<String>> {
     let output = Command::new("/bin/ps")
         .args(["-o", "lstart=", "-p"])
@@ -462,6 +470,19 @@ impl fmt::Debug for InstanceRecord {
     }
 }
 
+// Named pipes are kernel objects. A disk entry here is always unexpected.
+#[cfg(windows)]
+pub fn remove_verified_stale_socket(path: &Path) -> Result<bool, LifecycleError> {
+    match path.try_exists() {
+        Ok(false) => Ok(false),
+        Ok(true) => Err(LifecycleError::new(
+            LifecycleErrorKind::UnsafeSocketCleanupTarget,
+        )),
+        Err(err) => Err(LifecycleError::io(err)),
+    }
+}
+
+#[cfg(unix)]
 pub fn remove_verified_stale_socket(path: &Path) -> Result<bool, LifecycleError> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
@@ -480,12 +501,12 @@ pub fn remove_verified_stale_socket(path: &Path) -> Result<bool, LifecycleError>
 fn create_pending_lease(path: &Path, owner: &LeaseOwner) -> io::Result<()> {
     fs::create_dir(path)?;
     let result = (|| {
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+        crate::platform_fs::private_directory(path)?;
         let content = serde_json::to_vec(owner)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         let owner_path = path.join("owner.json");
         let mut options = OpenOptions::new();
-        options.write(true).create_new(true).mode(0o600);
+        crate::platform_fs::create_file(&mut options, 0o600);
         let mut file = options.open(owner_path)?;
         file.write_all(&content)?;
         file.sync_all()?;
@@ -569,7 +590,7 @@ fn create_private_directory(path: &Path) -> Result<(), LifecycleError> {
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
         return Err(LifecycleError::new(LifecycleErrorKind::InvalidStateRoot));
     }
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(LifecycleError::io)
+    crate::platform_fs::private_directory(path).map_err(LifecycleError::io)
 }
 
 fn write_private_atomic(path: &Path, content: &[u8]) -> Result<(), LifecycleError> {
@@ -582,7 +603,7 @@ fn write_private_atomic(path: &Path, content: &[u8]) -> Result<(), LifecycleErro
     create_private_directory(parent)?;
     let temporary = parent.join(format!(".instance.{}.tmp", uuid::Uuid::new_v4()));
     let mut options = OpenOptions::new();
-    options.write(true).create_new(true).mode(0o600);
+    crate::platform_fs::create_file(&mut options, 0o600);
     let mut file = options.open(&temporary).map_err(LifecycleError::io)?;
     if let Err(error) = file.write_all(content).and_then(|()| file.sync_all()) {
         drop(file);
@@ -619,7 +640,7 @@ fn sync_directory(path: &Path) -> Result<(), LifecycleError> {
 }
 
 fn sync_directory_io(path: &Path) -> io::Result<()> {
-    File::open(path)?.sync_all()
+    crate::platform_fs::sync_directory(path)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

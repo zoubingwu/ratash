@@ -1,19 +1,29 @@
 //! Bounded privileged CoreRuntime Unix socket server.
 
+#[cfg(unix)]
 use std::fmt;
+#[cfg(unix)]
 use std::fs;
 use std::io;
+#[cfg(unix)]
 use std::net::Shutdown;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(unix)]
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
+#[cfg(unix)]
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+#[cfg(unix)]
 use mio::net::UnixListener as MioUnixListener;
+#[cfg(unix)]
 use mio::{Events, Interest, Poll, Token, Waker};
 
 use crate::constants::{
@@ -21,6 +31,7 @@ use crate::constants::{
 };
 use crate::core::{CoreRuntime, CoreRuntimeError, CoreRuntimeErrorKind, OwnerSessionProof};
 use crate::domain::RuntimeGeneration;
+#[cfg(unix)]
 use crate::geodata::GeoDataCatalog;
 use crate::ipc::{read_frame, write_frame};
 use crate::runtime_bundle::{
@@ -30,13 +41,22 @@ use crate::runtime_bundle::{
 use crate::unix_io::DeadlineUnixStream;
 
 use super::CORE_SERVICE_IPC_PROTOCOL_VERSION;
+#[cfg(unix)]
 use super::authorization::{
     AcceptPeerIdentity, CoreServicePeerAuthorizer, CoreServicePeerIdentity, peer_identity,
 };
-use super::error::{authentication_error, protocol_error, safe_io_error, unavailable_error};
+#[cfg(unix)]
+use super::error::safe_io_error;
+use super::error::{authentication_error, protocol_error, unavailable_error};
+#[cfg(unix)]
 use super::ingress::{BundleIngressError, GeoDataIngress, InstalledAssets, stage_runtime_bundle};
+#[cfg(unix)]
 use super::socket::{SocketIdentity, bind_service_listener, cleanup_socket, prepare_runtime_root};
 use super::wire::{WireEmpty, WireOperation, WireRequest, WireResponse, WireSuccess};
+#[cfg(windows)]
+use super::{authorization::CoreServicePeerIdentity, transfer::BundleIngressError};
+#[cfg(windows)]
+use crate::windows::pipe::{Listener, Pipe as UnixStream};
 
 #[cfg(test)]
 use super::client::CoreServiceClient;
@@ -46,9 +66,12 @@ use crate::core::{CoreControlEndpoint, OwnerSession, OwnerSessionRequest};
 use std::sync::atomic::AtomicU64;
 
 const DEFAULT_SERVER_WORKERS: usize = 4;
+#[cfg(unix)]
 const DEFAULT_PENDING_CONNECTIONS: usize = 32;
 const CORE_SERVICE_LOG_BATCH_MAX: usize = IPC_FRAME_MAX_BYTES / CORE_LOG_LINE_MAX_BYTES / 2;
+#[cfg(unix)]
 const CORE_SERVICE_LISTENER_TOKEN: Token = Token(0);
+#[cfg(unix)]
 const CORE_SERVICE_SHUTDOWN_TOKEN: Token = Token(1);
 
 const fn runtime_apply_is_indeterminate(kind: CoreRuntimeErrorKind) -> bool {
@@ -58,15 +81,18 @@ const fn runtime_apply_is_indeterminate(kind: CoreRuntimeErrorKind) -> bool {
     )
 }
 
+#[cfg(unix)]
 pub struct CoreServiceServerConfig {
     pub runtime_staging_root: PathBuf,
     pub allowed_owner_uid: u32,
     pub io_timeout: Duration,
     pub worker_count: usize,
     pub pending_connection_capacity: usize,
+    #[cfg(unix)]
     installed: InstalledAssets,
 }
 
+#[cfg(unix)]
 impl CoreServiceServerConfig {
     #[must_use]
     pub fn new(runtime_staging_root: impl Into<PathBuf>, allowed_owner_uid: u32) -> Self {
@@ -113,6 +139,7 @@ impl CoreServiceServerConfig {
     }
 }
 
+#[cfg(unix)]
 impl fmt::Debug for CoreServiceServerConfig {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -131,6 +158,7 @@ impl fmt::Debug for CoreServiceServerConfig {
     }
 }
 
+#[cfg(unix)]
 pub struct CoreServiceServer {
     socket_path: PathBuf,
     socket_identity: SocketIdentity,
@@ -139,6 +167,7 @@ pub struct CoreServiceServer {
     thread: Option<JoinHandle<io::Result<()>>>,
 }
 
+#[cfg(unix)]
 impl CoreServiceServer {
     pub fn start<R>(
         socket_path: impl AsRef<Path>,
@@ -244,11 +273,13 @@ impl CoreServiceServer {
 }
 
 #[derive(Clone, Default)]
+#[cfg(unix)]
 struct CoreServiceAcceptMetrics {
     #[cfg(test)]
     poll_returns: Arc<AtomicU64>,
 }
 
+#[cfg(unix)]
 impl CoreServiceAcceptMetrics {
     fn record_poll_return(&self) {
         #[cfg(test)]
@@ -261,6 +292,7 @@ impl CoreServiceAcceptMetrics {
     }
 }
 
+#[cfg(unix)]
 impl fmt::Debug for CoreServiceServer {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -271,6 +303,7 @@ impl fmt::Debug for CoreServiceServer {
     }
 }
 
+#[cfg(unix)]
 impl Drop for CoreServiceServer {
     fn drop(&mut self) {
         let _ = self.shutdown();
@@ -280,6 +313,7 @@ impl Drop for CoreServiceServer {
 struct ServerContext {
     runtime: Arc<dyn CoreRuntime>,
     runtime_staging_root: PathBuf,
+    #[cfg(unix)]
     installed: InstalledAssets,
     runtime_retention: Mutex<ServiceRuntimeRetention>,
     session: Mutex<Option<BoundSession>>,
@@ -374,6 +408,7 @@ struct AcceptedConnection {
     peer: CoreServicePeerIdentity,
 }
 
+#[cfg(unix)]
 fn validate_server_config(config: &CoreServiceServerConfig) -> io::Result<()> {
     if !config.runtime_staging_root.is_absolute()
         || config
@@ -393,6 +428,7 @@ fn validate_server_config(config: &CoreServiceServerConfig) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 fn prepare_accept_loop(listener: UnixListener) -> io::Result<(MioUnixListener, Poll, Arc<Waker>)> {
     listener.set_nonblocking(true)?;
     let mut listener = MioUnixListener::from_std(listener);
@@ -406,6 +442,7 @@ fn prepare_accept_loop(listener: UnixListener) -> io::Result<(MioUnixListener, P
     Ok((listener, poll, waker))
 }
 
+#[cfg(unix)]
 fn run_server(
     listener: MioUnixListener,
     mut poll: Poll,
@@ -445,6 +482,7 @@ fn run_server(
     }
 }
 
+#[cfg(unix)]
 fn spawn_workers(
     count: usize,
     receiver: Arc<Mutex<Receiver<AcceptedConnection>>>,
@@ -464,6 +502,7 @@ fn spawn_workers(
         .collect()
 }
 
+#[cfg(unix)]
 fn worker_loop(
     receiver: Arc<Mutex<Receiver<AcceptedConnection>>>,
     context: Arc<ServerContext>,
@@ -488,6 +527,7 @@ fn worker_loop(
     }
 }
 
+#[cfg(unix)]
 fn accept_loop(
     listener: &MioUnixListener,
     poll: &mut Poll,
@@ -530,6 +570,7 @@ fn accept_loop(
     }
 }
 
+#[cfg(unix)]
 fn accept_ready_connections(
     listener: &MioUnixListener,
     sender: &SyncSender<AcceptedConnection>,
@@ -576,6 +617,39 @@ fn accept_ready_connections(
     }
 }
 
+#[cfg(windows)]
+pub(crate) fn listen_windows(
+    root: PathBuf,
+    runtime: Arc<dyn CoreRuntime>,
+    sid: &str,
+) -> io::Result<Listener> {
+    let context = ServerContext {
+        runtime_retention: Mutex::new(
+            ServiceRuntimeRetention::load(&root).map_err(|_| io::ErrorKind::InvalidData)?,
+        ),
+        runtime_staging_root: root,
+        runtime,
+        session: Mutex::new(None),
+    };
+    Listener::start(
+        crate::windows::SERVICE_PIPE.into(),
+        sid,
+        DEFAULT_SERVER_WORKERS,
+        move |stream, pid, _| {
+            if crate::windows::verify_image(pid, crate::production::INSTALLED_RATASH_PATH)
+                .unwrap_or(false)
+            {
+                let peer = CoreServicePeerIdentity::installed_windows_peer(pid);
+                handle_connection(
+                    AcceptedConnection { stream, peer },
+                    &context,
+                    CORE_SERVICE_REQUEST_TIMEOUT,
+                );
+            }
+        },
+    )
+}
+
 fn handle_connection(
     connection: AcceptedConnection,
     context: &ServerContext,
@@ -605,7 +679,13 @@ fn handle_connection(
         );
         return;
     }
-    let response = match dispatch(context, &connection.peer, request.operation) {
+    let response = match dispatch(
+        context,
+        &connection.peer,
+        request.operation,
+        #[cfg(windows)]
+        &mut stream,
+    ) {
         Ok(success) => WireResponse::success(request.request_id, success),
         Err(error) => WireResponse::failure(request.request_id, error.kind),
     };
@@ -616,6 +696,7 @@ fn dispatch(
     context: &ServerContext,
     peer: &CoreServicePeerIdentity,
     operation: WireOperation,
+    #[cfg(windows)] stream: &mut DeadlineUnixStream,
 ) -> Result<WireSuccess, CoreRuntimeError> {
     match operation {
         WireOperation::OpenOwnerSession(request) => {
@@ -654,6 +735,9 @@ fn dispatch(
             let planned = retention
                 .plan(bundle.generation)
                 .map_err(|error| error.into_core())?;
+            #[cfg(windows)]
+            let staged = super::transfer::receive(stream, &context.runtime_staging_root, &bundle)?;
+            #[cfg(unix)]
             let staged = stage_runtime_bundle(
                 &context.runtime_staging_root,
                 peer.uid(),

@@ -1,16 +1,25 @@
 use std::collections::VecDeque;
+#[cfg(unix)]
 use std::fs;
 use std::io::{self, Read};
+#[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt, chown};
-use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
+#[cfg(unix)]
+use std::process::ChildStdin;
+use std::process::{Child, ChildStderr, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(unix)]
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+#[cfg(unix)]
 use nix::sys::signal::{Signal, kill};
+#[cfg(unix)]
 use nix::unistd::Pid;
 #[cfg(target_os = "macos")]
 use socket2::{Domain, Protocol, Socket, Type};
@@ -20,6 +29,7 @@ use crate::constants::{
     CORE_PROCESS_STOP_TIMEOUT, CORE_READINESS_TIMEOUT,
 };
 use crate::core::{CoreControlEndpoint, MihomoAdapter, MihomoReadiness, ProcessOutputSource};
+#[cfg(unix)]
 use crate::core_guardian::{CoreGuardianHandshake, CoreGuardianInvocation, read_handshake};
 use crate::lifecycle::{ProcessInspector, PsProcessInspector};
 use crate::mihomo::UnixMihomoAdapter;
@@ -146,7 +156,13 @@ struct LogReaders {
 }
 
 enum ChildOwnership {
+    #[cfg(unix)]
     Direct,
+    #[cfg(windows)]
+    Job {
+        _handle: std::os::windows::io::OwnedHandle,
+    },
+    #[cfg(unix)]
     Guardian { control: Option<ChildStdin> },
 }
 
@@ -161,7 +177,10 @@ struct SpawnedManagedChild {
 
 enum CoreLaunchMode {
     Direct,
-    Guardian { executable: PathBuf },
+    #[cfg(unix)]
+    Guardian {
+        executable: PathBuf,
+    },
 }
 
 #[derive(Default)]
@@ -313,6 +332,7 @@ impl NativeCoreProcessController {
         })
     }
 
+    #[cfg(unix)]
     pub fn new_guarded(
         config: NativeCoreProcessConfig,
         control: Arc<dyn CoreControlClient>,
@@ -331,10 +351,12 @@ impl NativeCoreProcessController {
         Ok(controller)
     }
 
+    #[cfg(unix)]
     pub fn product_defaults() -> io::Result<Self> {
         Self::product_defaults_with(NativeCoreProcessConfig::default(), std::env::current_exe)
     }
 
+    #[cfg(unix)]
     fn product_defaults_with(
         config: NativeCoreProcessConfig,
         current_executable: impl FnOnce() -> io::Result<PathBuf>,
@@ -347,6 +369,16 @@ impl NativeCoreProcessController {
             guardian_executable,
         )
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))
+    }
+
+    #[cfg(windows)]
+    pub fn product_defaults() -> io::Result<Self> {
+        Self::new(
+            NativeCoreProcessConfig::default(),
+            Arc::new(UnixCoreControlClient::default()),
+            Arc::new(PsProcessInspector),
+        )
+        .map_err(io::Error::other)
     }
 
     fn lock_state(
@@ -380,6 +412,7 @@ impl NativeCoreProcessController {
         if self.observe_exit(managed)? {
             return Err(platform_error(ServicePlatformErrorKind::ProcessInspection));
         }
+        #[cfg(unix)]
         if matches!(managed.ownership, ChildOwnership::Guardian { .. })
             && self
                 .inspector
@@ -405,6 +438,7 @@ impl NativeCoreProcessController {
             }
             managed.exited = true;
         }
+        #[cfg(unix)]
         if matches!(managed.ownership, ChildOwnership::Guardian { .. }) {
             contain_exact_process_after_guardian_exit(
                 self.inspector.as_ref(),
@@ -482,22 +516,41 @@ impl NativeCoreProcessController {
         endpoint: &CoreControlEndpoint,
     ) -> Result<SpawnedManagedChild, ServicePlatformError> {
         let generation_root = bundle.bundle().generation_root.as_path();
+        #[cfg(unix)]
         let mut command = Command::new(bundle.executable_path());
+        #[cfg(windows)]
+        let mut command = Command::new(crate::production::BUNDLED_MIHOMO_PATH);
         command
             .arg("-d")
             .arg(generation_root)
             .arg("-f")
             .arg(bundle.configuration_path())
-            .arg("-ext-ctl-unix")
+            .arg(if cfg!(windows) {
+                "-ext-ctl-pipe"
+            } else {
+                "-ext-ctl-unix"
+            })
             .arg(&endpoint.socket_path)
             .current_dir(generation_root)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         enforce_managed_runtime(&mut command);
+        #[cfg(windows)]
+        {
+            let acl = crate::windows::controller_security()
+                .map_err(|_| platform_error(ServicePlatformErrorKind::Credential))?;
+            command.env("LISTEN_NAMEDPIPE_SDDL", acl);
+            std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
+        }
         let mut child = command
             .spawn()
             .map_err(|_| platform_error(ServicePlatformErrorKind::Spawn))?;
+        #[cfg(windows)]
+        let job = ratash_windows::contain(&child).map_err(|_| {
+            terminate_owned_child(&mut child, self.config.stop_timeout);
+            platform_error(ServicePlatformErrorKind::Spawn)
+        })?;
         let pid = child.id();
         let process_start_identity = match self.discover_identity(pid) {
             Ok(identity) => identity,
@@ -515,7 +568,10 @@ impl NativeCoreProcessController {
         };
         Ok(SpawnedManagedChild {
             child,
+            #[cfg(unix)]
             ownership: ChildOwnership::Direct,
+            #[cfg(windows)]
+            ownership: ChildOwnership::Job { _handle: job },
             pid,
             process_start_identity,
             stdout,
@@ -523,6 +579,7 @@ impl NativeCoreProcessController {
         })
     }
 
+    #[cfg(unix)]
     fn launch_guarded(
         &self,
         guardian_executable: &Path,
@@ -614,6 +671,7 @@ impl NativeCoreProcessController {
     }
 }
 
+#[cfg(unix)]
 fn read_guardian_handshake(
     mut stdout: ChildStdout,
     timeout: Duration,
@@ -649,6 +707,7 @@ fn read_guardian_handshake(
 }
 
 fn terminate_owned_child(child: &mut Child, timeout: Duration) {
+    #[cfg(unix)]
     if let Ok(pid) = i32::try_from(child.id()) {
         let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
     }
@@ -664,6 +723,7 @@ fn terminate_owned_child(child: &mut Child, timeout: Duration) {
     }
 }
 
+#[cfg(unix)]
 fn stop_unidentified_guardian(child: &mut Child, timeout: Duration) {
     if let Some(deadline) = Instant::now().checked_add(timeout)
         && wait_for_child_exit(child, deadline).unwrap_or(false)
@@ -673,6 +733,7 @@ fn stop_unidentified_guardian(child: &mut Child, timeout: Duration) {
     terminate_owned_child(child, timeout);
 }
 
+#[cfg(unix)]
 fn stop_managed_child(
     managed: &mut ManagedChild,
     inspector: &dyn ProcessInspector,
@@ -731,6 +792,25 @@ fn stop_managed_child(
     }
 }
 
+#[cfg(windows)]
+fn stop_managed_child(
+    managed: &mut ManagedChild,
+    _: &dyn ProcessInspector,
+    timeout: Duration,
+) -> Result<(), ServicePlatformError> {
+    let ChildOwnership::Job { .. } = &managed.ownership;
+    let deadline = Instant::now() + timeout;
+    managed
+        .child
+        .kill()
+        .map_err(|_| platform_error(ServicePlatformErrorKind::Stop))?;
+    if wait_for_child_exit(&mut managed.child, deadline)? {
+        Ok(())
+    } else {
+        Err(platform_error(ServicePlatformErrorKind::Stop))
+    }
+}
+
 fn wait_for_child_exit(child: &mut Child, deadline: Instant) -> Result<bool, ServicePlatformError> {
     loop {
         if child
@@ -748,6 +828,7 @@ fn wait_for_child_exit(child: &mut Child, deadline: Instant) -> Result<bool, Ser
     }
 }
 
+#[cfg(unix)]
 fn terminate_exact_process(
     inspector: &dyn ProcessInspector,
     identity: &OwnedProcessIdentity,
@@ -768,6 +849,7 @@ fn terminate_exact_process(
     }
 }
 
+#[cfg(unix)]
 fn contain_exact_process_after_guardian_exit(
     inspector: &dyn ProcessInspector,
     identity: &OwnedProcessIdentity,
@@ -820,6 +902,7 @@ impl CoreProcessController for NativeCoreProcessController {
 
         let spawned = match &self.launch_mode {
             CoreLaunchMode::Direct => self.launch_direct(bundle, endpoint)?,
+            #[cfg(unix)]
             CoreLaunchMode::Guardian { executable } => {
                 self.launch_guarded(executable, bundle, endpoint)?
             }
@@ -916,6 +999,7 @@ impl CoreProcessController for NativeCoreProcessController {
         }
     }
 
+    #[cfg(unix)]
     fn grant_endpoint_access(
         &self,
         endpoint: &CoreControlEndpoint,
@@ -950,6 +1034,25 @@ impl CoreProcessController for NativeCoreProcessController {
         Ok(())
     }
 
+    #[cfg(windows)]
+    fn grant_endpoint_access(
+        &self,
+        endpoint: &CoreControlEndpoint,
+        owner_uid: u32,
+    ) -> Result<(), ServicePlatformError> {
+        // The Core applies the owner ACL at pipe creation, before readiness.
+        if owner_uid == crate::windows::DESKTOP_OWNER
+            && endpoint
+                .socket_path
+                .to_string_lossy()
+                .starts_with(r"\\.\pipe\ratash-core-")
+        {
+            Ok(())
+        } else {
+            Err(platform_error(ServicePlatformErrorKind::Credential))
+        }
+    }
+
     fn reap_if_exited(&self, process: &OwnedProcessIdentity) -> Result<bool, ServicePlatformError> {
         let mut state = self.lock_state()?;
         let managed = state
@@ -982,6 +1085,7 @@ impl CoreProcessController for NativeCoreProcessController {
             return Err(platform_error(ServicePlatformErrorKind::ProcessInspection));
         }
         let _ = self.observe_exit(managed)?;
+        #[cfg(unix)]
         if !managed.exited
             && matches!(managed.ownership, ChildOwnership::Guardian { .. })
             && self
@@ -1039,6 +1143,7 @@ impl CoreProcessController for NativeCoreProcessController {
     }
 }
 
+#[cfg(unix)]
 impl Drop for NativeCoreProcessController {
     fn drop(&mut self) {
         let Ok(state) = self.state.get_mut() else {
@@ -1147,7 +1252,18 @@ fn check_tun_capability() -> Result<(), ServicePlatformError> {
         })
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
+fn check_tun_capability() -> Result<(), ServicePlatformError> {
+    // The installer registers the service under LocalSystem. Check its identity
+    // without opening an adapter or asking the driver to create an interface.
+    if ratash_windows::user_sid(std::process::id()).as_deref().ok() == Some("S-1-5-18") {
+        Ok(())
+    } else {
+        Err(platform_error(ServicePlatformErrorKind::TunUnavailable))
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn check_tun_capability() -> Result<(), ServicePlatformError> {
     Err(platform_error(ServicePlatformErrorKind::TunUnsupported))
 }

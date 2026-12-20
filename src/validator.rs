@@ -1,7 +1,6 @@
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -109,6 +108,8 @@ impl MihomoCommandValidator {
         let stderr = files.stderr_file()?;
 
         let mut command = Command::new(binary);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
         command
             .args(["-t", "-d"])
             .arg(&staging_root)
@@ -174,7 +175,7 @@ impl MihomoCommandValidator {
         })?;
         if metadata.file_type().is_symlink()
             || !metadata.is_file()
-            || metadata.permissions().mode() & 0o111 == 0
+            || !crate::platform_fs::executable(&metadata)
             || metadata.len() > MIHOMO_BINARY_MAX_BYTES as u64
         {
             return Err(MihomoValidationError::new(
@@ -309,14 +310,14 @@ fn verify_staging_root(path: &Path) -> Result<PathBuf, MihomoValidationError> {
     let canonical = path
         .canonicalize()
         .map_err(|_| MihomoValidationError::new(MihomoValidationErrorKind::InvalidStagingRoot))?;
-    fs::set_permissions(&canonical, fs::Permissions::from_mode(0o700))
+    crate::platform_fs::private_directory(&canonical)
         .map_err(|_| MihomoValidationError::new(MihomoValidationErrorKind::StagingIo))?;
     Ok(canonical)
 }
 
 fn write_private_new(path: &Path, content: &[u8]) -> Result<(), MihomoValidationError> {
     let mut options = OpenOptions::new();
-    options.write(true).create_new(true).mode(0o600);
+    crate::platform_fs::create_file(&mut options, 0o600);
     let mut file = options
         .open(path)
         .map_err(|_| MihomoValidationError::new(MihomoValidationErrorKind::StagingIo))?;
@@ -375,8 +376,7 @@ fn contains_fatal_marker(bytes: &[u8]) -> bool {
 }
 
 fn sync_directory(path: &Path) -> Result<(), MihomoValidationError> {
-    File::open(path)
-        .and_then(|file| file.sync_all())
+    crate::platform_fs::sync_directory(path)
         .map_err(|_| MihomoValidationError::new(MihomoValidationErrorKind::StagingIo))
 }
 

@@ -1,9 +1,13 @@
 use std::collections::VecDeque;
 use std::fmt;
+#[cfg(unix)]
 use std::fs;
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
+#[cfg(unix)]
 use std::path::Path;
 
 use serde::de::DeserializeOwned;
@@ -679,6 +683,7 @@ impl std::error::Error for FrameError {}
 // Private Unix socket boundary
 // -----------------------------------------------------------------------------
 
+#[cfg(unix)]
 pub fn bind_private_listener(socket_path: &Path) -> io::Result<UnixListener> {
     let parent = socket_path
         .parent()
@@ -711,6 +716,7 @@ pub fn bind_private_listener(socket_path: &Path) -> io::Result<UnixListener> {
     Ok(listener)
 }
 
+#[cfg(unix)]
 pub trait PeerAuthorizer: Send + Sync {
     fn authorize(&self, peer: &UnixStream) -> Result<(), PeerAuthorizationError>;
 }
@@ -746,6 +752,7 @@ impl fmt::Display for PeerAuthorizationError {
 
 impl std::error::Error for PeerAuthorizationError {}
 
+#[cfg(unix)]
 pub fn accept_authorized(
     listener: &UnixListener,
     authorizer: &dyn PeerAuthorizer,

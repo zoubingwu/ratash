@@ -1,15 +1,19 @@
 //! Client-side transport and protocol error translation.
 
 use std::io;
+#[cfg(unix)]
 use std::time::Duration;
 
+#[cfg(unix)]
 use mio::net::UnixStream as MioUnixStream;
+#[cfg(unix)]
 use mio::{Events, Poll};
 
 use crate::application::{
     ApplicationError, ApplicationErrorDetails, RecoveryOutcome, RecoveryStatus,
     RuntimeApplyFailureDetails, RuntimeApplyFailureStage, SelectorCandidate, SelectorKind,
 };
+#[cfg(unix)]
 use crate::cancellation::CancellationToken;
 use crate::domain::RuntimeGeneration;
 use crate::error::ErrorCode;
@@ -145,6 +149,7 @@ fn is_timeout(error: &io::Error) -> bool {
     )
 }
 
+#[cfg(unix)]
 pub(super) fn ipc_connection_is_ready(stream: &MioUnixStream) -> io::Result<bool> {
     if let Some(error) = stream.take_error()? {
         return Err(error);
@@ -163,6 +168,7 @@ pub(super) fn ipc_connection_is_ready(stream: &MioUnixStream) -> io::Result<bool
     }
 }
 
+#[cfg(unix)]
 pub(super) fn poll_for_ipc_connect(
     poll: &mut Poll,
     events: &mut Events,

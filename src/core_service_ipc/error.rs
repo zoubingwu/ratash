@@ -73,6 +73,7 @@ pub(super) fn unexpected_response() -> CoreRuntimeError {
     protocol_error("Core service IPC response operation mismatch")
 }
 
+#[cfg(unix)]
 pub(super) fn safe_io_error(error: io::Error, message: &'static str) -> io::Error {
     io::Error::new(error.kind(), message)
 }

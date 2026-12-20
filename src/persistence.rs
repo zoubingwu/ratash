@@ -525,7 +525,7 @@ fn collect_prune_candidates(
 fn create_private_directory(path: &Path) -> io::Result<()> {
     fs::create_dir_all(path)?;
     #[cfg(unix)]
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+    crate::platform_fs::private_directory(path)?;
     Ok(())
 }
 
@@ -665,7 +665,7 @@ fn validate_digest(value: &str) -> io::Result<()> {
 }
 
 fn sync_directory(path: &Path) -> io::Result<()> {
-    File::open(path)?.sync_all()
+    crate::platform_fs::sync_directory(path)
 }
 
 fn invalid_data(message: &'static str) -> io::Error {

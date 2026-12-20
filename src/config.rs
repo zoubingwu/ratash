@@ -9,6 +9,11 @@ use std::fmt;
 use std::path::{Component, Path, PathBuf};
 use url::Url;
 
+#[cfg(unix)]
+const CONTROLLER_FIELD: &str = "external-controller-unix";
+#[cfg(windows)]
+const CONTROLLER_FIELD: &str = "external-controller-pipe";
+
 const BUNDLED_POLICY: &str = include_str!("../fixtures/mihomo/v1.19.28/config-policy.yaml");
 pub const BUNDLED_CORE_VERSION: &str = "v1.19.28";
 const COMPILER_POLICY_REVISION: &str = "ratash-config-policy-v6";
@@ -380,6 +385,17 @@ impl ConfigCompiler {
         if policy.policy_version != 1 || policy.core_version != BUNDLED_CORE_VERSION {
             return Err(ConfigError::PolicyVersionMismatch);
         }
+        #[cfg(windows)]
+        let policy = {
+            let mut policy = policy;
+            policy
+                .top_level
+                .insert("external-controller-unix".into(), SchemaNode::ManagedDrop);
+            policy
+                .top_level
+                .insert(CONTROLLER_FIELD.into(), SchemaNode::ManagedReplace);
+            policy
+        };
         let compiler_policy_sha256 = policy_sha256();
         Ok(Self {
             policy,
@@ -416,7 +432,7 @@ impl ConfigCompiler {
         document.insert("ipv6".into(), true.into());
         document.insert("geo-auto-update".into(), false.into());
         document.insert(
-            "external-controller-unix".into(),
+            CONTROLLER_FIELD.into(),
             authoritative.controller_unix.clone().into(),
         );
         document.insert("secret".into(), authoritative.secret.clone().into());
@@ -498,7 +514,7 @@ impl ConfigCompiler {
             .as_mapping()
             .ok_or(ConfigError::PersistedConfigurationInvalid)?;
         let controller_unix = document
-            .get("external-controller-unix")
+            .get(CONTROLLER_FIELD)
             .and_then(Value::as_str)
             .ok_or(ConfigError::PersistedConfigurationInvalid)?;
         let secret = document
@@ -571,9 +587,7 @@ impl ConfigCompiler {
             || document.get("allow-lan").and_then(Value::as_bool) != Some(false)
             || document.get("ipv6").and_then(Value::as_bool) != Some(true)
             || document.get("geo-auto-update").and_then(Value::as_bool) != Some(false)
-            || document
-                .get("external-controller-unix")
-                .and_then(Value::as_str)
+            || document.get(CONTROLLER_FIELD).and_then(Value::as_str)
                 != Some(authoritative.controller_unix.as_str())
             || document.get("secret").and_then(Value::as_str) != Some(authoritative.secret.as_str())
             || document.get("tun") != Some(&authoritative_tun_baseline())
@@ -619,7 +633,7 @@ fn validate_authoritative(authoritative: &AuthoritativeConfig) -> Result<(), Con
         || authoritative.controller_unix.is_empty()
     {
         return Err(ConfigError::InvalidAuthoritativeValue {
-            field: "external-controller-unix",
+            field: CONTROLLER_FIELD,
         });
     }
     if authoritative.secret.is_empty() {
@@ -1412,6 +1426,8 @@ fn policy_sha256() -> String {
     policy.extend_from_slice(COMPILER_POLICY_REVISION.as_bytes());
     policy.push(0);
     policy.extend_from_slice(BUNDLED_POLICY.as_bytes());
+    #[cfg(windows)]
+    policy.extend_from_slice(CONTROLLER_FIELD.as_bytes());
     policy.push(0);
     policy.extend_from_slice(managed.as_bytes());
     sha256_hex(&policy)

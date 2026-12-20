@@ -480,6 +480,7 @@ fn run_log_signal_worker(
         }
     };
     runtime.block_on(async move {
+        #[cfg(unix)]
         let mut interrupt =
             match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()) {
                 Ok(signal) => signal,
@@ -488,6 +489,7 @@ fn run_log_signal_worker(
                     return;
                 }
             };
+        #[cfg(unix)]
         let mut terminate =
             match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
                 Ok(signal) => signal,
@@ -499,6 +501,12 @@ fn run_log_signal_worker(
         if ready.send(Ok(())).is_err() {
             return;
         }
+        #[cfg(windows)]
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => cancellation.cancel(),
+            _ = &mut stop => {}
+        }
+        #[cfg(unix)]
         tokio::select! {
             _ = interrupt.recv() => cancellation.cancel(),
             _ = terminate.recv() => cancellation.cancel(),

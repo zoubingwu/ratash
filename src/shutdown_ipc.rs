@@ -1,30 +1,51 @@
 //! Dedicated authenticated shutdown channel for Supervisor lifecycle control.
 
+#[cfg(unix)]
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::fmt;
+#[cfg(unix)]
 use std::fs;
 use std::io;
+#[cfg(unix)]
 use std::net::Shutdown;
+#[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(unix)]
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
-use std::sync::{Arc, Mutex};
+#[cfg(unix)]
+use std::sync::{Mutex, atomic::AtomicBool};
+#[cfg(unix)]
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
 use socket2::{Domain, SockAddr, Socket, Type};
 
 use crate::daemon::{ShutdownAcknowledgement, ShutdownIntent};
-use crate::ipc::{
-    IPC_PROTOCOL_VERSION, PeerAuthorizer, RequestId, bind_private_listener, read_frame, write_frame,
-};
+use crate::ipc::{IPC_PROTOCOL_VERSION, RequestId, read_frame, write_frame};
+#[cfg(unix)]
+use crate::ipc::{PeerAuthorizer, bind_private_listener};
 use crate::unix_io::{DeadlineUnixStream, deadline_after, remaining_until};
+#[cfg(windows)]
+use crate::windows::{
+    SameUserPeerAuthorizer,
+    pipe::{Listener, Pipe as UnixStream},
+};
 
+#[cfg(unix)]
 const CONTROL_WORKERS: usize = 2;
+#[cfg(unix)]
 const PENDING_CONNECTIONS: usize = 8;
+#[cfg(unix)]
 const WAKE_CONNECT_TIMEOUT: Duration = Duration::from_millis(250);
 
 pub trait ShutdownControlHandler: Send + Sync {
@@ -77,18 +98,21 @@ enum ShutdownControlOutcome {
 }
 
 #[derive(Clone, Copy)]
+#[cfg(unix)]
 struct SocketIdentity {
     device: u64,
     inode: u64,
 }
 
 #[derive(Default)]
+#[cfg(unix)]
 struct ActiveConnections {
     cancelled: AtomicBool,
     next_id: AtomicU64,
     streams: Mutex<BTreeMap<u64, UnixStream>>,
 }
 
+#[cfg(unix)]
 impl ActiveConnections {
     fn request_id(&self) -> u64 {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
@@ -112,11 +136,13 @@ impl ActiveConnections {
     }
 }
 
+#[cfg(unix)]
 struct ActiveConnection {
     connections: Arc<ActiveConnections>,
     id: u64,
 }
 
+#[cfg(unix)]
 impl ActiveConnection {
     fn register(connections: &Arc<ActiveConnections>, stream: &UnixStream) -> io::Result<Self> {
         let id = connections.request_id();
@@ -138,6 +164,7 @@ impl ActiveConnection {
     }
 }
 
+#[cfg(unix)]
 impl Drop for ActiveConnection {
     fn drop(&mut self) {
         if let Ok(mut streams) = self.connections.streams.lock() {
@@ -146,6 +173,7 @@ impl Drop for ActiveConnection {
     }
 }
 
+#[cfg(unix)]
 pub struct ShutdownIpcServer {
     socket_path: PathBuf,
     socket_identity: SocketIdentity,
@@ -154,6 +182,7 @@ pub struct ShutdownIpcServer {
     thread: Option<JoinHandle<io::Result<()>>>,
 }
 
+#[cfg(unix)]
 impl ShutdownIpcServer {
     pub fn start<H, P>(
         socket_path: impl AsRef<Path>,
@@ -260,6 +289,7 @@ impl ShutdownIpcServer {
     }
 }
 
+#[cfg(unix)]
 fn wait_until_finished<T>(thread: &JoinHandle<T>, deadline: Instant) -> bool {
     while !thread.is_finished() {
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -271,12 +301,14 @@ fn wait_until_finished<T>(thread: &JoinHandle<T>, deadline: Instant) -> bool {
     true
 }
 
+#[cfg(unix)]
 impl Drop for ShutdownIpcServer {
     fn drop(&mut self) {
         let _ = self.shutdown();
     }
 }
 
+#[cfg(unix)]
 impl fmt::Debug for ShutdownIpcServer {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -284,6 +316,30 @@ impl fmt::Debug for ShutdownIpcServer {
             .field("socket_path", &"[REDACTED]")
             .field("running", &self.thread.is_some())
             .finish()
+    }
+}
+
+#[cfg(windows)]
+pub struct ShutdownIpcServer(Option<Listener>);
+
+#[cfg(windows)]
+impl ShutdownIpcServer {
+    pub fn start<H: ShutdownControlHandler + 'static>(
+        path: impl AsRef<Path>,
+        handler: Arc<H>,
+        _: Arc<SameUserPeerAuthorizer>,
+        timeout: Duration,
+    ) -> io::Result<Self> {
+        Listener::user(path.as_ref(), 2, move |pipe, _| {
+            handle_connection(pipe, handler.as_ref(), timeout)
+        })
+        .map(|listener| Self(Some(listener)))
+    }
+
+    pub fn shutdown_until(&mut self, deadline: Instant) -> io::Result<()> {
+        self.0
+            .take()
+            .map_or(Ok(()), |listener| listener.shutdown(deadline))
     }
 }
 
@@ -305,12 +361,22 @@ pub fn request_shutdown(
         request_id,
         intent,
     };
-    let socket = Socket::new(Domain::UNIX, Type::STREAM, None)?;
-    socket.connect_timeout(
-        &SockAddr::unix(socket_path.as_ref())?,
-        remaining_until(deadline)?,
+    #[cfg(windows)]
+    let pipe = UnixStream::connect_user(
+        socket_path.as_ref(),
+        timeout,
+        &crate::cancellation::CancellationToken::default(),
     )?;
-    let mut stream = DeadlineUnixStream::new(UnixStream::from(socket), remaining_until(deadline)?)?;
+    #[cfg(unix)]
+    let pipe = {
+        let socket = Socket::new(Domain::UNIX, Type::STREAM, None)?;
+        socket.connect_timeout(
+            &SockAddr::unix(socket_path.as_ref())?,
+            remaining_until(deadline)?,
+        )?;
+        UnixStream::from(socket)
+    };
+    let mut stream = DeadlineUnixStream::new(pipe, remaining_until(deadline)?)?;
     stream.begin_write_until(deadline)?;
     write_frame(&mut stream, &request).map_err(frame_error)?;
     stream.begin_read_until(deadline)?;
@@ -340,6 +406,7 @@ fn next_request_id() -> RequestId {
     })
 }
 
+#[cfg(unix)]
 fn run_server(
     listener: UnixListener,
     handler: Arc<dyn ShutdownControlHandler>,
@@ -370,6 +437,7 @@ fn run_server(
     }
 }
 
+#[cfg(unix)]
 fn spawn_workers(
     receiver: Arc<Mutex<Receiver<UnixStream>>>,
     handler: Arc<dyn ShutdownControlHandler>,
@@ -392,6 +460,7 @@ fn spawn_workers(
         .collect()
 }
 
+#[cfg(unix)]
 fn worker_loop(
     receiver: Arc<Mutex<Receiver<UnixStream>>>,
     handler: Arc<dyn ShutdownControlHandler>,
@@ -419,6 +488,7 @@ fn worker_loop(
     }
 }
 
+#[cfg(unix)]
 fn accept_loop(
     listener: &UnixListener,
     authorizer: &Arc<dyn PeerAuthorizer>,
@@ -493,6 +563,7 @@ fn handle_connection(
     }
 }
 
+#[cfg(unix)]
 fn cleanup_socket(path: &Path, identity: SocketIdentity) -> io::Result<()> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
@@ -511,6 +582,7 @@ fn cleanup_socket(path: &Path, identity: SocketIdentity) -> io::Result<()> {
     fs::remove_file(path)
 }
 
+#[cfg(unix)]
 fn wake_accept_loop(path: &Path, identity: SocketIdentity, timeout: Duration) -> io::Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     if !metadata.file_type().is_socket()

@@ -1,15 +1,23 @@
 //! Synchronous request and streaming client transport.
 
+#[cfg(windows)]
+use crate::windows::pipe::Pipe as UnixStream;
 use std::fmt;
 use std::io;
 use std::net::Shutdown;
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
+#[cfg(unix)]
 use mio::net::UnixStream as MioUnixStream;
+#[cfg(unix)]
 use mio::{Events, Interest, Poll, Token, Waker};
 
 use crate::application::{
@@ -32,14 +40,17 @@ use crate::ipc::{
 use crate::unix_io::DeadlineUnixStream;
 
 use super::client_error::{
-    application_error, cancelled_operation, connect_error, ipc_connection_is_ready,
-    operation_read_error, operation_read_setup_error, operation_write_error, poll_for_ipc_connect,
-    protocol_error, read_error, write_error,
+    application_error, cancelled_operation, connect_error, operation_read_error,
+    operation_read_setup_error, operation_write_error, protocol_error, read_error, write_error,
 };
 use super::stream::{IpcStreamCancellation, LogStream, StatusStream, StreamTransport};
 use super::wire::{ExpectedOutput, decode_application_output};
 
+#[cfg(unix)]
+use super::client_error::{ipc_connection_is_ready, poll_for_ipc_connect};
+#[cfg(unix)]
 const CLIENT_CONNECT_TOKEN: Token = Token(0);
+#[cfg(unix)]
 pub(super) const CLIENT_CANCEL_TOKEN: Token = Token(1);
 
 // -----------------------------------------------------------------------------
@@ -93,6 +104,7 @@ impl IpcClient {
         }
     }
 
+    #[cfg(unix)]
     fn connect_cancellable(&self, cancellation: &CancellationToken) -> io::Result<UnixStream> {
         if self.connect_timeout.is_zero() || self.stream_timeout().is_zero() {
             return Err(io::Error::new(
@@ -142,6 +154,11 @@ impl IpcClient {
         let stream: UnixStream = stream.into();
         stream.set_nonblocking(false)?;
         Ok(stream)
+    }
+
+    #[cfg(windows)]
+    fn connect_cancellable(&self, cancellation: &CancellationToken) -> io::Result<UnixStream> {
+        UnixStream::connect_user(&self.socket_path, self.connect_timeout, cancellation)
     }
 
     pub(super) fn stream_timeout(&self) -> Duration {

@@ -1,15 +1,19 @@
 //! Synchronous privileged CoreRuntime IPC client.
 
+#[cfg(windows)]
+use crate::windows::pipe::Pipe as UnixStream;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io;
 use std::net::Shutdown;
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
+#[cfg(unix)]
 use socket2::{Domain, SockAddr, Socket, Type};
 
 use crate::constants::{CORE_SERVICE_MUTATION_TIMEOUT, CORE_SERVICE_REQUEST_TIMEOUT};
@@ -21,6 +25,7 @@ use crate::ipc::{read_frame, write_frame};
 use crate::unix_io::{DeadlineUnixStream, deadline_after, remaining_until};
 
 use super::CORE_SERVICE_IPC_PROTOCOL_VERSION;
+#[cfg(unix)]
 use super::authorization::peer_identity;
 use super::error::{
     cancelled_apply_error, map_read_error, map_write_error, protocol_error, transport_unavailable,
@@ -132,6 +137,7 @@ impl CoreServiceClient {
         }
     }
 
+    #[cfg(unix)]
     fn connect(&self, timeout: Duration) -> io::Result<UnixStream> {
         let connect_timeout = self.connect_timeout.min(timeout);
         if connect_timeout.is_zero() || !self.timeout_policy.is_valid() {
@@ -152,6 +158,19 @@ impl CoreServiceClient {
             ));
         }
         Ok(stream)
+    }
+
+    #[cfg(windows)]
+    fn connect(&self, timeout: Duration) -> io::Result<UnixStream> {
+        if self.expected_service_uid != 0 || !self.timeout_policy.is_valid() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        UnixStream::connect(
+            &self.socket_path,
+            self.connect_timeout.min(timeout),
+            &crate::cancellation::CancellationToken::default(),
+            crate::windows::verify_service,
+        )
     }
 
     fn request(&self, operation: WireOperation) -> Result<WireSuccess, CoreRuntimeError> {
@@ -203,12 +222,22 @@ impl CoreServiceClient {
         stream
             .begin_write_until(deadline)
             .map_err(transport_unavailable)?;
+        #[cfg(windows)]
+        let upload = match &request.operation {
+            WireOperation::ApplyCandidate(apply) => Some(apply.bundle.source_root()),
+            _ => None,
+        };
         if let Err(error) = write_frame(&mut stream, &request) {
             if is_runtime_apply && self.apply_cancellation_requested.load(Ordering::Acquire) {
                 return Err(cancelled_apply_error());
             }
             return Err(map_write_error(error));
         }
+        #[cfg(windows)]
+        if let Some(root) = upload {
+            super::transfer::send(&mut stream, root).map_err(transport_unavailable)?;
+        }
+
         stream
             .begin_read_until(deadline)
             .map_err(transport_unavailable)?;

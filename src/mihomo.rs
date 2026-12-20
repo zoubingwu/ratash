@@ -1,13 +1,18 @@
+#[cfg(windows)]
+use crate::windows::pipe::Pipe as UnixStream;
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use mio::net::UnixStream as MioUnixStream;
+#[cfg(unix)]
 use mio::{Events, Interest, Poll, Token};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Serialize;
@@ -23,6 +28,7 @@ use crate::core::{
 };
 use crate::domain::{CoreInstanceGeneration, NodeRecordId};
 
+#[cfg(unix)]
 const CONNECT_TOKEN: Token = Token(0);
 const HTTP_HEADER_SLOTS: usize = 64;
 const IO_BUFFER_BYTES: usize = 8 * 1024;
@@ -296,6 +302,7 @@ impl UnixMihomoAdapter {
         read_http_response(&mut stream, self.config, read_deadline)
     }
 
+    #[cfg(unix)]
     fn connect(&self, endpoint: &CoreControlEndpoint) -> Result<UnixStream, MihomoError> {
         let mut poll = Poll::new().map_err(|_| unavailable("Mihomo poll creation failed"))?;
         let mut stream = MioUnixStream::connect(&endpoint.socket_path)
@@ -344,6 +351,17 @@ impl UnixMihomoAdapter {
             .set_write_timeout(Some(self.config.write_timeout))
             .map_err(|_| unavailable("Mihomo write deadline setup failed"))?;
         Ok(stream)
+    }
+
+    #[cfg(windows)]
+    fn connect(&self, endpoint: &CoreControlEndpoint) -> Result<UnixStream, MihomoError> {
+        UnixStream::connect(
+            &endpoint.socket_path,
+            self.config.connect_timeout,
+            &crate::cancellation::CancellationToken::default(),
+            |pid| crate::windows::verify_image(pid, crate::production::BUNDLED_MIHOMO_PATH),
+        )
+        .map_err(|_| unavailable("Mihomo pipe connect failed"))
     }
 
     fn open_stream<T: Send + 'static>(
@@ -653,6 +671,7 @@ struct HttpResponse {
     body: Vec<u8>,
 }
 
+#[cfg(unix)]
 fn connection_is_ready(stream: &MioUnixStream) -> Result<bool, MihomoError> {
     if let Some(_error) = stream
         .take_error()

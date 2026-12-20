@@ -1,6 +1,7 @@
 //! Kernel-derived peer identity and authorization boundary.
 
 use std::io;
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -11,6 +12,15 @@ pub struct CoreServicePeerIdentity {
 }
 
 impl CoreServicePeerIdentity {
+    #[cfg(windows)]
+    pub(super) fn installed_windows_peer(pid: u32) -> Self {
+        Self {
+            uid: crate::windows::DESKTOP_OWNER,
+            pid,
+            audit_token: None,
+        }
+    }
+
     #[must_use]
     pub const fn uid(&self) -> u32 {
         self.uid
@@ -32,8 +42,10 @@ pub trait CoreServicePeerAuthorizer: Send + Sync {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
+#[cfg(unix)]
 pub(super) struct AcceptPeerIdentity;
 
+#[cfg(unix)]
 impl CoreServicePeerAuthorizer for AcceptPeerIdentity {
     fn authorize(&self, _peer: &CoreServicePeerIdentity) -> io::Result<()> {
         Ok(())
@@ -81,6 +93,7 @@ pub(super) fn peer_identity(peer: &UnixStream) -> nix::Result<CoreServicePeerIde
     target_os = "linux",
     target_os = "android"
 )))]
+#[cfg(unix)]
 pub(super) fn peer_identity(_peer: &UnixStream) -> nix::Result<CoreServicePeerIdentity> {
     Err(nix::errno::Errno::ENOTSUP)
 }

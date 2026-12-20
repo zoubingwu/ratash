@@ -28,7 +28,6 @@ clap = { version = "4", features = ["derive"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 httparse = "1"
 mio = { version = "1", features = ["net", "os-poll"] }
-nix = { version = "0.31.3", features = ["fs", "poll", "signal", "socket", "user"] }
 percent-encoding = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
 serde = { version = "1", features = ["derive"] }
@@ -41,6 +40,13 @@ tracing = { version = "0.1", default-features = false, features = ["std"] }
 tungstenite = { version = "0.26.2", default-features = false, features = ["handshake"] }
 url = "2"
 uuid = { version = "1.24", features = ["v4"] }
+
+[target.'cfg(windows)'.dependencies]
+ratash-windows = { path = "platform/windows" }
+windows-service = "0.8"
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.31.3", features = ["fs", "poll", "signal", "socket", "user"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10.1"

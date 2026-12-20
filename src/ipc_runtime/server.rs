@@ -1,20 +1,34 @@
 //! Same-user authorization and bounded Unix socket server runtime.
 
+#[cfg(unix)]
 use std::collections::BTreeMap;
+#[cfg(unix)]
 use std::fmt;
+#[cfg(unix)]
 use std::fs;
 use std::io;
+#[cfg(unix)]
 use std::net::Shutdown;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
+#[cfg(unix)]
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+#[cfg(unix)]
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
-use std::sync::{Arc, Mutex};
+#[cfg(unix)]
+use std::sync::{Mutex, atomic::AtomicU64};
+#[cfg(unix)]
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
 use mio::net::UnixListener as MioUnixListener;
+#[cfg(unix)]
 use mio::{Events, Interest, Poll, Token, Waker};
 
 use crate::application::{ApplicationClient, ApplicationError};
@@ -22,25 +36,34 @@ use crate::constants::{IPC_REQUEST_FRAME_MAX_BYTES, IPC_REQUEST_TIMEOUT, IPC_STR
 use crate::error::ErrorCode;
 use crate::ipc::{
     IpcError, IpcRequest, IpcResponse, IpcStreamFrame, IpcStreamPayload, LogStreamItem,
-    LogSubscriptionPayload, LogTailPayload, OperationConversionError, PeerAuthorizationError,
-    PeerAuthorizer, RequestId, RequestOperation, StatusStreamItem, bind_private_listener,
-    read_frame_with_limit, write_frame,
+    LogSubscriptionPayload, LogTailPayload, OperationConversionError, RequestId, RequestOperation,
+    StatusStreamItem, read_frame_with_limit, write_frame,
 };
+#[cfg(unix)]
+use crate::ipc::{PeerAuthorizationError, PeerAuthorizer, bind_private_listener};
 use crate::unix_io::DeadlineUnixStream;
+#[cfg(windows)]
+pub use crate::windows::SameUserPeerAuthorizer;
+#[cfg(windows)]
+use crate::windows::pipe::{Listener, Pipe as UnixStream};
 
 use super::stream::IpcStreamBroker;
 use super::wire::encode_application_output;
 
 const DEFAULT_SERVER_WORKERS: usize = IPC_STREAM_CAPACITY + 1;
 const DEFAULT_PENDING_CONNECTIONS: usize = 32;
+#[cfg(unix)]
 const LISTENER_TOKEN: Token = Token(0);
+#[cfg(unix)]
 const SHUTDOWN_TOKEN: Token = Token(1);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg(unix)]
 pub struct SameUserPeerAuthorizer {
     expected_uid: u32,
 }
 
+#[cfg(unix)]
 impl SameUserPeerAuthorizer {
     #[must_use]
     pub fn current() -> Self {
@@ -50,12 +73,14 @@ impl SameUserPeerAuthorizer {
     }
 }
 
+#[cfg(unix)]
 impl Default for SameUserPeerAuthorizer {
     fn default() -> Self {
         Self::current()
     }
 }
 
+#[cfg(unix)]
 impl PeerAuthorizer for SameUserPeerAuthorizer {
     fn authorize(&self, peer: &UnixStream) -> Result<(), PeerAuthorizationError> {
         let actual_uid = peer_uid(peer).map_err(|_| {
@@ -78,12 +103,14 @@ impl PeerAuthorizer for SameUserPeerAuthorizer {
     target_os = "tvos",
     target_os = "visionos"
 ))]
+#[cfg(unix)]
 fn peer_uid(peer: &UnixStream) -> nix::Result<u32> {
     nix::sys::socket::getsockopt(peer, nix::sys::socket::sockopt::LocalPeerCred)
         .map(|credentials| credentials.uid())
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(unix)]
 fn peer_uid(peer: &UnixStream) -> nix::Result<u32> {
     nix::sys::socket::getsockopt(peer, nix::sys::socket::sockopt::PeerCredentials)
         .map(|credentials| credentials.uid())
@@ -98,6 +125,7 @@ fn peer_uid(peer: &UnixStream) -> nix::Result<u32> {
     target_os = "linux",
     target_os = "android"
 )))]
+#[cfg(unix)]
 fn peer_uid(_peer: &UnixStream) -> nix::Result<u32> {
     Err(nix::errno::Errno::ENOTSUP)
 }
@@ -124,17 +152,20 @@ impl Default for IpcServerConfig {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg(unix)]
 struct SocketIdentity {
     device: u64,
     inode: u64,
 }
 
 #[derive(Clone, Default)]
+#[cfg(unix)]
 pub(super) struct AcceptLoopMetrics {
     #[cfg(test)]
     poll_returns: Arc<AtomicUsize>,
 }
 
+#[cfg(unix)]
 impl AcceptLoopMetrics {
     fn record_poll_return(&self) {
         #[cfg(test)]
@@ -148,12 +179,14 @@ impl AcceptLoopMetrics {
 }
 
 #[derive(Default)]
+#[cfg(unix)]
 struct ActiveConnections {
     cancelled: AtomicBool,
     next_id: AtomicU64,
     streams: Mutex<BTreeMap<u64, UnixStream>>,
 }
 
+#[cfg(unix)]
 impl ActiveConnections {
     fn request_id(&self) -> u64 {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
@@ -177,11 +210,13 @@ impl ActiveConnections {
     }
 }
 
+#[cfg(unix)]
 struct ActiveConnection {
     connections: Arc<ActiveConnections>,
     id: u64,
 }
 
+#[cfg(unix)]
 impl ActiveConnection {
     fn register(connections: &Arc<ActiveConnections>, stream: &UnixStream) -> io::Result<Self> {
         let id = connections.request_id();
@@ -203,6 +238,7 @@ impl ActiveConnection {
     }
 }
 
+#[cfg(unix)]
 impl Drop for ActiveConnection {
     fn drop(&mut self) {
         if let Ok(mut streams) = self.connections.streams.lock() {
@@ -211,6 +247,7 @@ impl Drop for ActiveConnection {
     }
 }
 
+#[cfg(unix)]
 pub struct IpcServer {
     socket_path: PathBuf,
     socket_identity: SocketIdentity,
@@ -223,6 +260,7 @@ pub struct IpcServer {
     pub(super) accept_metrics: AcceptLoopMetrics,
 }
 
+#[cfg(unix)]
 impl IpcServer {
     pub fn start<A, P>(
         socket_path: impl AsRef<Path>,
@@ -365,6 +403,7 @@ impl IpcServer {
     }
 }
 
+#[cfg(unix)]
 fn wait_until_finished<T>(thread: &JoinHandle<T>, deadline: Instant) -> bool {
     while !thread.is_finished() {
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -376,6 +415,7 @@ fn wait_until_finished<T>(thread: &JoinHandle<T>, deadline: Instant) -> bool {
     true
 }
 
+#[cfg(unix)]
 impl fmt::Debug for IpcServer {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -386,12 +426,14 @@ impl fmt::Debug for IpcServer {
     }
 }
 
+#[cfg(unix)]
 impl Drop for IpcServer {
     fn drop(&mut self) {
         let _ = self.shutdown();
     }
 }
 
+#[cfg(unix)]
 fn prepare_accept_loop(listener: UnixListener) -> io::Result<(MioUnixListener, Poll, Arc<Waker>)> {
     listener.set_nonblocking(true)?;
     let mut listener = MioUnixListener::from_std(listener);
@@ -415,6 +457,7 @@ fn validate_server_config(config: &IpcServerConfig) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 struct ServerRunContext {
     application: Arc<dyn ApplicationClient + Send + Sync>,
     authorizer: Arc<dyn PeerAuthorizer>,
@@ -425,6 +468,7 @@ struct ServerRunContext {
     accept_metrics: AcceptLoopMetrics,
 }
 
+#[cfg(unix)]
 fn run_server(
     listener: MioUnixListener,
     mut poll: Poll,
@@ -474,6 +518,7 @@ fn run_server(
 }
 
 #[derive(Clone)]
+#[cfg(unix)]
 struct WorkerContext {
     application: Arc<dyn ApplicationClient + Send + Sync>,
     streams: Option<Arc<IpcStreamBroker>>,
@@ -484,6 +529,7 @@ struct WorkerContext {
     active_connections: Arc<ActiveConnections>,
 }
 
+#[cfg(unix)]
 fn spawn_workers(
     count: usize,
     receiver: Arc<Mutex<Receiver<UnixStream>>>,
@@ -500,6 +546,7 @@ fn spawn_workers(
         .collect()
 }
 
+#[cfg(unix)]
 fn worker_loop(receiver: Arc<Mutex<Receiver<UnixStream>>>, context: WorkerContext) {
     loop {
         let received = receiver
@@ -529,6 +576,7 @@ fn worker_loop(receiver: Arc<Mutex<Receiver<UnixStream>>>, context: WorkerContex
     }
 }
 
+#[cfg(unix)]
 fn accept_loop(
     listener: &MioUnixListener,
     poll: &mut Poll,
@@ -559,6 +607,7 @@ fn accept_loop(
     }
 }
 
+#[cfg(unix)]
 fn accept_ready_connections(
     listener: &MioUnixListener,
     authorizer: &Arc<dyn PeerAuthorizer>,
@@ -588,6 +637,44 @@ fn accept_ready_connections(
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error),
         }
+    }
+}
+
+#[cfg(windows)]
+pub struct IpcServer(Option<Listener>, Arc<IpcStreamBroker>);
+
+#[cfg(windows)]
+impl IpcServer {
+    pub fn start_with_streams<A: ApplicationClient + Send + Sync + 'static>(
+        path: impl AsRef<Path>,
+        application: Arc<A>,
+        _: Arc<SameUserPeerAuthorizer>,
+        streams: Arc<IpcStreamBroker>,
+        config: IpcServerConfig,
+    ) -> io::Result<Self> {
+        validate_server_config(&config)?;
+        let active = AtomicUsize::new(0);
+        let limit = config.worker_count.saturating_sub(1);
+        let broker = Arc::clone(&streams);
+        Listener::user(path.as_ref(), config.worker_count, move |pipe, stop| {
+            handle_connection(
+                pipe,
+                application.as_ref(),
+                Some(&streams),
+                &active,
+                limit,
+                config.io_timeout,
+                stop,
+            );
+        })
+        .map(|listener| Self(Some(listener), broker))
+    }
+
+    pub fn shutdown_until(&mut self, deadline: Instant) -> io::Result<()> {
+        self.1.notify_all();
+        self.0
+            .take()
+            .map_or(Ok(()), |listener| listener.shutdown(deadline))
     }
 }
 
@@ -917,6 +1004,7 @@ fn conversion_error(error: OperationConversionError) -> IpcError {
     }
 }
 
+#[cfg(unix)]
 fn cleanup_socket(path: &Path, expected: SocketIdentity) -> io::Result<()> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,

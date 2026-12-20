@@ -1,4 +1,5 @@
 use ratash::cli::parse_process_invocation;
+#[cfg(unix)]
 use ratash::core_guardian::{CoreGuardianInvocation, run_core_guardian};
 use ratash::daemon::InternalSupervisorInvocation;
 use ratash::error::ProcessExitCode;
@@ -27,6 +28,7 @@ fn run_internal_mode(
     args: &[std::ffi::OsString],
     stderr: &mut dyn Write,
 ) -> Option<ProcessExitCode> {
+    #[cfg(unix)]
     match CoreGuardianInvocation::parse_process_arguments(args) {
         Ok(Some(invocation)) => {
             return Some(match run_core_guardian(invocation) {

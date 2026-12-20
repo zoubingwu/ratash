@@ -1,8 +1,11 @@
 //! Private generation copies of immutable installer assets. A clone can carry
 //! extended attributes, so privileged ingress never uses this for client files.
-use std::fs::{File, OpenOptions, Permissions};
+#[cfg(unix)]
+use std::fs::Permissions;
+use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 pub(crate) fn stage(
@@ -16,14 +19,12 @@ pub(crate) fn stage(
         let digest = crate::digest::sha256_reader_hex_bounded(&target, limit)?;
         (target, digest)
     } else {
-        let mut target = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(mode)
-            .open(destination)?;
+        let mut target =
+            crate::platform_fs::create_file(&mut OpenOptions::new(), mode).open(destination)?;
         let digest = crate::digest::copy_and_sha256_hex_bounded(source, &mut target, limit)?;
         (target, digest)
     };
+    #[cfg(unix)]
     target.set_permissions(Permissions::from_mode(mode))?;
     target.sync_all()?;
     Ok((digest, target.metadata()?.len()))

@@ -2,7 +2,9 @@ use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt};
+#[cfg(unix)]
+use std::os::unix::fs::FileTypeExt;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -324,13 +326,17 @@ impl DaemonProcessControl for StdDaemonProcessControl {
                 "the launch executable does not match the configured executable",
             ));
         }
-        let child = Command::new(&launch.executable)
+        let mut command = Command::new(&launch.executable);
+        #[cfg(unix)]
+        command.process_group(0);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000200);
+        let child = command
             .args(launch.arguments())
             .env(READINESS_TOKEN_ENV, launch.readiness.token())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .process_group(0)
             .spawn()?;
         Ok(retain_launched_child(&self.children, child))
     }
@@ -469,7 +475,7 @@ impl ReadinessChannel {
         };
         if !metadata.is_file()
             || metadata.file_type().is_symlink()
-            || metadata.permissions().mode() & 0o077 != 0
+            || !crate::platform_fs::private_file(&metadata)
         {
             return Err(DaemonError::new(DaemonErrorKind::InvalidReadiness));
         }
@@ -1285,7 +1291,7 @@ fn write_private_once(path: &Path, content: &[u8]) -> io::Result<()> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing parent directory"))?;
     let temporary = parent.join(format!(".readiness.{}.tmp", uuid::Uuid::new_v4()));
     let mut options = OpenOptions::new();
-    options.write(true).create_new(true).mode(0o600);
+    crate::platform_fs::create_file(&mut options, 0o600);
     let result = (|| {
         let mut file = options.open(&temporary)?;
         file.write_all(content)?;
@@ -1296,7 +1302,7 @@ fn write_private_once(path: &Path, content: &[u8]) -> io::Result<()> {
     match result {
         Ok(()) => {
             let _ = fs::remove_file(&temporary);
-            let _ = File::open(parent).and_then(|directory| directory.sync_all());
+            let _ = crate::platform_fs::sync_directory(parent);
             Ok(())
         }
         Err(error) => {
@@ -1348,7 +1354,7 @@ fn read_instance_record_safe(
     };
     if !metadata.is_file()
         || metadata.file_type().is_symlink()
-        || metadata.permissions().mode() & 0o077 != 0
+        || !crate::platform_fs::private_file(&metadata)
     {
         return Err(DaemonError::new(error_kind));
     }
@@ -1381,7 +1387,7 @@ fn read_supervisor_lease_owner(root: &Path) -> Result<Option<LeaseOwner>, Daemon
         .map_err(|error| DaemonError::new(DaemonErrorKind::UnsafeStaleState).with_source(error))?;
     if !owner_metadata.is_file()
         || owner_metadata.file_type().is_symlink()
-        || owner_metadata.permissions().mode() & 0o077 != 0
+        || !crate::platform_fs::private_file(&owner_metadata)
     {
         return Err(DaemonError::new(DaemonErrorKind::UnsafeStaleState));
     }
@@ -1435,8 +1441,7 @@ fn remove_instance_artifacts(
         let _ = restore_quarantined_record(&quarantine, &paths.instance_record);
         return Err(error);
     }
-    File::open(&paths.root)
-        .and_then(|directory| directory.sync_all())
+    crate::platform_fs::sync_directory(&paths.root)
         .map_err(|error| DaemonError::new(DaemonErrorKind::StateOperationFailed).with_source(error))
 }
 
@@ -1450,6 +1455,7 @@ fn path_exists(path: &Path) -> io::Result<bool> {
 
 fn verified_socket_exists(path: &Path) -> Result<bool, DaemonError> {
     match fs::symlink_metadata(path) {
+        #[cfg(unix)]
         Ok(metadata) if metadata.file_type().is_socket() => Ok(true),
         Ok(_) => Err(DaemonError::new(DaemonErrorKind::UnsafeStaleState)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),

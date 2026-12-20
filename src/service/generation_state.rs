@@ -194,6 +194,7 @@ fn validate_service_root_parent(service_owned_root: &Path) -> Result<(), CoreRun
     Ok(())
 }
 
+#[cfg(unix)]
 fn sync_service_root_parent(service_owned_root: &Path) -> Result<(), CoreRuntimeError> {
     let parent = service_owned_root.parent().ok_or_else(|| {
         service_error(
@@ -782,12 +783,16 @@ fn remove_created_pending_generation_state(path: &Path, identity: PendingFileIde
         && metadata.dev() == identity.device
         && metadata.ino() == identity.inode;
     #[cfg(not(unix))]
-    let matches = false;
+    let matches = {
+        let _ = (identity, metadata);
+        false
+    };
     if matches {
         let _ = fs::remove_file(path);
     }
 }
 
+#[cfg(unix)]
 fn sync_private_service_directory(directory_path: &Path) -> Result<(), CoreRuntimeError> {
     let mut options = OpenOptions::new();
     options.read(true);
@@ -812,6 +817,21 @@ fn sync_private_service_directory(directory_path: &Path) -> Result<(), CoreRunti
         service_error(
             CoreRuntimeErrorKind::Unavailable,
             "service directory sync failed",
+        )
+    })
+}
+
+#[cfg(windows)]
+fn sync_service_root_parent(root: &Path) -> Result<(), CoreRuntimeError> {
+    validate_service_root_parent(root)
+}
+
+#[cfg(windows)]
+fn sync_private_service_directory(path: &Path) -> Result<(), CoreRuntimeError> {
+    crate::platform_fs::sync_directory(path).map_err(|_| {
+        service_error(
+            CoreRuntimeErrorKind::Unavailable,
+            "service directory verification failed",
         )
     })
 }

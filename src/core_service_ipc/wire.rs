@@ -237,6 +237,11 @@ impl From<&RuntimeBundle> for WireRuntimeBundle {
 }
 
 impl WireRuntimeBundle {
+    #[cfg(windows)]
+    pub(super) fn source_root(&self) -> &std::path::Path {
+        &self.generation_root
+    }
+
     pub(super) fn into_core(self) -> RuntimeBundle {
         RuntimeBundle {
             generation: RuntimeGeneration(self.generation),
