@@ -3,9 +3,10 @@ use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
 use mio::net::UnixStream as MioUnixStream;
-use mio::{Events, Interest, Poll, Token};
+use mio::{Events, Interest, Poll, Token, Waker};
 
 const IO_TOKEN: Token = Token(0);
+const UPDATE_TOKEN: Token = Token(1);
 
 pub(crate) struct DeadlineUnixStream {
     stream: MioUnixStream,
@@ -55,6 +56,25 @@ impl DeadlineUnixStream {
         Ok(())
     }
 
+    pub(crate) fn update_waker(&self) -> io::Result<Waker> {
+        Waker::new(self.poll.registry(), UPDATE_TOKEN)
+    }
+
+    // A stream has a single request. While waiting for a queued update, observe
+    // peer closure on the same poller so an idle stream releases its slot too.
+    pub(crate) fn wait_for_update(&mut self, deadline: Instant) -> io::Result<()> {
+        self.wait(Interest::READABLE, Some(deadline))?;
+        if self.events.iter().any(|event| event.token() == IO_TOKEN) {
+            match self.stream.read(&mut [0]) {
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(error) => return Err(error),
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(_) => return Err(io::ErrorKind::InvalidData.into()),
+            }
+        }
+        Ok(())
+    }
+
     fn remaining(deadline: Option<Instant>) -> io::Result<Duration> {
         let deadline = deadline.ok_or_else(|| {
             io::Error::new(
@@ -73,9 +93,7 @@ impl DeadlineUnixStream {
             let remaining = Self::remaining(deadline)?;
             self.events.clear();
             match self.poll.poll(&mut self.events, Some(remaining)) {
-                Ok(()) if self.events.iter().any(|event| event.token() == IO_TOKEN) => {
-                    return Ok(());
-                }
+                Ok(()) if !self.events.is_empty() => return Ok(()),
                 Ok(()) => {
                     return Err(io::Error::new(
                         io::ErrorKind::TimedOut,

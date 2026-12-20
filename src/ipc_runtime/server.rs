@@ -792,7 +792,11 @@ fn serve_status_stream(
     shutdown: &AtomicBool,
     summary: bool,
 ) {
-    let Ok((initial, subscription)) = streams.subscribe_status(summary) else {
+    let Ok(ready) = stream.update_waker() else {
+        write_response(stream, &stream_initialization_response(request_id));
+        return;
+    };
+    let Ok((initial, subscription)) = streams.subscribe_status(summary, ready) else {
         write_response(stream, &stream_initialization_response(request_id));
         return;
     };
@@ -804,7 +808,10 @@ fn serve_status_stream(
     }
     let heartbeat_interval = heartbeat_interval(io_timeout);
     while !shutdown.load(Ordering::Acquire) {
-        let Some(item) = subscription.wait_next(shutdown, heartbeat_interval) else {
+        let Ok(next) = subscription.wait_next(stream, shutdown, heartbeat_interval) else {
+            return;
+        };
+        let Some(item) = next else {
             if shutdown.load(Ordering::Acquire)
                 || !write_stream_frame(
                     stream,
@@ -834,13 +841,20 @@ fn serve_log_stream(
     io_timeout: Duration,
     shutdown: &AtomicBool,
 ) {
-    let Ok(subscription) = streams.subscribe_logs(after_sequence) else {
+    let Ok(ready) = stream.update_waker() else {
+        write_response(stream, &stream_initialization_response(request_id));
+        return;
+    };
+    let Ok(subscription) = streams.subscribe_logs(after_sequence, ready) else {
         write_response(stream, &stream_initialization_response(request_id));
         return;
     };
     let heartbeat_interval = heartbeat_interval(io_timeout);
     while !shutdown.load(Ordering::Acquire) {
-        let Some(item) = subscription.wait_next(shutdown, heartbeat_interval) else {
+        let Ok(next) = subscription.wait_next(stream, shutdown, heartbeat_interval) else {
+            return;
+        };
+        let Some(item) = next else {
             if shutdown.load(Ordering::Acquire)
                 || !write_stream_frame(
                     stream,

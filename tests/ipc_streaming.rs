@@ -805,6 +805,24 @@ fn bounded_stream_slots_preserve_one_shot_request_capacity() {
     assert!(matches!(output, ApplicationOutput::Status(_)));
 
     drop(excess);
+    held.pop();
+    // Switching between the menu summary and connection details drops an idle
+    // socket. No publisher or heartbeat should be needed to reclaim that slot.
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        let mut replacement = client
+            .subscribe_status(None, 5)
+            .expect("replacement request should reach the server");
+        match replacement.next_item() {
+            Ok(Some(_)) => break,
+            Err(error)
+                if error.code == ErrorCode::OperationUnavailable && Instant::now() < deadline =>
+            {
+                thread::sleep(Duration::from_millis(5));
+            }
+            result => panic!("an idle slot should have been reclaimed: {result:?}"),
+        }
+    }
     drop(held);
     server.shutdown().expect("server should stop cleanly");
 }

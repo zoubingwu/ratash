@@ -1,12 +1,14 @@
 //! Bounded status and Core Log stream transport and fan-out.
 
 use std::fmt;
+use std::io;
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
+use mio::Waker;
 use serde::Serialize;
 
 use crate::application::ApplicationError;
@@ -488,12 +490,12 @@ struct LogBrokerState {
 pub(super) struct StatusSubscription {
     summary: bool,
     queue: Mutex<StatusSubscriber>,
-    ready: Condvar,
+    ready: Waker,
 }
 
 pub(super) struct LogSubscription {
     queue: Mutex<LogSubscriber>,
-    ready: Condvar,
+    ready: Waker,
 }
 
 impl IpcStreamBroker {
@@ -691,6 +693,7 @@ impl IpcStreamBroker {
     pub(super) fn subscribe_status(
         &self,
         summary: bool,
+        ready: Waker,
     ) -> Result<(StatusStreamItem, Arc<StatusSubscription>), StreamBrokerError> {
         let mut state = self
             .status
@@ -710,7 +713,7 @@ impl IpcStreamBroker {
         let subscriber = Arc::new(StatusSubscription {
             summary,
             queue: Mutex::new(queue),
-            ready: Condvar::new(),
+            ready,
         });
         state.subscribers.push(Arc::downgrade(&subscriber));
         Ok((initial, subscriber))
@@ -719,6 +722,7 @@ impl IpcStreamBroker {
     pub(super) fn subscribe_logs(
         &self,
         after_sequence: Option<u64>,
+        ready: Waker,
     ) -> Result<Arc<LogSubscription>, StreamBrokerError> {
         let mut state = self
             .logs
@@ -754,7 +758,7 @@ impl IpcStreamBroker {
         }
         let subscriber = Arc::new(LogSubscription {
             queue: Mutex::new(queue),
-            ready: Condvar::new(),
+            ready,
         });
         state.subscribers.push(Arc::downgrade(&subscriber));
         Ok(subscriber)
@@ -818,7 +822,7 @@ impl IpcStreamBroker {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for subscriber in status.subscribers.iter().filter_map(Weak::upgrade) {
-            subscriber.ready.notify_all();
+            let _ = subscriber.ready.wake();
         }
         drop(status);
         let logs = self
@@ -826,7 +830,7 @@ impl IpcStreamBroker {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for subscriber in logs.subscribers.iter().filter_map(Weak::upgrade) {
-            subscriber.ready.notify_all();
+            let _ = subscriber.ready.wake();
         }
     }
 }
@@ -919,15 +923,16 @@ impl StatusSubscription {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .publish(sequence, timestamp_unix_ms, patch);
-        self.ready.notify_one();
+        let _ = self.ready.wake();
     }
 
     pub(super) fn wait_next(
         &self,
+        stream: &mut DeadlineUnixStream,
         shutdown: &AtomicBool,
         timeout: Duration,
-    ) -> Option<StatusStreamItem> {
-        wait_for_item(&self.queue, &self.ready, shutdown, timeout, |queue| {
+    ) -> io::Result<Option<StatusStreamItem>> {
+        wait_for_item(&self.queue, stream, shutdown, timeout, |queue| {
             queue.pop_front()
         })
     }
@@ -939,7 +944,7 @@ impl LogSubscription {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .publish(record);
-        self.ready.notify_one();
+        let _ = self.ready.wake();
     }
 
     fn publish_gap(&self, latest_sequence: u64) {
@@ -947,15 +952,16 @@ impl LogSubscription {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .mark_gap(latest_sequence);
-        self.ready.notify_one();
+        let _ = self.ready.wake();
     }
 
     pub(super) fn wait_next(
         &self,
+        stream: &mut DeadlineUnixStream,
         shutdown: &AtomicBool,
         timeout: Duration,
-    ) -> Option<LogStreamItem> {
-        wait_for_item(&self.queue, &self.ready, shutdown, timeout, |queue| {
+    ) -> io::Result<Option<LogStreamItem>> {
+        wait_for_item(&self.queue, stream, shutdown, timeout, |queue| {
             queue.pop_front()
         })
     }
@@ -963,24 +969,26 @@ impl LogSubscription {
 
 fn wait_for_item<Q, T>(
     queue: &Mutex<Q>,
-    ready: &Condvar,
+    stream: &mut DeadlineUnixStream,
     shutdown: &AtomicBool,
     timeout: Duration,
     mut pop: impl FnMut(&mut Q) -> Option<T>,
-) -> Option<T> {
-    let mut queue = queue
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(item) = pop(&mut queue) {
-        return Some(item);
+) -> io::Result<Option<T>> {
+    let deadline = crate::unix_io::deadline_after(timeout)?;
+    while !shutdown.load(Ordering::Acquire) {
+        let item = pop(&mut *queue
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner));
+        if item.is_some() {
+            return Ok(item);
+        }
+        match stream.wait_for_update(deadline) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::TimedOut => break,
+            Err(error) => return Err(error),
+        }
     }
-    if shutdown.load(Ordering::Acquire) {
-        return None;
-    }
-    let (mut queue, _) = ready
-        .wait_timeout(queue, timeout)
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    pop(&mut queue)
+    Ok(None)
 }
 
 fn ensure_stream_item_size(value: &impl Serialize) -> Result<(), StreamBrokerError> {
