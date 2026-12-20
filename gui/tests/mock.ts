@@ -164,6 +164,10 @@ export function fixture(
     };
   }
   return {
+    checkUpdate: async () => null,
+    downloadUpdate: async () => {},
+    installUpdate: async () => {},
+    updateProgress: () => 0,
     clear: () => {},
     releaseWindowCaches: async () => {},
     watch: () => {

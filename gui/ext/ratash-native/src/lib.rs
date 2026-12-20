@@ -3,6 +3,7 @@
 //! The desktop is an unprivileged client of the installed Supervisor.
 mod catalog;
 mod status;
+mod update;
 
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
@@ -21,6 +22,7 @@ use ratash::rule::{RuleString, parse_rule};
 
 use catalog::{Catalog, NodeFilter, NodePage, RulePage};
 use status::{Connection, Overview, Watch};
+use update::UpdateInfo;
 
 #[native_module("ratash-native")]
 fn native(registry: &mut Registry) {
@@ -232,6 +234,26 @@ pub struct Ratash;
 
 #[module]
 impl Ratash {
+    /// Find a newer stable release compatible with this installation.
+    pub async fn check_update(current: String) -> Result<Option<UpdateInfo>, String> {
+        worker(move || update::check(&current)).await
+    }
+
+    /// Cache and verify the selected full installer without running it.
+    pub async fn download_update() -> Result<(), String> {
+        worker(update::download).await
+    }
+
+    /// Report the current full download percentage.
+    pub fn update_progress() -> u32 {
+        update::progress()
+    }
+
+    /// Hand a verified installation to the user-authorized restart helper.
+    pub async fn install_update(reconnect: bool) -> Result<(), String> {
+        worker(move || update::install(reconnect)).await
+    }
+
     /// Start a new status subscription, interrupting the previous read.
     pub fn watch(connections: bool) -> u32 {
         Watch::reset(connections)

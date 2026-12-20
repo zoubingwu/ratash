@@ -181,6 +181,8 @@ export function installDesktop(model: Model) {
       model.recent(),
       rates(),
       model.error(),
+      model.update.ready(),
+      model.update.canRestart(),
     ]);
   });
   effect(() => {
@@ -214,6 +216,12 @@ export function installDesktop(model: Model) {
           : []),
         separator,
       ];
+      if (model.update.ready()) {
+        menu.push(
+          { label: "Restart to Update", disabled: !model.update.canRestart(), onSelect: () => void model.update.restart() },
+          separator,
+        );
+      }
       if (model.error()) menu.push({ label: "View error…", onSelect: () => show() }, separator);
       if (model.online() && recent.length) {
         for (const item of recent) {

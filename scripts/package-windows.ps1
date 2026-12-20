@@ -33,7 +33,8 @@ cargo build --locked --release --bin ratash
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
 Copy-Item "$target\release\ratash.exe" $out
 $env:CARGO_PROFILE_RUNNER_OPT_LEVEL = 's'
-& $tool package gui --target windows --app-version $version --icon "$PWD\gui\assets\ratash.svg" --out "$work\gui"
+$build, $env:RATASH_NATIVE_ID = (python scripts/desktop-build.py) -split ' '
+& $tool package gui --target windows --build $build --app-version $version --icon "$PWD\gui\assets\ratash.svg" --out "$work\gui"
 Move-Item "$work\gui\Ratash" "$out\desktop"
 if (!(Test-Path "$out\desktop\Ratash.exe") -or !(Test-Path "$out\desktop\nsh")) {
     throw 'Native Shell did not produce the desktop application.'

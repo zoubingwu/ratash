@@ -2,8 +2,8 @@
 set -eu
 
 case "${1:-}" in
-    check|test-ui|build) action=$1 ;;
-    *) echo 'usage: desktop-macos.sh check|test-ui|build' >&2; exit 2 ;;
+    check|test-ui|build|ota) action=$1 ;;
+    *) echo 'usage: desktop-macos.sh check|test-ui|build|ota' >&2; exit 2 ;;
 esac
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -51,8 +51,35 @@ if [ "$action" = 'test-ui' ]; then
 fi
 
 app_version=$(/usr/bin/sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | /usr/bin/head -n 1)
+metadata=$(python3 scripts/desktop-build.py)
+export RATASH_NATIVE_ID=${metadata#* }
+if [ "$action" = ota ]; then
+    umask 077
+    keys="$work_dir/keys"
+    out="$RUNNER_TEMP/ratash-ui"
+    mkdir -p "$keys" "$out"
+    printf '%s' "${NSH_RELEASE_KEY:?}" >"$keys/release.secret"
+    printf '%s' "${NSH_RELEASE_CERT:?}" >"$keys/release.cert"
+    printf '%s' "${NSH_UPDATE_KEY:?}" >"$keys/update.secret"
+    unset NSH_RELEASE_KEY NSH_RELEASE_CERT NSH_UPDATE_KEY
+    stem="ratash-ui-$RATASH_NATIVE_ID"
+    "$nsh" publish gui --app-version "$app_version" --build "${metadata%% *}" --source-map none \
+        --key "$keys/release.secret" --cert "$keys/release.cert" -o "$out/$stem.nshpkg"
+    jq -er '.updater.packages.roots[0]' gui/nsh.json >"$keys/root.pub"
+    "$nsh" verify "$out/$stem.nshpkg" --root "$keys/root.pub"
+    # update-manifest reads the app version from the entry, without an override.
+    cp gui/App.tsx "$work_dir/"
+    jq --arg version "$app_version" '.version = $version' gui/nsh.json >"$work_dir/nsh.json"
+    "$nsh" update-manifest --entry "$work_dir" --package "$out/$stem.nshpkg" \
+        --base-url "https://github.com/zoubingwu/ratash/releases/download/v$app_version" \
+        --key "$keys/update.secret" -o "$work_dir"
+    mv "$work_dir/latest.json" "$out/$stem.json"
+    # NSH always resolves the detached signature as latest.json.sig beside the feed.
+    mv "$work_dir/latest.json.sig" "$out/latest.json.sig"
+    exit 0
+fi
 CARGO_PROFILE_RUNNER_OPT_LEVEL=s "$nsh" package gui --target macos --arch "$arch" \
-    --app-version "$app_version" --icon "$root/gui/assets/ratash.svg" --out "$work_dir/out"
+    --build "${metadata%% *}" --app-version "$app_version" --icon "$root/gui/assets/ratash.svg" --out "$work_dir/out"
 app="$work_dir/out/Ratash.app"
 /usr/bin/codesign --force --options runtime --sign - "$app"
 /usr/bin/codesign --verify --strict --deep "$app"

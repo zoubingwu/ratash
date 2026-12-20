@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub const PROFILE_REFRESH_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 pub const PROFILE_REFRESH_CONCURRENCY: usize = 2;
 pub const PROFILE_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);

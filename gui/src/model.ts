@@ -1,5 +1,6 @@
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
 import type { Action, Group, Node, Overview, RatashModule } from "ratash-native";
+import { updates } from "./updates";
 
 export const pages = ["Proxies", "Profiles", "Rules", "Connections", "Logs", "Settings"] as const;
 export type Page = (typeof pages)[number];
@@ -74,7 +75,12 @@ export function desktop(port: RatashModule) {
   const revision = computed(() => status()?.generation ?? "");
   const session = computed(() => status()?.session ?? "");
   const configured = computed(() => !!profile() && !!revision());
-  const busy = computed(() => !!pending() || (live() && !!status()?.applying));
+  const changing = computed(() => !!pending() || (live() && !!status()?.applying));
+  const update = updates(
+    port, online, changing,
+    () => link() === "stale" || link() === "connecting",
+  );
+  const busy = computed(() => changing() || update.installing());
   const details = computed(() => visible() && page() === "Connections");
   const history = signal<{ up: number; down: number }[]>([]);
 
@@ -205,7 +211,7 @@ export function desktop(port: RatashModule) {
   }
 
   async function run(action: Action, onError: (message: string) => void = error.set) {
-    if (pending() || (action.kind !== "stop" && busy())) return false;
+    if (update.installing() || pending() || (action.kind !== "stop" && busy())) return false;
     if (action.kind !== "start" && action.kind !== "stop" && !live()) {
       onError("Wait for the Supervisor to reconnect.");
       return false;
@@ -251,6 +257,7 @@ export function desktop(port: RatashModule) {
 
   return {
     port,
+    update,
     page,
     visible,
     sidebar,

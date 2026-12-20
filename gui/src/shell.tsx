@@ -251,6 +251,17 @@ function Sidebar(props: WithModel) {
         ))}
       </View>
       <View desktop={{ windowDrag: true }} style={{ flex: 1 }} />
+      {model.update.ready() && (
+        <View style={{ marginHorizontal: 6, marginBottom: 12 }}>
+          <Button
+            primary
+            small
+            label="Restart to Update"
+            disabled={!model.update.canRestart()}
+            onPress={() => void model.update.restart()}
+          />
+        </View>
+      )}
       {model.showTraffic() && <Activity model={model} />}
       <View style={{ height: 1, marginHorizontal: 9, marginBottom: 10, backgroundColor: colors().line }} />
       <View style={{ ...row, gap: 6 }}>

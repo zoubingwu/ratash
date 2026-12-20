@@ -36,8 +36,10 @@ if (Test-Path -LiteralPath $root) {
         !(Test-Path -LiteralPath "$root\owner.sid") -or (Get-Content "$root\owner.sid" -Raw).Trim() -ne $sid) {
         throw 'Ratash cannot replace an unmanaged installation or one owned by another user.'
     }
+    # The running service shares the CLI executable and is stopped below.
+    $servicePid = if ($service) { (Get-CimInstance Win32_Service -Filter "Name='RatashCore'").ProcessId }
     if (Get-Process -Name ratash -ErrorAction SilentlyContinue | Where-Object {
-        $_.Path -eq "$root\ratash.exe" -or $_.Path -eq "$root\desktop\Ratash.exe"
+        ($_.Id -ne $servicePid -and $_.Path -eq "$root\ratash.exe") -or $_.Path -eq "$root\desktop\Ratash.exe"
     }) { throw 'Disconnect and quit Ratash before updating or uninstalling.' }
 } elseif ($service) {
     throw 'A different RatashCore service already exists.'

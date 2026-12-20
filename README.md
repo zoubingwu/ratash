@@ -32,7 +32,7 @@ To build from source, use stable Rust, GTK 4.14+ development files, Clang, curl 
 
 Extract the downloaded archive or the matching `.tar.gz` from `dist`. From the extracted directory, run `./install.sh` as your desktop user. It requests sudo to install the systemd service for that user. Open Ratash from the applications menu and choose **Connect**. Closing the Linux window quits the desktop client and leaves the connection running.
 
-To update, close the app and run the new archive's installer. To uninstall, run `./install.sh uninstall`. Both actions stop the connection and preserve your profiles and rules.
+To update manually, close the app and run the new archive's installer. To uninstall, run `./install.sh uninstall`. Both actions stop the connection and preserve your profiles and rules.
 
 ## Windows preview
 
@@ -75,7 +75,15 @@ ratash help agent
 ratash stop
 ```
 
-## Update on macOS
+## Updates
+
+Installed copies check GitHub Releases shortly after launch and every six hours while open. Choose **Settings → Check for Updates** to check now. Downloads happen in the background. When ready, choose **Restart to Update** from the sidebar, Settings or the tray menu.
+
+A compatible signed interface update takes effect on the next launch and leaves the connection running. A full update asks for administrator access and briefly interrupts an active connection. Ratash attempts to reconnect only if it stopped your active connection. Linux requires a graphical polkit agent and `pkexec` for full updates.
+
+If your version has no update button, install a current release once to enable automatic checks.
+
+### Manual update on macOS
 
 Quit Ratash from the menu bar before updating. For a local preview package, stop TUN before opening the new installer. To update a published release, run the following command.
 

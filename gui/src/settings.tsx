@@ -1,8 +1,8 @@
-import { appInfo, Scroll, signal, Text, View } from "nsh";
+import { Scroll, signal, Text, View } from "nsh";
 import { Application } from "nsh/desktop";
 import { stateLabel } from "./desktop";
 import { errorText, type WithModel } from "./model";
-import { centered, colors, ellipsis, Header, Mark, Message, row, surface, Toggle } from "./ui";
+import { Button, centered, colors, ellipsis, Header, Mark, Message, row, surface, Toggle } from "./ui";
 
 function Information(props: { label: string; value: string; color?: string }) {
   return (
@@ -157,14 +157,22 @@ export function Settings(props: WithModel) {
         </View>
         <View style={{ ...row, paddingTop: 20, paddingLeft: 4, gap: 10 }}>
           <Mark size={38} />
-          <View style={{ gap: 3 }}>
+          <View style={{ flex: 1, gap: 3 }}>
             <Text style={{ color: colors().ink, fontSize: 14, fontWeight: 600 }}>
-              {"Ratash " + (appInfo().version ?? "")}
+              {"Ratash " + model.update.current}
             </Text>
             <Text style={{ color: colors().muted, fontSize: 12 }}>
-              Closing or quitting Ratash keeps the connection active.
+              {model.update.detail()}
             </Text>
           </View>
+          <Button
+            id="check-update"
+            small
+            primary={model.update.ready()}
+            label={model.update.ready() ? "Restart to Update" : "Check for Updates"}
+            disabled={model.update.ready() ? !model.update.canRestart() : model.update.phase() !== "idle"}
+            onPress={() => void (model.update.ready() ? model.update.restart() : model.update.check())}
+          />
         </View>
       </Scroll>
     </View>

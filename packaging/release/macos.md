@@ -23,10 +23,21 @@ Keep the GitHub Actions environment named `release` restricted to the `main` bra
 | `MACOS_P12_PASSWORD` | Shared password protecting the two PKCS#12 files |
 | `APPLE_ID` | Apple developer account email |
 | `APPLE_APP_SPECIFIC_PASSWORD` | App-specific password dedicated to Ratash notarization |
+| `NSH_RELEASE_KEY` | NSH UI package signing key |
+| `NSH_RELEASE_CERT` | Root certificate for the release key scoped to `io.ratash.desktop` |
+| `NSH_UPDATE_KEY` | NSH manifest signing key matching the public key in `gui/nsh.json` |
 
-Use **Run workflow** with `check_only` enabled after rotating credentials. This signs the installer in a temporary keychain and checks access to Apple's notary service. It skips submission, artifact uploads, other platform builds and publication. It also works for a version that is already public.
+Use **Run workflow** with `check_only` enabled after rotating credentials. This signs the installer in a temporary keychain, signs the UI package and manifest, and checks access to Apple's notary service. It skips submission, artifact uploads, other platform builds and publication. It also works for a version that is already public.
 
 Keep five additional environments restricted to `main` with no secrets. Set each wait timer to the number of minutes in its name (`notary-3m`, `notary-15m`, `notary-90m`, `notary-360m`, `notary-720m`). Release checks these settings before signing.
+
+## Desktop updates
+
+Each release includes complete installers plus a signed NSH UI package. The build number is `major * 1000000 + minor * 1000 + patch`. Minor and patch must stay below 1000. Keep the fingerprint inputs in `scripts/desktop-build.py` aligned with changes to native packaging. A version bump alone must not change the fingerprint.
+
+The app reads the latest stable release from the GitHub API. A matching `ratash-ui-<fingerprint>.json` selects the signed package. NSH resolves its signature at the sibling `latest.json.sig`, even for a custom manifest filename. Keep the separate version-only `latest.json` for existing shell installers. The desktop falls back to the full archive for an incompatible native host. Signature verification errors stop the update.
+
+Keep the root private key offline. Renew the release certificate before its expiration with `nsh certify` for `io.ratash.desktop` and replace `NSH_RELEASE_CERT`. A replacement manifest key or trust root requires a full release.
 
 ## Publication and recovery
 

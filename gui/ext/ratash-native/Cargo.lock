@@ -1549,6 +1549,12 @@ version = "0.1.0"
 dependencies = [
  "nsh-core",
  "ratash",
+ "reqwest",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
 ]
 
 [[package]]

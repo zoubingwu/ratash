@@ -49,8 +49,10 @@ fetch "https://github.com/longbridge/nsh/releases/download/v$nsh_version/$nsh_fi
 tar -xzf "$tool" -C "$work"
 cargo build --locked --release --bin ratash
 cp "${CARGO_TARGET_DIR:-target}/release/ratash" "$out/"
+metadata=$(python3 scripts/desktop-build.py)
+export RATASH_NATIVE_ID=${metadata#* }
 CARGO_PROFILE_RUNNER_OPT_LEVEL=s "$work/nsh/bin/nsh" package gui --target "$os" \
-    --app-version "$version" --icon "$PWD/gui/assets/ratash.svg" --out "$work/gui"
+    --build "${metadata%% *}" --app-version "$version" --icon "$PWD/gui/assets/ratash.svg" --out "$work/gui"
 mv "$work/gui/Ratash" "$out/desktop"
 fetch "https://github.com/MetaCubeX/mihomo/releases/download/$core_version/$core_file" \
     "target/tools/$core_file" "$core_hash"
