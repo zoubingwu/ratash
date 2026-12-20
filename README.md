@@ -1,6 +1,6 @@
 # Ratash
 
-Ratash is a native TUN client powered by Mihomo. Use the menu bar or system tray to check the connection or switch recent nodes. Open the app to manage subscriptions, choose a node, edit routing rules, and inspect connections and logs.
+Ratash is a native TUN client for macOS and Linux, powered by Mihomo. Use the menu bar or system tray to check the connection or switch recent nodes. Open the app to manage subscriptions, choose a node, edit routing rules, and inspect connections and logs.
 
 The signed release requires macOS 14 or later on Apple silicon. Linux builds are available as a preview for GTK 4.14+ and systemd. Ratash uses TUN capture and rule-based routing. Your system proxy settings stay unchanged.
 
