@@ -158,11 +158,27 @@ impl Pipe {
                 _ = async { if let Some(wake) = update { wake.notified().await; } }, if update.is_some() => Ok(()),
                 result = self.ready(write) => {
                     result?;
-                    if update.is_some() { return Err(io::ErrorKind::UnexpectedEof.into()); }
+                    // A readiness notification can outlive the request that caused it.
+                    // Confirm a disconnect or an unexpected second request before closing.
+                    if update.is_some() {
+                        match self.try_read(&mut [0]) {
+                            Err(err) if err.kind() == io::ErrorKind::WouldBlock => {}
+                            Err(err) => return Err(err),
+                            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                            Ok(_) => return Err(io::ErrorKind::InvalidData.into()),
+                        }
+                    }
                     Ok(())
                 }
             }
         })
+    }
+
+    fn try_read(&self, bytes: &mut [u8]) -> io::Result<usize> {
+        match self.endpoint.as_ref() {
+            Endpoint::Server(p) => p.try_read(bytes),
+            Endpoint::Client(p) => p.try_read(bytes),
+        }
     }
 
     fn transfer(
@@ -192,10 +208,7 @@ impl Pipe {
 
 impl Read for Pipe {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        self.transfer(false, |pipe| match pipe {
-            Endpoint::Server(p) => p.try_read(bytes),
-            Endpoint::Client(p) => p.try_read(bytes),
-        })
+        self.transfer(false, |_| self.try_read(bytes))
     }
 }
 
