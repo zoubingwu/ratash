@@ -1563,6 +1563,7 @@ fn restart_recompiles_for_the_new_core_session_and_restores_runtime_state() {
     add_profile(&supervisor, "https://example.test/primary.yaml");
     supervisor
         .execute(ApplicationOperation::ProxySelect {
+            expected_generation: None,
             group: "Main".to_owned(),
             node: NodeRecordId::for_core("node-b").as_str().to_owned(),
         })
@@ -1794,6 +1795,7 @@ fn failed_runtime_recovery_marks_the_supervisor_degraded_and_retains_rules() {
 
     supervisor
         .execute(ApplicationOperation::RuleAdd {
+            expected_generation: None,
             rule: "DOMAIN,example.com,DIRECT".to_owned(),
             placement: ratash::application::RulePlacement::Prepend,
         })
@@ -1838,6 +1840,7 @@ fn failed_runtime_recovery_marks_the_supervisor_degraded_and_retains_rules() {
 
     supervisor
         .execute(ApplicationOperation::RuleAdd {
+            expected_generation: None,
             rule: "DOMAIN,example.org,DIRECT".to_owned(),
             placement: ratash::application::RulePlacement::Prepend,
         })
@@ -1894,6 +1897,7 @@ fn wrapper_diagnostics_record_health_transitions_once_without_untrusted_strings(
         });
         supervisor
             .execute(ApplicationOperation::RuleAdd {
+                expected_generation: None,
                 rule: format!("DOMAIN,failed-{timestamp}.example,DIRECT"),
                 placement: ratash::application::RulePlacement::Prepend,
             })
@@ -1903,6 +1907,7 @@ fn wrapper_diagnostics_record_health_transitions_once_without_untrusted_strings(
     harness.clock.set(13_000);
     supervisor
         .execute(ApplicationOperation::RuleAdd {
+            expected_generation: None,
             rule: "DOMAIN,recovered.example,DIRECT".to_owned(),
             placement: ratash::application::RulePlacement::Prepend,
         })
@@ -1910,6 +1915,7 @@ fn wrapper_diagnostics_record_health_transitions_once_without_untrusted_strings(
     harness.clock.set(14_000);
     supervisor
         .execute(ApplicationOperation::RuleAdd {
+            expected_generation: None,
             rule: "DOMAIN,still-healthy.example,DIRECT".to_owned(),
             placement: ratash::application::RulePlacement::Prepend,
         })
@@ -1964,12 +1970,14 @@ fn supervisor_wrapper_diagnostics_retain_the_bounded_latest_tail_and_report_a_ga
         let rule = format!("DOMAIN,diagnostic-{index}.example,DIRECT");
         supervisor
             .execute(ApplicationOperation::RuleAdd {
+                expected_generation: None,
                 rule: rule.clone(),
                 placement: ratash::application::RulePlacement::Prepend,
             })
             .expect_err("the injected Runtime Recovery failure should raise health");
         supervisor
             .execute(ApplicationOperation::RuleAdd {
+                expected_generation: None,
                 rule,
                 placement: ratash::application::RulePlacement::Prepend,
             })
@@ -2003,6 +2011,7 @@ fn status_reports_applying_while_a_transaction_owns_authoritative_state() {
     let mutation_supervisor = Arc::clone(&supervisor);
     let mutation = thread::spawn(move || {
         mutation_supervisor.execute(ApplicationOperation::RuleAdd {
+            expected_generation: None,
             rule: "DOMAIN,example.com,DIRECT".to_owned(),
             placement: ratash::application::RulePlacement::Prepend,
         })
@@ -2234,6 +2243,7 @@ fn profile_activation_restores_its_saved_proxy_group_selection() {
 
     supervisor
         .execute(ApplicationOperation::ProxySelect {
+            expected_generation: None,
             group: "Main".to_owned(),
             node: NodeRecordId::for_core("node-b").as_str().to_owned(),
         })
@@ -2282,6 +2292,7 @@ fn core_replacement_retries_provider_warmup_then_restores_selections_and_probes(
     add_profile(&supervisor, "https://example.test/primary.yaml");
     supervisor
         .execute(ApplicationOperation::ProxySelect {
+            expected_generation: None,
             group: "Main".to_owned(),
             node: NodeRecordId::for_core("node-b").as_str().to_owned(),
         })
@@ -2352,6 +2363,7 @@ fn unresolved_selection_restoration_recovers_when_the_provider_view_stabilizes()
     add_profile(&supervisor, "https://example.test/primary.yaml");
     supervisor
         .execute(ApplicationOperation::ProxySelect {
+            expected_generation: None,
             group: "Main".to_owned(),
             node: NodeRecordId::for_core("node-b").as_str().to_owned(),
         })
@@ -2468,6 +2480,7 @@ fn proxy_selection_persists_after_core_success_and_compensates_on_failure() {
 
     let ApplicationOutput::ProxySelection(selected) = supervisor
         .execute(ApplicationOperation::ProxySelect {
+            expected_generation: None,
             group: group_id.as_str().to_owned(),
             node: node_b.as_str().to_owned(),
         })
@@ -2490,6 +2503,7 @@ fn proxy_selection_persists_after_core_success_and_compensates_on_failure() {
         .store(true, Ordering::Relaxed);
     let error = supervisor
         .execute(ApplicationOperation::ProxySelect {
+            expected_generation: None,
             group: "Main".to_owned(),
             node: NodeRecordId::for_core("node-a").as_str().to_owned(),
         })
@@ -2523,6 +2537,7 @@ fn proxy_selection_persists_after_core_success_and_compensates_on_failure() {
         .store(true, Ordering::Relaxed);
     supervisor
         .execute(ApplicationOperation::ProxySelect {
+            expected_generation: None,
             group: "Main".to_owned(),
             node: NodeRecordId::for_core("node-a").as_str().to_owned(),
         })
@@ -2539,6 +2554,7 @@ fn proxy_selection_persists_after_core_success_and_compensates_on_failure() {
 
     supervisor
         .execute(ApplicationOperation::ProxySelect {
+            expected_generation: None,
             group: "Main".to_owned(),
             node: NodeRecordId::for_core("node-b").as_str().to_owned(),
         })
@@ -2661,6 +2677,7 @@ fn proxy_and_rule_ambiguity_use_their_stable_error_codes() {
 
     let proxy_error = proxy_supervisor
         .execute(ApplicationOperation::ProxySelect {
+            expected_generation: None,
             group: "Main".to_owned(),
             node: "shared".to_owned(),
         })
@@ -2680,6 +2697,7 @@ fn proxy_and_rule_ambiguity_use_their_stable_error_codes() {
 
     let rule_error = rule_supervisor
         .execute(ApplicationOperation::RuleRemove {
+            expected_generation: None,
             rule: "MATCH,Main".to_owned(),
         })
         .expect_err("an ambiguous Rule String should fail");
@@ -2845,6 +2863,7 @@ fn proxy_rows_preserve_group_and_unresolved_member_states() {
         .len();
     let error = supervisor
         .execute(ApplicationOperation::ProxySelect {
+            expected_generation: None,
             group: "Fallback".to_owned(),
             node: NodeRecordId::for_core("node-a").as_str().to_owned(),
         })
@@ -2876,6 +2895,7 @@ fn rule_mutations_use_exact_strings_and_keep_authority_on_busy_or_apply_failure(
     let added_rule = "DOMAIN,example.com,DIRECT";
     let ApplicationOutput::RuleMutation(added) = supervisor
         .execute(ApplicationOperation::RuleAdd {
+            expected_generation: None,
             rule: added_rule.to_owned(),
             placement: ratash::application::RulePlacement::Prepend,
         })
@@ -2893,6 +2913,7 @@ fn rule_mutations_use_exact_strings_and_keep_authority_on_busy_or_apply_failure(
     let replacement = "DOMAIN-SUFFIX,example.com,DIRECT";
     let ApplicationOutput::RuleMutation(replaced) = supervisor
         .execute(ApplicationOperation::RuleReplace {
+            expected_generation: None,
             old_rule: added_rule.to_owned(),
             new_rule: replacement.to_owned(),
         })
@@ -2912,6 +2933,7 @@ fn rule_mutations_use_exact_strings_and_keep_authority_on_busy_or_apply_failure(
         .store(true, Ordering::Relaxed);
     let busy = supervisor
         .execute(ApplicationOperation::RuleAdd {
+            expected_generation: None,
             rule: "invalid".to_owned(),
             placement: ratash::application::RulePlacement::Prepend,
         })
@@ -2930,6 +2952,7 @@ fn rule_mutations_use_exact_strings_and_keep_authority_on_busy_or_apply_failure(
         .store(true, Ordering::Relaxed);
     supervisor
         .execute(ApplicationOperation::RuleRemove {
+            expected_generation: None,
             rule: replacement.to_owned(),
         })
         .expect_err("the injected Runtime Apply should fail");
@@ -2938,6 +2961,7 @@ fn rule_mutations_use_exact_strings_and_keep_authority_on_busy_or_apply_failure(
 
     let ApplicationOutput::RuleMutation(removed) = supervisor
         .execute(ApplicationOperation::RuleRemove {
+            expected_generation: None,
             rule: replacement.to_owned(),
         })
         .expect("Rule remove should succeed")
@@ -2956,6 +2980,7 @@ fn rule_mutations_use_exact_strings_and_keep_authority_on_busy_or_apply_failure(
 
     let policy_error = supervisor
         .execute(ApplicationOperation::RuleAdd {
+            expected_generation: None,
             rule: "DOMAIN,invalid.example,MissingPolicy".to_owned(),
             placement: ratash::application::RulePlacement::Append,
         })
@@ -3124,6 +3149,13 @@ fn refresh_completion_discards_a_profile_removed_during_download() {
         std::thread::spawn(move || supervisor.refresh_profile(secondary.id))
     };
     blocked_source.wait_until_entered();
+    let duplicate = supervisor.execute(ApplicationOperation::ProfileRefresh {
+        profile: secondary.id.to_string(),
+    });
+    assert_eq!(
+        duplicate.unwrap_err().code,
+        ratash::error::ErrorCode::OperationUnavailable
+    );
     supervisor
         .execute(ApplicationOperation::ProfileRemove {
             profile: secondary.id.to_string(),
@@ -3414,4 +3446,83 @@ fn profile_list(supervisor: &Supervisor) -> Vec<ratash::application::ProfileSumm
         panic!("Profile list should return Profiles")
     };
     outcome.profiles
+}
+
+#[test]
+fn desktop_actions_share_scheduling_and_reject_stale_edits_over_ipc() {
+    use ratash::ipc_runtime::{IpcClient, IpcServer, SameUserPeerAuthorizer};
+    use ratash::scheduler::{ProbeCompletion, ProbeOutcome};
+    let harness = Harness::new("desktop");
+    harness.queue_profile("Primary", "node-a");
+    let supervisor = Arc::new(harness.open());
+    let profile = add_profile(&supervisor, "https://example.test/primary.yaml");
+    let directory = PathBuf::from("/tmp").join(format!("ratash-desktop-{}", uuid::Uuid::new_v4()));
+    let path = directory.join("ipc.sock");
+    let mut server = IpcServer::start(
+        &path,
+        supervisor.clone(),
+        Arc::new(SameUserPeerAuthorizer::current()),
+        Default::default(),
+    )
+    .unwrap();
+    let client = IpcClient::new(path);
+    let generation = get_status(&supervisor).runtime_generation.unwrap();
+    let probe = supervisor.take_due_probes().unwrap().remove(0);
+    let id = probe.task.node_id.as_str().to_owned();
+    supervisor
+        .complete_probe(ProbeCompletion {
+            task: probe.task,
+            outcome: ProbeOutcome::Success { delay_ms: 36 },
+            completed_at_unix_ms: 10_000,
+        })
+        .unwrap();
+    assert!(supervisor.take_due_probes().unwrap().is_empty());
+    for node in [Some(id.clone()), Some(id.clone()), None] {
+        client
+            .execute(ApplicationOperation::DelayProbe {
+                expected_generation: generation,
+                node,
+            })
+            .unwrap();
+    }
+    assert_eq!(supervisor.take_due_probes().unwrap().len(), 1);
+    harness.queue_profile("Primary", "node-a");
+    let ApplicationOutput::Status(status) = client
+        .execute(ApplicationOperation::ProfileRefresh {
+            profile: profile.id.to_string(),
+        })
+        .unwrap()
+    else {
+        panic!("no status after refresh")
+    };
+    assert_ne!(status.runtime_generation, Some(generation));
+    let writes = harness.transactions.apply_count.load(Ordering::Relaxed);
+    for operation in [
+        ApplicationOperation::DelayProbe {
+            expected_generation: generation,
+            node: None,
+        },
+        ApplicationOperation::ProxySelect {
+            expected_generation: Some(generation),
+            group: "Main".into(),
+            node: id,
+        },
+        ApplicationOperation::RuleRemove {
+            expected_generation: Some(generation),
+            rule: "MATCH,Main".into(),
+        },
+    ] {
+        let error = client
+            .execute(operation)
+            .expect_err("old edits must be rejected");
+        assert_eq!(error.code, ratash::error::ErrorCode::OperationUnavailable);
+        assert!(error.retryable);
+    }
+    assert_eq!(
+        harness.transactions.apply_count.load(Ordering::Relaxed),
+        writes
+    );
+    assert!(harness.core.state.lock().unwrap().selections.is_empty());
+    server.shutdown().unwrap();
+    std::fs::remove_dir(directory).unwrap();
 }

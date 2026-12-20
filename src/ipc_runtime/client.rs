@@ -23,18 +23,18 @@ use crate::constants::{
     LOCAL_RULE_COUNT_MAX, MAX_ACTIVE_NODES, PROFILE_COUNT_MAX,
 };
 use crate::ipc::{
-    EmptyPayload, IpcRequest, IpcResponse, LogSubscriptionPayload, LogTailPayload, LogTailV1,
-    NodeSelectorPayload, ProfileAddPayload, ProfileListPagePayload, ProfileSelectorPayload,
-    ProxyListPagePayload, ProxySelectPayload, RequestId, RequestOperation, RuleAddPayload,
-    RuleListPagePayload, RulePlacement, RuleReplacePayload, RuleSelectorPayload,
+    DelayProbePayload, EmptyPayload, IpcRequest, IpcResponse, LogSubscriptionPayload,
+    LogTailPayload, LogTailV1, NodeSelectorPayload, ProfileAddPayload, ProfileListPagePayload,
+    ProfileSelectorPayload, ProxyListPagePayload, ProxySelectPayload, RequestId, RequestOperation,
+    RuleAddPayload, RuleListPagePayload, RulePlacement, RuleReplacePayload, RuleSelectorPayload,
     StatusSubscriptionPayload, read_frame, write_frame,
 };
 use crate::unix_io::DeadlineUnixStream;
 
 use super::client_error::{
     application_error, cancelled_operation, connect_error, ipc_connection_is_ready,
-    operation_may_commit, operation_read_error, operation_read_setup_error, operation_write_error,
-    poll_for_ipc_connect, protocol_error, read_error, write_error,
+    operation_read_error, operation_read_setup_error, operation_write_error, poll_for_ipc_connect,
+    protocol_error, read_error, write_error,
 };
 use super::stream::{IpcStreamCancellation, LogStream, StatusStream, StreamTransport};
 use super::wire::{ExpectedOutput, decode_application_output};
@@ -155,7 +155,8 @@ impl IpcClient {
         match self.timeout_policy {
             IpcTimeoutPolicy::Fixed(timeout) => timeout,
             IpcTimeoutPolicy::Product => match operation {
-                ApplicationOperation::ProfileAdd { .. } => IPC_PROFILE_ADD_TIMEOUT,
+                ApplicationOperation::ProfileAdd { .. }
+                | ApplicationOperation::ProfileRefresh { .. } => IPC_PROFILE_ADD_TIMEOUT,
                 ApplicationOperation::ProfileUse { .. }
                 | ApplicationOperation::ProfileRemove { .. }
                 | ApplicationOperation::ProxySelect { .. }
@@ -165,6 +166,20 @@ impl IpcClient {
                 _ => IPC_REQUEST_TIMEOUT,
             },
         }
+    }
+
+    /// Status subscription without the active connection rows.
+    pub fn subscribe_summary(
+        &self,
+        connection_generation: u64,
+        cancellation: &CancellationToken,
+    ) -> Result<StatusStream, ApplicationError> {
+        let transport = self.open_stream_cancellable(
+            RequestOperation::SubscribeSummary(EmptyPayload {}),
+            connection_generation,
+            cancellation,
+        )?;
+        Ok(StatusStream::new(transport))
     }
 
     pub fn subscribe_status(
@@ -390,7 +405,7 @@ impl IpcClient {
         }
         let expected_output = ExpectedOutput::for_operation(&operation);
         let response_timeout = self.response_timeout(&operation);
-        let may_commit = operation_may_commit(&operation);
+        let may_commit = operation.is_mutation();
         let request_id = self.request_id();
         let request = IpcRequest::new(request_id, request_operation(operation));
         let stream = self.connect_cancellable(cancellation).map_err(|error| {
@@ -743,9 +758,25 @@ fn request_operation(operation: ApplicationOperation) -> RequestOperation {
             groups_offset,
             nodes_offset,
         }),
-        ApplicationOperation::ProxySelect { group, node } => {
-            RequestOperation::ProxySelect(ProxySelectPayload { group, node })
+        ApplicationOperation::ProxySelect {
+            expected_generation,
+            group,
+            node,
+        } => RequestOperation::ProxySelect(ProxySelectPayload {
+            expected_generation: expected_generation.map(|v| v.0),
+            group,
+            node,
+        }),
+        ApplicationOperation::ProfileRefresh { profile } => {
+            RequestOperation::ProfileRefresh(ProfileSelectorPayload { profile })
         }
+        ApplicationOperation::DelayProbe {
+            expected_generation,
+            node,
+        } => RequestOperation::DelayProbe(DelayProbePayload {
+            expected_generation: expected_generation.0,
+            node,
+        }),
         ApplicationOperation::LatencyList => RequestOperation::LatencyList(EmptyPayload {}),
         ApplicationOperation::LatencyShow { node } => {
             RequestOperation::LatencyShow(NodeSelectorPayload { node })
@@ -756,22 +787,35 @@ fn request_operation(operation: ApplicationOperation) -> RequestOperation {
         ApplicationOperation::RuleListPage { offset } => {
             RequestOperation::RuleListPage(RuleListPagePayload { offset })
         }
-        ApplicationOperation::RuleAdd { rule, placement } => {
-            RequestOperation::RuleAdd(RuleAddPayload {
-                rule,
-                placement: match placement {
-                    ApplicationRulePlacement::Prepend => RulePlacement::Prepend,
-                    ApplicationRulePlacement::Append => RulePlacement::Append,
-                    ApplicationRulePlacement::Before(anchor) => RulePlacement::Before(anchor),
-                    ApplicationRulePlacement::After(anchor) => RulePlacement::After(anchor),
-                },
-            })
-        }
-        ApplicationOperation::RuleReplace { old_rule, new_rule } => {
-            RequestOperation::RuleReplace(RuleReplacePayload { old_rule, new_rule })
-        }
-        ApplicationOperation::RuleRemove { rule } => {
-            RequestOperation::RuleRemove(RuleSelectorPayload { rule })
-        }
+        ApplicationOperation::RuleAdd {
+            expected_generation,
+            rule,
+            placement,
+        } => RequestOperation::RuleAdd(RuleAddPayload {
+            expected_generation: expected_generation.map(|v| v.0),
+            rule,
+            placement: match placement {
+                ApplicationRulePlacement::Prepend => RulePlacement::Prepend,
+                ApplicationRulePlacement::Append => RulePlacement::Append,
+                ApplicationRulePlacement::Before(anchor) => RulePlacement::Before(anchor),
+                ApplicationRulePlacement::After(anchor) => RulePlacement::After(anchor),
+            },
+        }),
+        ApplicationOperation::RuleReplace {
+            expected_generation,
+            old_rule,
+            new_rule,
+        } => RequestOperation::RuleReplace(RuleReplacePayload {
+            expected_generation: expected_generation.map(|v| v.0),
+            old_rule,
+            new_rule,
+        }),
+        ApplicationOperation::RuleRemove {
+            expected_generation,
+            rule,
+        } => RequestOperation::RuleRemove(RuleSelectorPayload {
+            expected_generation: expected_generation.map(|v| v.0),
+            rule,
+        }),
     }
 }

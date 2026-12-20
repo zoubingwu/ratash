@@ -1225,7 +1225,7 @@ impl<A: ApplicationClient> ApplicationClient for SupervisorApplication<A> {
                 false,
             ));
         }
-        let _mutation = if is_mutation(&operation) {
+        let _mutation = if operation.is_mutation() {
             Some(self.drain.begin_mutation().ok_or_else(|| {
                 ApplicationError::new(
                     ErrorCode::OperationUnavailable,
@@ -1249,19 +1249,6 @@ fn is_lifecycle_operation(operation: &ApplicationOperation) -> bool {
     matches!(
         operation,
         ApplicationOperation::Start | ApplicationOperation::Stop | ApplicationOperation::Restart
-    )
-}
-
-fn is_mutation(operation: &ApplicationOperation) -> bool {
-    matches!(
-        operation,
-        ApplicationOperation::ProfileAdd { .. }
-            | ApplicationOperation::ProfileUse { .. }
-            | ApplicationOperation::ProfileRemove { .. }
-            | ApplicationOperation::ProxySelect { .. }
-            | ApplicationOperation::RuleAdd { .. }
-            | ApplicationOperation::RuleReplace { .. }
-            | ApplicationOperation::RuleRemove { .. }
     )
 }
 
@@ -1485,11 +1472,7 @@ fn observer_loop(dependencies: ObserverDependencies, shutdown: Arc<WakeSignal>) 
             }
         }
 
-        if let Ok(status) = dependencies
-            .supervisor
-            .execute(ApplicationOperation::GetStatus)
-            .and_then(expect_status)
-        {
+        if let Ok(status) = dependencies.supervisor.sampled_status() {
             let core_status = dependencies.core_runtime.status(&dependencies.owner).ok();
             let _ = update_instance_record(&dependencies.ownership, &status, core_status);
             if previous_status.as_ref() != Some(&status)

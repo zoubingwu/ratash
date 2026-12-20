@@ -163,6 +163,9 @@ pub enum ApplicationOperation {
     ProfileAdd {
         subscription_url: SubscriptionUrl,
     },
+    ProfileRefresh {
+        profile: String,
+    },
     ProfileList,
     #[doc(hidden)]
     ProfileListPage {
@@ -184,8 +187,13 @@ pub enum ApplicationOperation {
         nodes_offset: usize,
     },
     ProxySelect {
+        expected_generation: Option<RuntimeGeneration>,
         group: String,
         node: String,
+    },
+    DelayProbe {
+        expected_generation: RuntimeGeneration,
+        node: Option<String>,
     },
     LatencyList,
     LatencyShow {
@@ -197,16 +205,39 @@ pub enum ApplicationOperation {
         offset: usize,
     },
     RuleAdd {
+        expected_generation: Option<RuntimeGeneration>,
         rule: String,
         placement: RulePlacement,
     },
     RuleReplace {
+        expected_generation: Option<RuntimeGeneration>,
         old_rule: String,
         new_rule: String,
     },
     RuleRemove {
+        expected_generation: Option<RuntimeGeneration>,
         rule: String,
     },
+}
+
+impl ApplicationOperation {
+    pub(crate) fn is_mutation(&self) -> bool {
+        matches!(
+            self,
+            Self::Start
+                | Self::Stop
+                | Self::Restart
+                | Self::ProfileAdd { .. }
+                | Self::ProfileUse { .. }
+                | Self::ProfileRemove { .. }
+                | Self::ProfileRefresh { .. }
+                | Self::DelayProbe { .. }
+                | Self::ProxySelect { .. }
+                | Self::RuleAdd { .. }
+                | Self::RuleReplace { .. }
+                | Self::RuleRemove { .. }
+        )
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

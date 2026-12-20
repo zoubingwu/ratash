@@ -629,7 +629,8 @@ fn handle_connection(
     }
     let request_id = request.request_id;
     let operation = match request.operation {
-        RequestOperation::SubscribeStatus(_) => {
+        kind @ (RequestOperation::SubscribeStatus(_) | RequestOperation::SubscribeSummary(_)) => {
+            let summary = matches!(kind, RequestOperation::SubscribeSummary(_));
             let Some(streams) = streams else {
                 write_response(
                     &mut stream,
@@ -644,7 +645,14 @@ fn handle_connection(
                 write_response(&mut stream, &stream_capacity_response(request_id));
                 return;
             };
-            serve_status_stream(&mut stream, request_id, streams, io_timeout, shutdown);
+            serve_status_stream(
+                &mut stream,
+                request_id,
+                streams,
+                io_timeout,
+                shutdown,
+                summary,
+            );
             return;
         }
         RequestOperation::FollowLogs(LogSubscriptionPayload { after_sequence }) => {
@@ -782,8 +790,9 @@ fn serve_status_stream(
     streams: &IpcStreamBroker,
     io_timeout: Duration,
     shutdown: &AtomicBool,
+    summary: bool,
 ) {
-    let Ok((initial, subscription)) = streams.subscribe_status() else {
+    let Ok((initial, subscription)) = streams.subscribe_status(summary) else {
         write_response(stream, &stream_initialization_response(request_id));
         return;
     };

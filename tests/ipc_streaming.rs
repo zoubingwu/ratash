@@ -844,3 +844,56 @@ fn single_worker_server_reserves_its_only_worker_for_one_shot_requests() {
 
     server.shutdown().expect("server should stop cleanly");
 }
+
+#[test]
+fn summary_subscription_excludes_connection_details_from_snapshots_and_deltas() {
+    let socket = TempSocket::new("summary");
+    let streams = broker(8);
+    let mut initial = ApplicationService::new().status();
+    initial.connection_count = 1;
+    initial.connections.push(ratash::domain::ConnectionRecord {
+        id: "row".into(),
+        network: "tcp".into(),
+        host: Some("one.example".into()),
+        destination_ip: None,
+        destination_port: Some("443".into()),
+        chains: vec!["Main".into()],
+        rule: "Match".into(),
+        rule_payload: None,
+        upload_bytes: 1,
+        download_bytes: 2,
+    });
+    streams.publish_status(11, 110, initial.clone()).unwrap();
+    let mut server = start_server(&socket, streams.clone());
+    let client = IpcClient::new(socket.path());
+    let mut summary = client.subscribe_summary(1, &Default::default()).unwrap();
+    let StatusStreamUpdate::Snapshot { snapshot, .. } = summary.next_item().unwrap().unwrap().item
+    else {
+        panic!("missing snapshot")
+    };
+    assert_eq!(snapshot.connection_count, 1);
+    assert!(snapshot.connections.is_empty());
+
+    initial.connections[0].host = Some("two.example".into());
+    initial.download_total_bytes = 10;
+    streams.publish_status(12, 120, initial.clone()).unwrap();
+    let StatusStreamUpdate::Delta {
+        snapshot, patch, ..
+    } = summary.next_item().unwrap().unwrap().item
+    else {
+        panic!("missing delta")
+    };
+    assert_eq!(snapshot.download_total_bytes, 10);
+    assert!(snapshot.connections.is_empty());
+    assert!(patch.get("connections").is_none());
+    drop(summary);
+
+    let mut full = client.subscribe_status(None, 2).unwrap();
+    let StatusStreamUpdate::Snapshot { snapshot, .. } = full.next_item().unwrap().unwrap().item
+    else {
+        panic!("missing snapshot")
+    };
+    assert_eq!(snapshot.connections, initial.connections);
+    drop(full);
+    server.shutdown().unwrap();
+}

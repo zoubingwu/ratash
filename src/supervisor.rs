@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Condvar;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, TryLockError};
+use std::sync::{Arc, Mutex, OnceLock, TryLockError};
 
 use crate::application::{
     ApplicationClient, ApplicationError, ApplicationOperation, ApplicationOutput, Clock,
@@ -38,7 +38,7 @@ use crate::profile::{
 use crate::rule::{LocalRuleSet, RulePlacement, RuleString, RuleStringError};
 use crate::scheduler::{
     ProbeCompletion, ProbeCompletionStatus, ProbeScheduler, ProbeTask, ProfileRefreshScheduler,
-    RefreshCompletion, RefreshCompletionStatus, RefreshTask,
+    RefreshCompletion, RefreshTask,
 };
 use crate::state::AuthoritativeStateStore;
 use crate::telemetry::{LogLevel, LogSource, LogTail, TelemetryStore};
@@ -78,11 +78,11 @@ use outcomes::{
 };
 use projections::{
     CoreHealthProjection, disconnected_stream_health, effective_group_order, empty_log_tail,
-    ensure_telemetry, initial_status_snapshot, latency_summary, probe_eligible_node,
-    probe_observations, probe_observations_page, probe_queue_status, profile_list_snapshot_id,
-    profile_summary, proxy_group_summary, proxy_list_snapshot_id, proxy_row, refresh_is_stale,
-    resolve_latency_node, resolve_proxy_group, rule_summary, selection_by_selector,
-    status_proxy_fields, unavailable_traffic, wrapper_diagnostic_context,
+    ensure_telemetry, initial_status_snapshot, latency_summary, list_proxy_group,
+    probe_eligible_node, probe_observations, probe_observations_page, probe_queue_status,
+    profile_list_snapshot_id, profile_summary, proxy_group_summary, proxy_list_snapshot_id,
+    proxy_row, refresh_is_stale, resolve_latency_node, resolve_proxy_group, rule_summary,
+    selection_by_selector, status_proxy_fields, unavailable_traffic, wrapper_diagnostic_context,
 };
 
 pub struct SupervisorDependencies {
@@ -97,6 +97,30 @@ pub struct SupervisorDependencies {
     pub staging_root: PathBuf,
 }
 
+// Share one decoded view across list pages and the foreground status sampler.
+// A new Core instance or Runtime Apply always invalidates it.
+struct CachedProxyView {
+    view: Arc<ProxyView>,
+    generation: CoreInstanceGeneration,
+    fetched_at_ms: u64,
+    snapshot_id: OnceLock<u64>,
+}
+
+impl CachedProxyView {
+    fn new(view: ProxyView, generation: CoreInstanceGeneration, now: u64) -> Self {
+        Self {
+            view: Arc::new(view),
+            generation,
+            fetched_at_ms: now,
+            snapshot_id: OnceLock::new(),
+        }
+    }
+
+    fn fresh(&self, generation: CoreInstanceGeneration, now: u64) -> bool {
+        self.generation == generation && now.saturating_sub(self.fetched_at_ms) < 5_000
+    }
+}
+
 struct SupervisorState {
     profiles: ProfileCatalog,
     local_rules: LocalRuleSet,
@@ -108,7 +132,7 @@ struct SupervisorState {
     telemetry: Option<TelemetryStore>,
     telemetry_generation: Option<CoreInstanceGeneration>,
     stream_health: StreamHealthSet,
-    cached_proxy_view: Option<ProxyView>,
+    cached_proxy_view: Option<CachedProxyView>,
     observed_core_generation: Option<CoreInstanceGeneration>,
     probe_core_generation: Option<CoreInstanceGeneration>,
     selection_restore_pending: bool,
@@ -375,6 +399,23 @@ impl Supervisor {
         &self,
         profile_id: ProfileId,
     ) -> Result<ProfileRefreshDisposition, ApplicationError> {
+        let task = {
+            let mut state = self.state.lock().map_err(|_| internal_error())?;
+            state.refreshes.reserve(profile_id).ok_or_else(|| {
+                ApplicationError::new(
+                    ErrorCode::OperationUnavailable,
+                    "A Profile refresh is already in progress. Try again after it finishes.",
+                    true,
+                )
+            })?
+        };
+        self.execute_refresh_task(task)
+    }
+
+    fn perform_refresh(
+        &self,
+        profile_id: ProfileId,
+    ) -> Result<ProfileRefreshDisposition, ApplicationError> {
         let (context, url) = {
             let state = self.state.lock().map_err(|_| internal_error())?;
             let context = match state.profiles.refresh_context(profile_id) {
@@ -578,23 +619,63 @@ impl Supervisor {
         &self,
         task: RefreshTask,
     ) -> Result<ProfileRefreshDisposition, ApplicationError> {
+        if !self
+            .state
+            .lock()
+            .map_err(|_| internal_error())?
+            .refreshes
+            .begin(task)
         {
-            let mut state = self.state.lock().map_err(|_| internal_error())?;
-            let completion = RefreshCompletion {
+            return Ok(ProfileRefreshDisposition::Discarded);
+        }
+        let result = self.perform_refresh(task.profile_id);
+        self.state
+            .lock()
+            .map_err(|_| internal_error())?
+            .refreshes
+            .complete(RefreshCompletion {
                 task,
                 profile_revision: task.profile_revision,
                 completed_at_unix_ms: self.clock.now_unix_ms(),
-            };
-            match state.refreshes.complete(completion) {
-                RefreshCompletionStatus::Rescheduled { .. } => {}
-                RefreshCompletionStatus::StaleRevision
-                | RefreshCompletionStatus::ProfileRemoved
-                | RefreshCompletionStatus::UnknownTask => {
-                    return Ok(ProfileRefreshDisposition::Discarded);
-                }
+            });
+        result
+    }
+
+    fn refresh_requested(&self, selector: &str) -> Result<ApplicationOutput, ApplicationError> {
+        let id = {
+            let state = self.state.lock().map_err(|_| internal_error())?;
+            resolve_profile(&state.profiles, selector)?
+        };
+        if self.refresh_profile(id)? == ProfileRefreshDisposition::Discarded {
+            return Err(stale_view());
+        }
+        self.status().map(ApplicationOutput::Status)
+    }
+
+    fn probe_requested(
+        &self,
+        expected: RuntimeGeneration,
+        selector: Option<String>,
+    ) -> Result<ApplicationOutput, ApplicationError> {
+        {
+            let mut state = self.state.lock().map_err(|_| internal_error())?;
+            require_generation(&state, Some(expected))?;
+            let view = state
+                .cached_proxy_view
+                .as_ref()
+                .ok_or_else(|| core_error("The Proxy View is not ready"))?;
+            let id = selector
+                .as_deref()
+                .map(|s| resolve_latency_node(&view.view, s).map(|node| node.record_id.clone()))
+                .transpose()?;
+            if !state
+                .probes
+                .request_now(id.as_ref(), self.clock.now_unix_ms())
+            {
+                return Err(core_error("No eligible Nodes are available to test"));
             }
         }
-        self.refresh_profile(task.profile_id)
+        self.status().map(ApplicationOutput::Status)
     }
 
     pub fn cancel_pending_mutations(&self) {
@@ -617,7 +698,7 @@ impl Supervisor {
                 let request = state
                     .cached_proxy_view
                     .as_ref()
-                    .and_then(|view| view.nodes.get(&task.node_id))
+                    .and_then(|cached| cached.view.nodes.get(&task.node_id))
                     .map(|node| DelayProbeRequest {
                         record_id: node.record_id.clone(),
                         target: DelayTarget::from_node(node),
@@ -742,6 +823,14 @@ impl Supervisor {
     }
 
     fn status(&self) -> Result<StatusSnapshot, ApplicationError> {
+        self.status_snapshot(false)
+    }
+
+    pub(crate) fn sampled_status(&self) -> Result<StatusSnapshot, ApplicationError> {
+        self.status_snapshot(true)
+    }
+
+    fn status_snapshot(&self, sampled: bool) -> Result<StatusSnapshot, ApplicationError> {
         let mut state = match self.state.try_lock() {
             Ok(state) => state,
             Err(TryLockError::WouldBlock) => {
@@ -779,11 +868,18 @@ impl Supervisor {
             .now_unix_ms()
             .saturating_sub(self.started_at_unix_ms)
             / 1_000;
+        let now = self.clock.now_unix_ms();
         if let Some(core) = &managed_core
+            && !(sampled
+                && state
+                    .cached_proxy_view
+                    .as_ref()
+                    .is_some_and(|v| v.fresh(core.instance_generation, now)))
             && let Ok(order) = self.effective_group_order_with_health(&mut state)
             && let Ok(view) = self.core.proxy_view(core, &order)
         {
-            state.cached_proxy_view = Some(view);
+            state.cached_proxy_view =
+                Some(CachedProxyView::new(view, core.instance_generation, now));
         }
         let active_profile =
             active_profile_id
@@ -1195,7 +1291,7 @@ impl Supervisor {
         let mut state = self.state.lock().map_err(|_| internal_error())?;
         let (core, view) = self.load_proxy_view(&mut state)?;
         ensure_telemetry(&mut state, core.instance_generation)?;
-        let group = resolve_proxy_group(&view, group_selector)?;
+        let group = list_proxy_group(&view, group_selector)?;
         let observations = probe_observations(&state, &view, self.clock.now_unix_ms());
         let rows = view
             .node_rows(&group.name, &observations)
@@ -1222,9 +1318,16 @@ impl Supervisor {
         nodes_offset: usize,
     ) -> Result<ApplicationOutput, ApplicationError> {
         let mut state = self.state.lock().map_err(|_| internal_error())?;
-        let (core, view) = self.load_proxy_view(&mut state)?;
-        ensure_telemetry(&mut state, core.instance_generation)?;
-        let group = resolve_proxy_group(&view, group_selector)?;
+        if (groups_offset == 0 && nodes_offset == 0) || state.cached_proxy_view.is_none() {
+            let (core, _) = self.load_proxy_view(&mut state)?;
+            ensure_telemetry(&mut state, core.instance_generation)?;
+        }
+        let cached = state
+            .cached_proxy_view
+            .as_ref()
+            .ok_or_else(internal_error)?;
+        let view = cached.view.as_ref();
+        let group = list_proxy_group(view, group_selector)?;
         let observations = probe_observations_page(
             &state,
             group,
@@ -1237,8 +1340,10 @@ impl Supervisor {
             .map_err(map_selection_error)?;
         let groups_total = view.groups.len();
         Ok(ApplicationOutput::ProxyPage(ProxyListPageOutcome {
-            snapshot_id: proxy_list_snapshot_id(&view, core.instance_generation),
-            group: proxy_group_summary(&view, group),
+            snapshot_id: *cached
+                .snapshot_id
+                .get_or_init(|| proxy_list_snapshot_id(view, cached.generation)),
+            group: proxy_group_summary(view, group),
             groups_total,
             groups_offset,
             groups: view
@@ -1246,7 +1351,7 @@ impl Supervisor {
                 .iter()
                 .skip(groups_offset)
                 .take(IPC_LIST_PAGE_SIZE)
-                .map(|group| proxy_group_summary(&view, group))
+                .map(|group| proxy_group_summary(view, group))
                 .collect(),
             nodes_total,
             nodes_offset,
@@ -1256,10 +1361,12 @@ impl Supervisor {
 
     fn proxy_select(
         &self,
+        expected: Option<RuntimeGeneration>,
         group_selector: &str,
         node_selector: &str,
     ) -> Result<ApplicationOutput, ApplicationError> {
         let mut state = self.state.lock().map_err(|_| internal_error())?;
+        require_generation(&state, expected)?;
         let (core, view) = self.load_proxy_view(&mut state)?;
         let group = resolve_proxy_group(&view, group_selector)?;
         let group_id = group.id.clone();
@@ -1411,7 +1518,11 @@ impl Supervisor {
         }))
     }
 
-    fn rule_mutation(&self, mutation: RuleMutation) -> Result<ApplicationOutput, ApplicationError> {
+    fn rule_mutation(
+        &self,
+        expected: Option<RuntimeGeneration>,
+        mutation: RuleMutation,
+    ) -> Result<ApplicationOutput, ApplicationError> {
         let reservation = self
             .transactions
             .try_reserve_rule()
@@ -1421,6 +1532,7 @@ impl Supervisor {
             Err(TryLockError::WouldBlock) => return Err(rule_busy_error()),
             Err(TryLockError::Poisoned(_)) => return Err(internal_error()),
         };
+        require_generation(&state, expected)?;
         let mut local_rules = clone_rule_set(&state.local_rules)?;
         let (action, changed_rule, previous_rule, resulting_position) = match mutation {
             RuleMutation::Add { rule, placement } => {
@@ -1562,7 +1674,7 @@ impl Supervisor {
     fn load_proxy_view(
         &self,
         state: &mut SupervisorState,
-    ) -> Result<(ManagedCoreHandle, ProxyView), ApplicationError> {
+    ) -> Result<(ManagedCoreHandle, Arc<ProxyView>), ApplicationError> {
         if state.profiles.active_profile_id().is_none() {
             return Err(no_active_profile());
         }
@@ -1577,7 +1689,9 @@ impl Supervisor {
             .core
             .proxy_view(&core, &order)
             .map_err(|_| core_error("The Managed Core proxy view is unavailable"))?;
-        state.cached_proxy_view = Some(view.clone());
+        let cached = CachedProxyView::new(view, core.instance_generation, self.clock.now_unix_ms());
+        let view = Arc::clone(&cached.view);
+        state.cached_proxy_view = Some(cached);
         Ok((core, view))
     }
 
@@ -1652,12 +1766,17 @@ impl Supervisor {
                 return;
             }
         };
-        state.cached_proxy_view = Some(view.clone());
+        let cached = CachedProxyView::new(view, core.instance_generation, self.clock.now_unix_ms());
+        let view = Arc::clone(&cached.view);
+        state.cached_proxy_view = Some(cached);
         if state.probe_core_generation != Some(core.instance_generation) {
             self.seed_probes(state, core.instance_generation, &view);
         }
         if state.selection_restore_pending {
             self.restore_active_selections(state, &core, &view);
+            if let Some(cache) = state.cached_proxy_view.as_mut() {
+                cache.fetched_at_ms = 0;
+            }
         }
     }
 
@@ -1826,6 +1945,11 @@ impl ApplicationClient for Supervisor {
             ApplicationOperation::ProfileAdd { subscription_url } => {
                 self.profile_add(subscription_url)
             }
+            ApplicationOperation::ProfileRefresh { profile } => self.refresh_requested(&profile),
+            ApplicationOperation::DelayProbe {
+                expected_generation,
+                node,
+            } => self.probe_requested(expected_generation, node),
             ApplicationOperation::ProfileList => self.profile_list(),
             ApplicationOperation::ProfileListPage { offset } => self.profile_list_page(offset),
             ApplicationOperation::ProfileUse { profile } => self.profile_use(&profile),
@@ -1836,21 +1960,35 @@ impl ApplicationClient for Supervisor {
                 groups_offset,
                 nodes_offset,
             } => self.proxy_list_page(&group, groups_offset, nodes_offset),
-            ApplicationOperation::ProxySelect { group, node } => self.proxy_select(&group, &node),
+            ApplicationOperation::ProxySelect {
+                expected_generation,
+                group,
+                node,
+            } => self.proxy_select(expected_generation, &group, &node),
             ApplicationOperation::LatencyList => self.latency_list(),
             ApplicationOperation::LatencyShow { node } => self.latency_show(&node),
             ApplicationOperation::RuleList => self.rule_list(),
             ApplicationOperation::RuleListPage { offset } => self.rule_list_page(offset),
-            ApplicationOperation::RuleAdd { rule, placement } => {
+            ApplicationOperation::RuleAdd {
+                expected_generation,
+                rule,
+                placement,
+            } => {
                 let placement = map_rule_placement(placement)?;
-                self.rule_mutation(RuleMutation::Add { rule, placement })
+                self.rule_mutation(expected_generation, RuleMutation::Add { rule, placement })
             }
-            ApplicationOperation::RuleReplace { old_rule, new_rule } => {
-                self.rule_mutation(RuleMutation::Replace { old_rule, new_rule })
-            }
-            ApplicationOperation::RuleRemove { rule } => {
-                self.rule_mutation(RuleMutation::Remove { rule })
-            }
+            ApplicationOperation::RuleReplace {
+                expected_generation,
+                old_rule,
+                new_rule,
+            } => self.rule_mutation(
+                expected_generation,
+                RuleMutation::Replace { old_rule, new_rule },
+            ),
+            ApplicationOperation::RuleRemove {
+                expected_generation,
+                rule,
+            } => self.rule_mutation(expected_generation, RuleMutation::Remove { rule }),
             ApplicationOperation::Start
             | ApplicationOperation::Stop
             | ApplicationOperation::Restart => Err(ApplicationError::new(
@@ -1860,6 +1998,24 @@ impl ApplicationClient for Supervisor {
             )),
         }
     }
+}
+
+fn require_generation(
+    state: &SupervisorState,
+    expected: Option<RuntimeGeneration>,
+) -> Result<(), ApplicationError> {
+    if expected.is_some() && state.runtime_generation != expected {
+        return Err(stale_view());
+    }
+    Ok(())
+}
+
+fn stale_view() -> ApplicationError {
+    ApplicationError::new(
+        ErrorCode::OperationUnavailable,
+        "The configuration changed. Reload this view and try again.",
+        true,
+    )
 }
 
 enum RuleMutation {

@@ -127,6 +127,7 @@ fn proxy_and_latency_commands_preserve_case_sensitive_selectors() {
         (
             vec!["ratash", "proxy", "select", "Auto Select", "HK Node 01"],
             ApplicationOperation::ProxySelect {
+                expected_generation: None,
                 group: "Auto Select".to_owned(),
                 node: "HK Node 01".to_owned(),
             },
@@ -168,6 +169,7 @@ fn rule_commands_preserve_complete_strings_and_require_one_placement() {
         (
             vec!["ratash", "rule", "add", logical_rule, "--before", anchor],
             ApplicationOperation::RuleAdd {
+                expected_generation: None,
                 rule: logical_rule.to_owned(),
                 placement: RulePlacement::Before(anchor.to_owned()),
             },
@@ -183,6 +185,7 @@ fn rule_commands_preserve_complete_strings_and_require_one_placement() {
                 "--json",
             ],
             ApplicationOperation::RuleReplace {
+                expected_generation: None,
                 old_rule: "DOMAIN-SUFFIX,Example.com,PROXY".to_owned(),
                 new_rule: "DOMAIN-SUFFIX,Example.com,DIRECT".to_owned(),
             },
@@ -196,6 +199,7 @@ fn rule_commands_preserve_complete_strings_and_require_one_placement() {
                 "DOMAIN-SUFFIX,Example.com,DIRECT",
             ],
             ApplicationOperation::RuleRemove {
+                expected_generation: None,
                 rule: "DOMAIN-SUFFIX,Example.com,DIRECT".to_owned(),
             },
             OutputMode::Human,

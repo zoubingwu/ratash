@@ -1125,6 +1125,7 @@ fn application_output_cases() -> Vec<(ApplicationOperation, ApplicationOutput)> 
         ),
         (
             ApplicationOperation::ProxySelect {
+                expected_generation: None,
                 group: group_id.as_str().to_owned(),
                 node: identity.id.clone(),
             },
@@ -1167,6 +1168,7 @@ fn application_output_cases() -> Vec<(ApplicationOperation, ApplicationOutput)> 
         ),
         (
             ApplicationOperation::RuleRemove {
+                expected_generation: None,
                 rule: "MATCH,DIRECT".to_owned(),
             },
             ApplicationOutput::RuleMutation(RuleMutationOutcome {
@@ -1348,6 +1350,7 @@ fn mutation_read_deadline_requires_state_reconciliation_before_retry() {
 
     let error = client
         .execute(ApplicationOperation::RuleRemove {
+            expected_generation: None,
             rule: "MATCH,DIRECT".to_owned(),
         })
         .expect_err("a silent mutation response should reach the read deadline");
@@ -1384,6 +1387,7 @@ fn cancelling_a_mutation_wait_interrupts_ipc_and_requires_state_reconciliation()
         IpcClient::with_timeouts(client_path, Duration::from_secs(5), Duration::from_secs(5))
             .execute_cancellable(
                 ApplicationOperation::RuleRemove {
+                    expected_generation: None,
                     rule: "MATCH,DIRECT".to_owned(),
                 },
                 &worker_cancellation,
@@ -1446,6 +1450,7 @@ fn client_write_deadline_bounds_a_server_that_does_not_read() {
         Duration::from_millis(40),
     );
     let operation = ApplicationOperation::RuleAdd {
+        expected_generation: None,
         rule: "x".repeat(2 * 1024 * 1024),
         placement: RulePlacement::Append,
     };

@@ -45,6 +45,7 @@ struct RefreshEntry {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct InFlightRefresh {
+    started: bool,
     attempt_id: u64,
     registration_id: u64,
 }
@@ -125,39 +126,60 @@ impl ProfileRefreshScheduler {
             .filter(|(profile_id, entry)| {
                 entry.due_at_unix_ms <= now_unix_ms && !self.in_flight.contains_key(profile_id)
             })
-            .map(|(profile_id, entry)| {
-                (
-                    entry.due_at_unix_ms,
-                    *profile_id,
-                    entry.profile_revision,
-                    entry.registration_id,
-                )
-            })
+            .map(|(id, entry)| (entry.due_at_unix_ms, *id))
             .collect::<Vec<_>>();
         due.sort_unstable();
-        due.truncate(available);
-
         due.into_iter()
-            .map(
-                |(due_at_unix_ms, profile_id, profile_revision, registration_id)| {
-                    let attempt_id = self.take_attempt_id();
-                    self.in_flight.insert(
-                        profile_id,
-                        InFlightRefresh {
-                            attempt_id,
-                            registration_id,
-                        },
-                    );
-                    RefreshTask {
-                        attempt_id,
-                        profile_id,
-                        profile_revision,
-                        due_at_unix_ms,
-                        registration_id,
-                    }
-                },
-            )
+            .take(available)
+            .filter_map(|(_, id)| self.reserve(id))
             .collect()
+    }
+
+    /// Scheduled and user-requested refreshes share the same worker limit.
+    pub(crate) fn reserve(&mut self, profile_id: ProfileId) -> Option<RefreshTask> {
+        if self.in_flight.len() >= PROFILE_REFRESH_CONCURRENCY
+            || self.in_flight.contains_key(&profile_id)
+        {
+            return None;
+        }
+        let entry = *self.entries.get(&profile_id)?;
+        let attempt_id = self.take_attempt_id();
+        self.in_flight.insert(
+            profile_id,
+            InFlightRefresh {
+                attempt_id,
+                registration_id: entry.registration_id,
+                started: false,
+            },
+        );
+        Some(RefreshTask {
+            attempt_id,
+            profile_id,
+            profile_revision: entry.profile_revision,
+            registration_id: entry.registration_id,
+            due_at_unix_ms: entry.due_at_unix_ms,
+        })
+    }
+
+    pub(crate) fn begin(&mut self, task: RefreshTask) -> bool {
+        let Some(active) = self.in_flight.get_mut(&task.profile_id) else {
+            return false;
+        };
+        if active.started
+            || active.attempt_id != task.attempt_id
+            || active.registration_id != task.registration_id
+        {
+            return false;
+        }
+        if !self.entries.get(&task.profile_id).is_some_and(|entry| {
+            entry.registration_id == task.registration_id
+                && entry.profile_revision == task.profile_revision
+        }) {
+            self.in_flight.remove(&task.profile_id);
+            return false;
+        }
+        active.started = true;
+        true
     }
 
     pub fn complete(&mut self, completion: RefreshCompletion) -> RefreshCompletionStatus {
@@ -385,6 +407,29 @@ impl ProbeScheduler {
     #[must_use]
     pub fn active_node_count(&self) -> usize {
         self.active_nodes.len()
+    }
+
+    /// Advance existing deadlines. In-flight probes are already servicing the request.
+    pub(crate) fn request_now(&mut self, node: Option<&NodeRecordId>, now: u64) -> bool {
+        if self.active_nodes.is_empty() || node.is_some_and(|id| !self.active_nodes.contains(id)) {
+            return false;
+        }
+        for (id, deadline) in &mut self.queued_deadlines {
+            if node.is_some_and(|node| node != id) {
+                continue;
+            }
+            self.queue.remove(&DueProbe {
+                node_id: id.clone(),
+                due_at_unix_ms: *deadline,
+            });
+            *deadline = (*deadline).min(now);
+            self.queue.insert(DueProbe {
+                node_id: id.clone(),
+                due_at_unix_ms: *deadline,
+            });
+            self.samples.remove(id);
+        }
+        true
     }
 
     pub fn take_due(&mut self, now_unix_ms: u64) -> Vec<ProbeTask> {

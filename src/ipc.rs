@@ -16,7 +16,7 @@ use crate::constants::{
     IPC_FRAME_MAX_BYTES, LOCAL_RULE_COUNT_MAX, LOG_SUBSCRIBER_MAX_BYTES, MAX_ACTIVE_NODES,
     PROFILE_COUNT_MAX,
 };
-use crate::domain::{InvalidSubscriptionUrl, SubscriptionUrl};
+use crate::domain::{InvalidSubscriptionUrl, RuntimeGeneration, SubscriptionUrl};
 use crate::error::ErrorCode;
 use crate::telemetry::{CoreLogRecord, LogLevel, LogSource, LogTail};
 
@@ -75,7 +75,9 @@ pub enum RequestOperation {
     Restart(EmptyPayload),
     GetStatus(EmptyPayload),
     SubscribeStatus(StatusSubscriptionPayload),
+    SubscribeSummary(EmptyPayload),
     ProfileAdd(ProfileAddPayload),
+    ProfileRefresh(ProfileSelectorPayload),
     ProfileList(EmptyPayload),
     ProfileListPage(ProfileListPagePayload),
     ProfileUse(ProfileSelectorPayload),
@@ -83,6 +85,7 @@ pub enum RequestOperation {
     ProxyList(ProxyListPayload),
     ProxyListPage(ProxyListPagePayload),
     ProxySelect(ProxySelectPayload),
+    DelayProbe(DelayProbePayload),
     LatencyList(EmptyPayload),
     LatencyShow(NodeSelectorPayload),
     RuleList(EmptyPayload),
@@ -106,6 +109,9 @@ impl RequestOperation {
             Self::ProfileAdd(payload) => ApplicationOperation::ProfileAdd {
                 subscription_url: payload.subscription_url()?,
             },
+            Self::ProfileRefresh(payload) => ApplicationOperation::ProfileRefresh {
+                profile: payload.profile,
+            },
             Self::ProfileList(_) => ApplicationOperation::ProfileListPage { offset: 0 },
             Self::ProfileListPage(payload) => ApplicationOperation::ProfileListPage {
                 offset: payload.offset()?,
@@ -123,7 +129,12 @@ impl RequestOperation {
             },
             Self::ProxyListPage(payload) => payload.into_application_operation()?,
             Self::ProxySelect(payload) => ApplicationOperation::ProxySelect {
+                expected_generation: payload.expected_generation.map(RuntimeGeneration),
                 group: payload.group,
+                node: payload.node,
+            },
+            Self::DelayProbe(payload) => ApplicationOperation::DelayProbe {
+                expected_generation: RuntimeGeneration(payload.expected_generation),
                 node: payload.node,
             },
             Self::LatencyList(_) => ApplicationOperation::LatencyList,
@@ -133,15 +144,23 @@ impl RequestOperation {
                 offset: payload.offset()?,
             },
             Self::RuleAdd(payload) => ApplicationOperation::RuleAdd {
+                expected_generation: payload.expected_generation.map(RuntimeGeneration),
                 rule: payload.rule,
                 placement: payload.placement.into(),
             },
             Self::RuleReplace(payload) => ApplicationOperation::RuleReplace {
+                expected_generation: payload.expected_generation.map(RuntimeGeneration),
                 old_rule: payload.old_rule,
                 new_rule: payload.new_rule,
             },
-            Self::RuleRemove(payload) => ApplicationOperation::RuleRemove { rule: payload.rule },
-            Self::SubscribeStatus(_) | Self::FollowLogs(_) | Self::LogTail(_) => {
+            Self::RuleRemove(payload) => ApplicationOperation::RuleRemove {
+                expected_generation: payload.expected_generation.map(RuntimeGeneration),
+                rule: payload.rule,
+            },
+            Self::SubscribeSummary(_)
+            | Self::SubscribeStatus(_)
+            | Self::FollowLogs(_)
+            | Self::LogTail(_) => {
                 return Err(OperationConversionError::StreamingOperation);
             }
         };
@@ -226,8 +245,17 @@ impl ProxyListPagePayload {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProxySelectPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_generation: Option<u64>,
     pub group: String,
     pub node: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DelayProbePayload {
+    pub expected_generation: u64,
+    pub node: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -239,6 +267,8 @@ pub struct NodeSelectorPayload {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuleAddPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_generation: Option<u64>,
     pub rule: String,
     pub placement: RulePlacement,
 }
@@ -266,6 +296,8 @@ impl From<RulePlacement> for ApplicationRulePlacement {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuleReplacePayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_generation: Option<u64>,
     pub old_rule: String,
     pub new_rule: String,
 }
@@ -273,6 +305,8 @@ pub struct RuleReplacePayload {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct RuleSelectorPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_generation: Option<u64>,
     pub rule: String,
 }
 

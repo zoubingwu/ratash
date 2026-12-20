@@ -60,6 +60,7 @@ impl Cli {
                 },
                 ProxyCommand::Select(args) => Invocation::Application {
                     operation: ApplicationOperation::ProxySelect {
+                        expected_generation: None,
                         group: args.group,
                         node: args.node,
                     },
@@ -84,6 +85,7 @@ impl Cli {
                     let output = args.output.into();
                     Invocation::Application {
                         operation: ApplicationOperation::RuleAdd {
+                            expected_generation: None,
                             rule: args.rule,
                             placement,
                         },
@@ -92,13 +94,17 @@ impl Cli {
                 }
                 RuleCommand::Replace(args) => Invocation::Application {
                     operation: ApplicationOperation::RuleReplace {
+                        expected_generation: None,
                         old_rule: args.old_rule,
                         new_rule: args.new_rule,
                     },
                     output: args.output.into(),
                 },
                 RuleCommand::Remove(args) => Invocation::Application {
-                    operation: ApplicationOperation::RuleRemove { rule: args.rule },
+                    operation: ApplicationOperation::RuleRemove {
+                        expected_generation: None,
+                        rule: args.rule,
+                    },
                     output: args.output.into(),
                 },
             },

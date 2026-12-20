@@ -7,9 +7,8 @@ use mio::net::UnixStream as MioUnixStream;
 use mio::{Events, Poll};
 
 use crate::application::{
-    ApplicationError, ApplicationErrorDetails, ApplicationOperation, RecoveryOutcome,
-    RecoveryStatus, RuntimeApplyFailureDetails, RuntimeApplyFailureStage, SelectorCandidate,
-    SelectorKind,
+    ApplicationError, ApplicationErrorDetails, RecoveryOutcome, RecoveryStatus,
+    RuntimeApplyFailureDetails, RuntimeApplyFailureStage, SelectorCandidate, SelectorKind,
 };
 use crate::cancellation::CancellationToken;
 use crate::domain::RuntimeGeneration;
@@ -108,22 +107,6 @@ pub(super) fn cancelled_operation(may_commit: bool) -> ApplicationError {
             true,
         )
     }
-}
-
-pub(super) fn operation_may_commit(operation: &ApplicationOperation) -> bool {
-    matches!(
-        operation,
-        ApplicationOperation::Start
-            | ApplicationOperation::Stop
-            | ApplicationOperation::Restart
-            | ApplicationOperation::ProfileAdd { .. }
-            | ApplicationOperation::ProfileUse { .. }
-            | ApplicationOperation::ProfileRemove { .. }
-            | ApplicationOperation::ProxySelect { .. }
-            | ApplicationOperation::RuleAdd { .. }
-            | ApplicationOperation::RuleReplace { .. }
-            | ApplicationOperation::RuleRemove { .. }
-    )
 }
 
 pub(super) fn read_error(error: crate::ipc::FrameError) -> ApplicationError {

@@ -36,8 +36,22 @@ pub struct ProductionApplicationClient {
 
 impl ProductionApplicationClient {
     pub fn discover() -> Result<Self, ApplicationError> {
+        Self::with_process(StdDaemonProcessControl::current())
+    }
+
+    /// The desktop executable must launch the installed Supervisor, never itself.
+    #[cfg(target_os = "macos")]
+    pub fn installed() -> Result<Self, ApplicationError> {
+        Self::with_process(StdDaemonProcessControl::for_executable(PathBuf::from(
+            super::INSTALLED_RATASH_PATH,
+        )))
+    }
+
+    fn with_process(
+        process: io::Result<StdDaemonProcessControl>,
+    ) -> Result<Self, ApplicationError> {
         let paths = StatePaths::discover().map_err(|_| bootstrap_error())?;
-        let process = Arc::new(StdDaemonProcessControl::current().map_err(|_| bootstrap_error())?);
+        let process = Arc::new(process.map_err(|_| bootstrap_error())?);
         let shutdown = Arc::new(ShutdownControlPort::new(paths.shutdown_socket.clone()));
         let lifecycle = DaemonLifecycle::new(
             paths.clone(),

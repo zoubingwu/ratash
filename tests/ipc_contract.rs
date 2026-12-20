@@ -55,6 +55,7 @@ fn request_dtos_round_trip_every_remote_cli_operation() {
             nodes_offset: 256,
         }),
         RequestOperation::ProxySelect(ProxySelectPayload {
+            expected_generation: None,
             group: "Automatic".to_owned(),
             node: "Tokyo".to_owned(),
         }),
@@ -65,14 +66,17 @@ fn request_dtos_round_trip_every_remote_cli_operation() {
         RequestOperation::RuleList(empty()),
         RequestOperation::RuleListPage(RuleListPagePayload { offset: 128 }),
         RequestOperation::RuleAdd(RuleAddPayload {
+            expected_generation: None,
             rule: "DOMAIN,example.com,DIRECT".to_owned(),
             placement: RulePlacement::Before("MATCH,Proxy".to_owned()),
         }),
         RequestOperation::RuleReplace(RuleReplacePayload {
+            expected_generation: None,
             old_rule: "MATCH,Proxy".to_owned(),
             new_rule: "MATCH,DIRECT".to_owned(),
         }),
         RequestOperation::RuleRemove(RuleSelectorPayload {
+            expected_generation: None,
             rule: "MATCH,DIRECT".to_owned(),
         }),
         RequestOperation::FollowLogs(LogSubscriptionPayload {
@@ -111,12 +115,14 @@ fn request_operations_convert_to_the_shared_application_contract() {
     );
     assert_eq!(
         RequestOperation::RuleAdd(RuleAddPayload {
+            expected_generation: None,
             rule: "MATCH,DIRECT".to_owned(),
             placement: RulePlacement::After("DOMAIN,example.com,Proxy".to_owned()),
         })
         .into_application_operation()
         .expect("Rule add should map to an application operation"),
         ApplicationOperation::RuleAdd {
+            expected_generation: None,
             rule: "MATCH,DIRECT".to_owned(),
             placement: ApplicationRulePlacement::After("DOMAIN,example.com,Proxy".to_owned()),
         }
@@ -240,6 +246,7 @@ fn frame_round_trip_handles_partial_reads_and_writes() {
     let request = IpcRequest::new(
         RequestId(99),
         RequestOperation::ProxySelect(ProxySelectPayload {
+            expected_generation: None,
             group: "Automatic".to_owned(),
             node: "Tokyo".to_owned(),
         }),

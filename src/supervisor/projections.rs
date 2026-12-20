@@ -133,6 +133,23 @@ pub(super) fn wrapper_diagnostic_context(
     }
 }
 
+pub(super) fn list_proxy_group<'a>(
+    view: &'a ProxyView,
+    selector: &str,
+) -> Result<&'a crate::core::ProxyGroup, ApplicationError> {
+    if selector.is_empty() {
+        return view
+            .primary_group()
+            .or_else(|| {
+                view.groups
+                    .iter()
+                    .find(|group| !group.core_internal && group.name != "GLOBAL")
+            })
+            .ok_or_else(|| selector_not_found(SelectorKind::ProxyGroup, "Proxy Group"));
+    }
+    resolve_proxy_group(view, selector)
+}
+
 pub(super) fn resolve_proxy_group<'a>(
     view: &'a ProxyView,
     selector: &str,
@@ -594,7 +611,7 @@ pub(super) fn status_proxy_fields(
     Option<SelectedNodeSummary>,
     Option<crate::domain::LatencySample>,
 ) {
-    let Some(view) = &state.cached_proxy_view else {
+    let Some(view) = state.cached_proxy_view.as_ref().map(|v| v.view.as_ref()) else {
         return (None, None, None);
     };
     let Some(group) = view.primary_group() else {

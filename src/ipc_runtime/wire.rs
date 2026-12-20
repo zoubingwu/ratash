@@ -40,7 +40,9 @@ impl ExpectedOutput {
             ApplicationOperation::Start
             | ApplicationOperation::Stop
             | ApplicationOperation::Restart => Self::Lifecycle,
-            ApplicationOperation::GetStatus => Self::Status,
+            ApplicationOperation::GetStatus
+            | ApplicationOperation::ProfileRefresh { .. }
+            | ApplicationOperation::DelayProbe { .. } => Self::Status,
             ApplicationOperation::ProfileAdd { .. }
             | ApplicationOperation::ProfileUse { .. }
             | ApplicationOperation::ProfileRemove { .. } => Self::ProfileMutation,

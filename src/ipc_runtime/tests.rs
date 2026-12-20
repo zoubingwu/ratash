@@ -72,6 +72,7 @@ mod timeout_tests {
         assert!(client.response_timeout(&profile_add) > minimum_profile_add);
 
         let rule_add = ApplicationOperation::RuleAdd {
+            expected_generation: None,
             rule: "MATCH,DIRECT".to_owned(),
             placement: ApplicationRulePlacement::Append,
         };

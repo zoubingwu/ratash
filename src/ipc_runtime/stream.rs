@@ -486,6 +486,7 @@ struct LogBrokerState {
 }
 
 pub(super) struct StatusSubscription {
+    summary: bool,
     queue: Mutex<StatusSubscriber>,
     ready: Condvar,
 }
@@ -570,7 +571,11 @@ impl IpcStreamBroker {
             let Some(subscriber) = subscriber.upgrade() else {
                 return false;
             };
-            subscriber.publish(sequence, timestamp_unix_ms, patch.clone());
+            subscriber.publish(
+                sequence,
+                timestamp_unix_ms,
+                status_projection(&patch, subscriber.summary),
+            );
             true
         });
         Ok(())
@@ -685,6 +690,7 @@ impl IpcStreamBroker {
 
     pub(super) fn subscribe_status(
         &self,
+        summary: bool,
     ) -> Result<(StatusStreamItem, Arc<StatusSubscription>), StreamBrokerError> {
         let mut state = self
             .status
@@ -697,11 +703,12 @@ impl IpcStreamBroker {
             STATUS_SUBSCRIBER_CAPACITY,
             state.sequence,
             state.timestamp_unix_ms,
-            state.snapshot.clone(),
+            status_projection(&state.snapshot, summary),
         )
         .map_err(|_| StreamBrokerError::InvalidCapacity)?;
         let initial = queue.pop_front().ok_or(StreamBrokerError::Encoding)?;
         let subscriber = Arc::new(StatusSubscription {
+            summary,
             queue: Mutex::new(queue),
             ready: Condvar::new(),
         });
@@ -985,6 +992,20 @@ fn ensure_stream_item_size(value: &impl Serialize) -> Result<(), StreamBrokerErr
     } else {
         Ok(())
     }
+}
+
+// Project before enqueueing so an idle menu does not retain connection records.
+fn status_projection(value: &serde_json::Value, summary: bool) -> serde_json::Value {
+    if summary && let Some(object) = value.as_object() {
+        return serde_json::Value::Object(
+            object
+                .iter()
+                .filter(|(key, _)| key.as_str() != "connections")
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
+        );
+    }
+    value.clone()
 }
 
 fn json_merge_patch(
