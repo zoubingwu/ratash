@@ -82,6 +82,27 @@ jobs:
         run: cargo build --locked --release --target "${{ matrix.target }}"
       - name: Exercise a representative cold CLI start
         run: /usr/bin/time -p "target/${{ matrix.target }}/release/ratash" --version
+      - name: Prepare the native release inputs
+        if: github.event_name == 'push'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          ./scripts/desktop-macos.sh build
+          inputs="$RUNNER_TEMP/inputs"
+          ./scripts/prepare-macos-assets.sh "$TARGET" "$inputs"
+          cp "target/$TARGET/release/ratash" "$inputs/"
+          mv target/desktop/Ratash.app "$inputs/"
+          cd "$inputs"
+          tar -cf "$RUNNER_TEMP/$TARGET.tar" \
+            ratash Ratash.app mihomo.gz geodata *.txt
+      - name: Save the binaries for the signing Mac
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ratash-${{ matrix.target }}
+          path: ${{ runner.temp }}/${{ matrix.target }}.tar
+          retention-days: 7
+          if-no-files-found: error
 
   release-scale:
     name: Release-scale boundedness

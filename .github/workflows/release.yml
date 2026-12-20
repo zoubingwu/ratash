@@ -1,176 +1,65 @@
 name: Release
 
 on:
-  push:
-    tags:
-      - 'v*.*.*'
+  workflow_dispatch:
 
+concurrency: ratash-release
 permissions:
-  contents: write
-
-env:
-  CARGO_TERM_COLOR: always
+  contents: read
 
 jobs:
-  package:
-    name: Package ${{ matrix.target }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            target: aarch64-apple-darwin
-          - runner: macos-15-intel
-            target: x86_64-apple-darwin
-    runs-on: ${{ matrix.runner }}
+  verify:
+    name: Verify both notarized installers
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    permissions:
+      contents: write # Required to read an unpublished draft.
+    outputs:
+      version: ${{ steps.release.outputs.version }}
     steps:
-      - name: Check out the repository
-        uses: actions/checkout@v7
-      - name: Install the stable Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v7
         with:
-          components: clippy,rustfmt
-      - name: Validate the release tag
+          persist-credentials: false
+      - name: Check the release draft against this commit
         id: release
-        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          version=${GITHUB_REF_NAME#v}
-          manifest_version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
-          test "$version" = "$manifest_version"
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release view "v$version" --json isDraft,targetCommitish |
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha'
+          gh release download "v$version" --dir dist \
+            --pattern "ratash-$version-aarch64-apple-darwin.pkg" \
+            --pattern "ratash-$version-x86_64-apple-darwin.pkg"
           echo "version=$version" >>"$GITHUB_OUTPUT"
-      - name: Run release checks
-        run: |
-          cargo fmt --all -- --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo test --locked --all-targets
-          cargo run --locked --example generate-release-assets -- --check
-      - name: Check and build the Native Shell desktop
-        run: |
-          ./scripts/desktop-macos.sh check
-          ./scripts/desktop-macos.sh build
-      - name: Build Ratash
-        run: cargo build --locked --release --no-default-features --features local-unsigned --target "${{ matrix.target }}"
-      - name: Download and verify the pinned Mihomo Core
-        shell: bash
-        run: |
-          set -euo pipefail
-          url=$(jq -r '.targets["${{ matrix.target }}"].url' packaging/macos/package-contract-v1.json)
-          expected=$(jq -r '.targets["${{ matrix.target }}"].sha256' packaging/macos/package-contract-v1.json)
-          curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 "$url" --output "$RUNNER_TEMP/mihomo.gz"
-          actual=$(shasum -a 256 "$RUNNER_TEMP/mihomo.gz" | awk '{print $1}')
-          test "$actual" = "$expected"
-          gzip -dc "$RUNNER_TEMP/mihomo.gz" >"$RUNNER_TEMP/mihomo"
-          chmod 0755 "$RUNNER_TEMP/mihomo"
-      - name: Apply ad-hoc code signatures
-        shell: bash
-        run: |
-          set -euo pipefail
-          /usr/bin/codesign --force --options runtime --identifier 'ratash' --sign - 'target/${{ matrix.target }}/release/ratash'
-          /usr/bin/codesign --force --options runtime --identifier 'mihomo' --sign - "$RUNNER_TEMP/mihomo"
-          /usr/bin/codesign --verify --strict --verbose=2 'target/${{ matrix.target }}/release/ratash'
-          /usr/bin/codesign --verify --strict --verbose=2 "$RUNNER_TEMP/mihomo"
-      - name: Download the Mihomo license
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
-            'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.28/LICENSE' \
-            --output "$RUNNER_TEMP/Mihomo-GPL-3.0.txt"
-      - name: Download and verify the pinned Geo data
-        shell: bash
-        run: |
-          set -euo pipefail
-          manifest='fixtures/mihomo/v1.19.28/geodata-manifest.json'
-          geodata_directory="$RUNNER_TEMP/geodata"
-          mkdir -p "$geodata_directory"
-          test "$(jq -r '.assets | length' "$manifest")" = '4'
-          for index in 0 1 2 3; do
-            file_name=$(jq -r ".assets[$index].file_name" "$manifest")
-            url=$(jq -r ".assets[$index].url" "$manifest")
-            expected_size=$(jq -r ".assets[$index].size" "$manifest")
-            expected_sha256=$(jq -r ".assets[$index].sha256" "$manifest")
-            destination="$geodata_directory/$file_name"
-            curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
-              "$url" --output "$destination"
-            test "$(stat -f '%z' "$destination")" = "$expected_size"
-            test "$(shasum -a 256 "$destination" | awk '{print $1}')" = "$expected_sha256"
-          done
-          source_commit=$(jq -r '.source_commit' "$manifest")
-          curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
-            "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/$source_commit/LICENSE" \
-            --output "$RUNNER_TEMP/MetaCubeX-meta-rules-dat-GPL-3.0.txt"
-      - name: Validate the pinned Geo data with Mihomo
-        shell: bash
-        run: ./scripts/validate-pinned-mihomo-geodata.sh "$RUNNER_TEMP/mihomo" "$RUNNER_TEMP/geodata"
-      - name: Build the installer
-        shell: bash
-        run: |
-          set -euo pipefail
-          unset RATASH_TEST_ALLOW_CUSTOM_GEODATA_MANIFEST
-          mkdir -p dist
-          ./scripts/package-macos.sh \
-            --version '${{ steps.release.outputs.version }}' \
-            --target '${{ matrix.target }}' \
-            --ratash 'target/${{ matrix.target }}/release/ratash' \
-            --app 'target/desktop/Ratash.app' \
-            --mihomo "$RUNNER_TEMP/mihomo" \
-            --mihomo-sha256 "$(shasum -a 256 "$RUNNER_TEMP/mihomo" | awk '{print $1}')" \
-            --mihomo-license "$RUNNER_TEMP/Mihomo-GPL-3.0.txt" \
-            --geodata-directory "$RUNNER_TEMP/geodata" \
-            --geodata-manifest 'fixtures/mihomo/v1.19.28/geodata-manifest.json' \
-            --geodata-license "$RUNNER_TEMP/MetaCubeX-meta-rules-dat-GPL-3.0.txt" \
-            --output dist
-      - name: Attach release contracts
-        shell: bash
-        run: |
-          set -euo pipefail
-          cp fixtures/release/product-contract-v1.json dist/
-          cp packaging/macos/package-contract-v1.json dist/
-          cp fixtures/mihomo/v1.19.28/geodata-manifest.json dist/
-      - name: Upload the release bundle
-        uses: actions/upload-artifact@v4
+      - name: Validate Developer ID, notarization, architectures and versions
+        run: ./scripts/verify-release-macos.sh "${{ steps.release.outputs.version }}" "$GITHUB_SHA" dist
+      - uses: actions/upload-artifact@v7
         with:
-          name: ratash-${{ matrix.target }}
+          name: verified-installers
           path: dist/
           if-no-files-found: error
 
   publish:
     name: Publish GitHub release
-    needs: package
+    needs: verify
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
-      - name: Check out the repository
-        uses: actions/checkout@v7
-      - name: Download release bundles
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
         with:
-          pattern: ratash-*
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: verified-installers
           path: dist
-          merge-multiple: true
-      - name: Attach the lifecycle installer
-        run: cp install.sh dist/install.sh
-      - name: Write release notes
-        shell: bash
+      - name: Attach installer and release contracts
         run: |
-          set -euo pipefail
-          {
-            echo '## macOS installers'
-            echo
-            for package in dist/*.pkg; do
-              bytes=$(stat -c '%s' "$package")
-              echo "- $(basename "$package"): $bytes bytes"
-            done
-            echo
-            echo 'Each package contains ad-hoc signed Ratash and Mihomo executables and is distributed as an unsigned installer for personal use. The lifecycle script verifies the package SHA-256 checksum and installs it with macOS installer trust approval.'
-            echo
-            echo 'Install or update the current Mac architecture:'
-            echo
-            echo '```sh'
-            echo 'curl -fsSL https://ratash.zoubingwu.com/install.sh | sh'
-            echo '```'
-          } >release-notes.md
+          cp install.sh fixtures/release/product-contract-v1.json packaging/macos/package-contract-v1.json dist/
+          cp fixtures/mihomo/v1.19.28/geodata-manifest.json dist/
       - name: Publish the corresponding GPL sources
         shell: bash
         run: |
@@ -191,37 +80,33 @@ jobs:
             sha256sum "meta-rules-dat-$geodata_source_commit-source.tar.gz" \
               >"meta-rules-dat-$geodata_source_commit-source.tar.gz.sha256"
           )
-      - name: Publish the installers
-        uses: softprops/action-gh-release@v2
-        with:
-          body_path: release-notes.md
-          generate_release_notes: true
-          fail_on_unmatched_files: true
-          files: |
-            dist/install.sh
-            dist/*.pkg
-            dist/*.pkg.sha256
-            dist/product-contract-v1.json
-            dist/package-contract-v1.json
-            dist/geodata-manifest.json
-            dist/mihomo-v1.19.28-source.tar.gz
-            dist/mihomo-v1.19.28-source.tar.gz.sha256
-            dist/meta-rules-dat-*-source.tar.gz
-            dist/meta-rules-dat-*-source.tar.gz.sha256
+      - name: Publish the verified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          gh release upload "$tag" dist/install.sh dist/*.json dist/*.tar.gz dist/*.sha256 --clobber
+          gh release view "$tag" --json assets,isDraft,targetCommitish >draft.json
+          jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' draft.json
+          (cd dist && sha256sum * | sort) >expected
+          jq -r '.assets[] | ((.digest | ltrimstr("sha256:")) + "  " + .name)' draft.json | sort >actual
+          diff -u expected actual
+          gh release edit "$tag" --draft=false --latest
 
   publish-cloudflare:
     name: Publish Cloudflare R2 mirror
-    needs: publish
+    needs: [verify, publish]
     runs-on: ubuntu-24.04
     steps:
-      - name: Check out the repository
-        uses: actions/checkout@v7
-      - name: Download release bundles
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
         with:
-          pattern: ratash-*
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: verified-installers
           path: dist
-          merge-multiple: true
       - name: Attach the lifecycle installer
         run: cp install.sh dist/install.sh
       - name: Install Wrangler
@@ -230,4 +115,5 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: 49f76aa38e951698872cb77926d235e2
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: ./scripts/publish-cloudflare-r2.sh "${GITHUB_REF_NAME#v}" dist
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: ./scripts/publish-cloudflare-r2.sh "$VERSION" dist

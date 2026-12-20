@@ -424,10 +424,12 @@ fn public_installer_owns_install_update_and_uninstall_lifecycle() {
         "--proto-redir '=https'",
         "--tlsv1.2",
         "--retry 3",
-        "/usr/bin/shasum -a 256 -c",
+        "/usr/bin/shasum -a 256",
         "/usr/local/bin/ratash stop --json",
         "/usr/sbin/installer",
-        "-allowUntrusted",
+        "/usr/sbin/pkgutil --check-signature",
+        "Developer ID Installer",
+        "/usr/sbin/spctl --assess --type install",
         "/usr/local/bin/ratash start --json",
         "RATASH_OWNER_UID",
         "/usr/local/share/ratash/uninstall.sh",
@@ -439,14 +441,14 @@ fn public_installer_owns_install_update_and_uninstall_lifecycle() {
     }
 
     let checksum = installer
-        .find("/usr/bin/shasum -a 256 -c")
+        .find("/usr/bin/shasum -a 256")
         .expect("public installer should verify the package checksum");
     let stop = installer
         .find("/usr/local/bin/ratash stop --json")
         .expect("public installer should stop the current Supervisor");
-    assert!(checksum < stop);
-    assert!(!installer.contains("/usr/sbin/pkgutil --check-signature"));
-    assert!(!installer.contains("/usr/sbin/spctl --assess --type install"));
+    let gatekeeper = installer.find("/usr/sbin/spctl --assess").unwrap();
+    assert!(checksum < gatekeeper && gatekeeper < stop);
+    assert!(!installer.contains("-allowUntrusted"));
     assert!(!installer.contains("stop --json || true"));
 }
 
@@ -876,6 +878,9 @@ fn package_scripts_are_valid_posix_shell() {
         "install.sh",
         "scripts/package-macos.sh",
         "scripts/package-local-macos.sh",
+        "scripts/prepare-macos-assets.sh",
+        "scripts/sign-release-macos.sh",
+        "scripts/verify-release-macos.sh",
         "scripts/desktop-macos.sh",
         "scripts/validate-pinned-mihomo-geodata.sh",
         "scripts/capture-release-benchmarks-macos.sh",
@@ -901,8 +906,7 @@ fn package_scripts_are_valid_posix_shell() {
 
 #[test]
 fn local_and_release_builds_verify_and_pass_pinned_geodata() {
-    let local = fs::read_to_string(project_path("scripts/package-local-macos.sh"))
-        .expect("local package script should be readable");
+    let assets = fs::read_to_string(project_path("scripts/prepare-macos-assets.sh")).unwrap();
     for required in [
         "fixtures/mihomo/v1.19.28/geodata-manifest.json",
         ".assets[$index].url",
@@ -911,38 +915,32 @@ fn local_and_release_builds_verify_and_pass_pinned_geodata() {
         "failed size verification",
         "failed SHA-256 verification",
         "validate-pinned-mihomo-geodata.sh",
-        "desktop-macos.sh",
-        "--app",
-        "--geodata-directory",
-        "--geodata-manifest",
-        "--geodata-license",
     ] {
-        assert!(
-            local.contains(required),
-            "local package script is missing {required}"
-        );
+        assert!(assets.contains(required), "missing asset check {required}");
     }
 
-    let release = fs::read_to_string(project_path(".github/workflows/release.yml"))
-        .expect("release workflow should be readable");
-    for required in [
-        "Download and verify the pinned Geo data",
-        "Validate the pinned Geo data with Mihomo",
-        "./scripts/validate-pinned-mihomo-geodata.sh",
-        "fixtures/mihomo/v1.19.28/geodata-manifest.json",
-        "desktop-macos.sh",
-        "--app",
-        "--geodata-directory",
-        "--geodata-manifest",
-        "--geodata-license",
-        "meta-rules-dat-$geodata_source_commit-source.tar.gz",
-        "dist/geodata-manifest.json",
-    ] {
-        assert!(
-            release.contains(required),
-            "release workflow is missing {required}"
-        );
+    for path in ["scripts/package-local-macos.sh", ".github/workflows/ci.yml"] {
+        let build = fs::read_to_string(project_path(path)).unwrap();
+        assert!(build.contains("prepare-macos-assets.sh"));
+        assert!(build.contains("desktop-macos.sh"));
     }
+    for path in [
+        "scripts/package-local-macos.sh",
+        "scripts/sign-release-macos.sh",
+    ] {
+        let package = fs::read_to_string(project_path(path)).unwrap();
+        for required in [
+            "--app",
+            "--geodata-directory",
+            "--geodata-manifest",
+            "--geodata-license",
+        ] {
+            assert!(package.contains(required), "{path} is missing {required}");
+        }
+    }
+    let release = fs::read_to_string(project_path(".github/workflows/release.yml")).unwrap();
+    assert!(release.contains("meta-rules-dat-$geodata_source_commit-source.tar.gz"));
+    assert!(release.contains("dist/geodata-manifest.json"));
 }
 
 #[test]

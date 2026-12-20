@@ -120,7 +120,12 @@ verify_package() {
     package_directory=$2
     (
         CDPATH= cd -- "$package_directory"
-        /usr/bin/shasum -a 256 -c "$package_name.sha256"
+        [ "$(/usr/bin/shasum -a 256 "$package_name")" = "$(/bin/cat "$package_name.sha256")" ] \
+            || fail 'The installer checksum does not match.'
+        signature=$(LC_ALL=C /usr/sbin/pkgutil --check-signature "$package_name")
+        printf '%s\n' "$signature" | /usr/bin/grep -Eq '^ *1\. Developer ID Installer: .+ \(7XHD3254Y2\)$' \
+            || fail 'The installer was not signed by the Ratash developer.'
+        /usr/sbin/spctl --assess --type install "$package_name"
     )
 }
 
@@ -141,7 +146,6 @@ install_package() {
     owner_uid=$(/usr/bin/id -u)
     /usr/bin/sudo /usr/bin/env RATASH_OWNER_UID="$owner_uid" \
         /usr/sbin/installer \
-        -allowUntrusted \
         -pkg "$package" \
         -target /
 }

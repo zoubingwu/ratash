@@ -186,6 +186,8 @@ if [ ! -d "$app" ] || [ -L "$app" ] || [ ! -x "$app/Contents/MacOS/Ratash" ] ||
     exit 1
 fi
 if [ -n "$output" ]; then
+    /usr/bin/lipo "$ratash" -verify_arch "$architecture"
+    /usr/bin/lipo "$mihomo" -verify_arch "$architecture"
     /usr/bin/lipo "$app/Contents/MacOS/Ratash" -verify_arch "$architecture"
     [ "$(/usr/bin/plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = 'io.ratash.desktop' ] &&
     [ "$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version" ] || {
@@ -285,13 +287,13 @@ final_package="$output/ratash-$version-$target.pkg"
     --install-location / \
     "$unsigned_package"
 if [ -n "$installer_identity" ]; then
-    /usr/bin/productsign --sign "$installer_identity" "$unsigned_package" "$final_package"
+    /usr/bin/productsign --timestamp --sign "$installer_identity" "$unsigned_package" "$final_package"
 else
     /bin/mv "$unsigned_package" "$final_package"
+    package_name=$(basename -- "$final_package")
+    (
+        CDPATH= cd -- "$output"
+        /usr/bin/shasum -a 256 "$package_name" >"$package_name.sha256"
+    )
 fi
-package_name=$(basename -- "$final_package")
-(
-    CDPATH= cd -- "$output"
-    /usr/bin/shasum -a 256 "$package_name" >"$package_name.sha256"
-)
 echo "$final_package"

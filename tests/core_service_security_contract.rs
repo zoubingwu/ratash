@@ -31,18 +31,20 @@ fn personal_package_uses_the_local_unsigned_runtime_identity() {
 }
 
 #[test]
-fn release_workflow_uses_the_local_unsigned_runtime_identity() {
-    let workflow = fs::read_to_string(project_path(".github/workflows/release.yml"))
-        .expect("release workflow should be readable");
+fn release_uses_the_production_identity_and_requires_notarization() {
+    let ci = fs::read_to_string(project_path(".github/workflows/ci.yml")).unwrap();
+    let signing = fs::read_to_string(project_path("scripts/sign-release-macos.sh")).unwrap();
+    let release = fs::read_to_string(project_path(".github/workflows/release.yml")).unwrap();
 
-    assert!(workflow.contains("--no-default-features"));
-    assert!(workflow.contains("--features local-unsigned"));
-    assert!(workflow.contains("--identifier 'ratash' --sign -"));
-    assert!(workflow.contains("--identifier 'mihomo' --sign -"));
-    assert!(!workflow.contains("MACOS_CERTIFICATE_P12"));
-    assert!(!workflow.contains("MACOS_APPLICATION_IDENTITY"));
-    assert!(!workflow.contains("MACOS_INSTALLER_IDENTITY"));
-    assert!(!workflow.contains("notarytool"));
+    assert!(ci.contains(r#"cargo build --locked --release --target "${{ matrix.target }}""#));
+    assert!(!signing.contains("local-unsigned"));
+    assert!(signing.contains("--application-identity"));
+    assert!(signing.contains("--installer-identity"));
+    assert!(signing.contains("notarytool submit"));
+    assert!(signing.contains("stapler staple"));
+    assert!(release.contains("verify-release-macos.sh"));
+    assert!(release.contains("needs: verify"));
+    assert!(!release.contains("local-unsigned"));
 }
 
 #[test]
