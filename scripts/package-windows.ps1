@@ -51,6 +51,7 @@ $manifest = "fixtures\mihomo\$core\geodata-manifest.json"
 $catalog = Get-Content -Raw $manifest | ConvertFrom-Json
 if ($catalog.core_version -ne $core -or $catalog.assets.Count -ne 4) { throw 'Invalid Geo data manifest.' }
 foreach ($asset in $catalog.assets) {
+    if ($asset.file_name -notin @('Country.mmdb', 'GeoSite.dat')) { continue }
     $path = Join-Path $geo $asset.file_name
     Get-PinnedFile $asset.url $path $asset.sha256
     if ((Get-Item $path).Length -ne $asset.size) { throw "Invalid size for $path" }

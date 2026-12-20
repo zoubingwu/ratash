@@ -699,6 +699,21 @@ fn dispatch(
     #[cfg(windows)] stream: &mut DeadlineUnixStream,
 ) -> Result<WireSuccess, CoreRuntimeError> {
     match operation {
+        WireOperation::GeoData(needs) => {
+            // The listener already verified the installed executable and owner.
+            #[cfg(unix)]
+            if !context
+                .installed
+                .geo_data
+                .as_ref()
+                .is_some_and(|geo| geo.root() == Path::new(crate::production::BUNDLED_GEODATA_PATH))
+            {
+                return Err(unavailable_error("Geo data is unavailable"));
+            }
+            crate::geodata::updates::request(needs)
+                .map(WireSuccess::GeoData)
+                .map_err(|_| unavailable_error("Geo-data refresh failed"))
+        }
         WireOperation::OpenOwnerSession(request) => {
             let request = request.into_core();
             if peer.uid() != request.owner_uid || peer.pid() != request.supervisor_pid {
@@ -736,13 +751,34 @@ fn dispatch(
                 .plan(bundle.generation)
                 .map_err(|error| error.into_core())?;
             #[cfg(windows)]
-            let staged = super::transfer::receive(stream, &context.runtime_staging_root, &bundle)?;
+            let staged = super::transfer::receive(
+                stream,
+                &context.runtime_staging_root,
+                &bundle,
+                request.geo.as_ref(),
+            )?;
+            #[cfg(unix)]
+            let mut installed = context.installed.clone();
+            #[cfg(unix)]
+            if let Some(geo) = &request.geo
+                && let Some(id) = geo.id.as_deref()
+            {
+                let root = installed
+                    .geo_data
+                    .as_ref()
+                    .ok_or_else(|| unavailable_error("Missing Geo data"))?
+                    .root();
+                let (dir, mut catalog) = crate::geodata::updates::snapshot(root, Some(id))
+                    .map_err(|_| unavailable_error("Invalid Geo-data snapshot"))?;
+                catalog.select(geo.needs);
+                installed.geo_data = Some(GeoDataIngress::new(dir, 0, catalog));
+            }
             #[cfg(unix)]
             let staged = stage_runtime_bundle(
                 &context.runtime_staging_root,
                 peer.uid(),
                 &bundle,
-                &context.installed,
+                &installed,
             )?;
             prune_runtime_generations_with_reserved(
                 &context.runtime_staging_root,
@@ -752,7 +788,13 @@ fn dispatch(
             .map_err(|_| unavailable_error("Core service Runtime Generation cleanup failed"))?;
             *retention = planned;
             match context.runtime.apply_candidate(&owner, &staged) {
-                Ok(result) => Ok(WireSuccess::ApplyCandidate((&result).into())),
+                Ok(result) => {
+                    if let Some(geo) = &request.geo {
+                        // Failure to retain an older cache must not undo a live apply.
+                        let _ = crate::geodata::updates::applied(geo);
+                    }
+                    Ok(WireSuccess::ApplyCandidate((&result).into()))
+                }
                 Err(error) if runtime_apply_is_indeterminate(error.kind) => Err(error),
                 Err(error) => {
                     let retained = retention.discard_failed(bundle.generation);

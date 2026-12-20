@@ -19,10 +19,9 @@
     "manifest": "/usr/local/share/ratash/release/geodata-manifest.json",
     "license": "/usr/local/share/ratash/licenses/MetaCubeX-meta-rules-dat-GPL-3.0.txt",
     "notice": "/usr/local/share/ratash/licenses/GeoData-NOTICE.txt",
+    "on_demand": ["ASN.mmdb", "GeoIP.dat"],
     "files": [
-      "ASN.mmdb",
       "Country.mmdb",
-      "GeoIP.dat",
       "GeoSite.dat"
     ]
   },

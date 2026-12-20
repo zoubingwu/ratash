@@ -16,7 +16,7 @@ const CONTROLLER_FIELD: &str = "external-controller-pipe";
 
 const BUNDLED_POLICY: &str = include_str!("../fixtures/mihomo/v1.19.28/config-policy.yaml");
 pub const BUNDLED_CORE_VERSION: &str = "v1.19.28";
-const COMPILER_POLICY_REVISION: &str = "ratash-config-policy-v6";
+const COMPILER_POLICY_REVISION: &str = "ratash-config-policy-v7";
 const AUTHORITATIVE_DNS_MODE: &str = "fake-ip";
 const AUTHORITATIVE_FAKE_IP_RANGE: &str = "198.18.0.1/16";
 const AUTHORITATIVE_FAKE_IP_RANGE6: &str = "fdfe:dcba:9876::1/64";
@@ -431,6 +431,7 @@ impl ConfigCompiler {
         document.insert("allow-lan".into(), false.into());
         document.insert("ipv6".into(), true.into());
         document.insert("geo-auto-update".into(), false.into());
+        document.insert("geox-url".into(), disabled_geo_urls());
         document.insert(
             CONTROLLER_FIELD.into(),
             authoritative.controller_unix.clone().into(),
@@ -532,6 +533,16 @@ impl ConfigCompiler {
         let Value::Mapping(mut legacy_v5) = legacy else {
             return Err(ConfigError::PersistedConfigurationInvalid);
         };
+        legacy_v5.remove("geox-url");
+        if let Some(urls) = snapshot.document().get("geox-url") {
+            legacy_v5.insert("geox-url".into(), urls.clone());
+        }
+        let legacy_v6_yaml =
+            serde_yaml_ng::to_string(&canonicalize(Value::Mapping(legacy_v5.clone())))
+                .map_err(|_| ConfigError::SerializationFailed)?;
+        if legacy_v6_yaml.as_bytes() == persisted {
+            return Ok(());
+        }
         restore_v5_sniffer_destination_policy(&mut legacy_v5)?;
         let legacy_v5_yaml =
             serde_yaml_ng::to_string(&canonicalize(Value::Mapping(legacy_v5.clone())))
@@ -586,6 +597,7 @@ impl ConfigCompiler {
         if document.get("mode").and_then(Value::as_str) != Some("rule")
             || document.get("allow-lan").and_then(Value::as_bool) != Some(false)
             || document.get("ipv6").and_then(Value::as_bool) != Some(true)
+            || document.get("geox-url") != Some(&disabled_geo_urls())
             || document.get("geo-auto-update").and_then(Value::as_bool) != Some(false)
             || document.get(CONTROLLER_FIELD).and_then(Value::as_str)
                 != Some(authoritative.controller_unix.as_str())
@@ -1431,6 +1443,16 @@ fn policy_sha256() -> String {
     policy.push(0);
     policy.extend_from_slice(managed.as_bytes());
     sha256_hex(&policy)
+}
+
+// Mihomo also downloads missing databases independently of geo-auto-update.
+fn disabled_geo_urls() -> Value {
+    Value::Mapping(
+        ["geoip", "mmdb", "asn", "geosite"]
+            .into_iter()
+            .map(|key| (key.into(), "disabled://ratash".into()))
+            .collect(),
+    )
 }
 
 fn authoritative_tun_baseline() -> Value {

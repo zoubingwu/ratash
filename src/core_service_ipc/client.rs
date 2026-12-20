@@ -128,6 +128,13 @@ impl CoreServiceClient {
         }
     }
 
+    pub(crate) fn geo_data(&self, needs: Option<crate::geodata::Needs>) -> io::Result<bool> {
+        match self.request(WireOperation::GeoData(needs)) {
+            Ok(WireSuccess::GeoData(changed)) => Ok(changed),
+            _ => Err(io::Error::other("Could not prepare routing data.")),
+        }
+    }
+
     fn request_id(&self) -> u64 {
         let request_id = self.next_request_id.fetch_add(1, Ordering::Relaxed);
         if request_id == 0 {
@@ -334,7 +341,8 @@ impl CoreServiceTimeoutPolicy {
         match operation {
             WireOperation::Status(_) | WireOperation::Logs(_) => self.request_timeout(),
             WireOperation::CancelPendingApply(_) => self.request_timeout(),
-            WireOperation::OpenOwnerSession(_)
+            WireOperation::GeoData(_)
+            | WireOperation::OpenOwnerSession(_)
             | WireOperation::ApplyCandidate(_)
             | WireOperation::Stop(_)
             | WireOperation::CloseOwnerSession(_) => self.mutation_timeout(),
@@ -363,6 +371,8 @@ impl CoreRuntime for CoreServiceClient {
         bundle: &RuntimeBundle,
     ) -> Result<ApplyCandidateResult, CoreRuntimeError> {
         match self.request(WireOperation::ApplyCandidate(WireApplyRequest {
+            geo: crate::geodata::updates::validated(&bundle.generation_root)
+                .map_err(transport_unavailable)?,
             owner: owner.into(),
             bundle: bundle.into(),
         }))? {

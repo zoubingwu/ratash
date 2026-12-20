@@ -634,6 +634,7 @@ tproxy-port: 7893
 mixed-port: 7890
 tunnels: [unsafe-tunnel]
 geo-auto-update: true
+geox-url: {asn: "https://example.invalid/geo"}
 dns:
   enable: true
   listen: 0.0.0.0:53
@@ -681,6 +682,7 @@ dns:
     assert_eq!(document["external-controller-unix"], "/tmp/owned.sock");
     assert_eq!(document["secret"], "owned-secret");
     assert_eq!(document["geo-auto-update"], false);
+    assert_eq!(document["geox-url"]["asn"], "disabled://ratash");
 
     std::fs::remove_dir_all(staging_root).expect("the staging fixture should be removed");
 }
@@ -745,6 +747,13 @@ fn persisted_configuration_validation_recompiles_with_its_session_values() {
         )
         .expect("the persisted configuration should match its logical inputs");
 
+    let mut legacy: Value = serde_yaml_ng::from_str(configuration.yaml()).unwrap();
+    legacy.as_mapping_mut().unwrap().remove("geox-url");
+    let legacy = serde_yaml_ng::to_string(&canonicalize_configuration(legacy)).unwrap();
+    compiler
+        .validate_persisted(&snapshot, &rules, legacy.as_bytes(), &staging_root)
+        .expect("the persisted v6 configuration should still load");
+
     let changed = configuration.yaml().replace("mode: rule", "mode: global");
     assert_eq!(
         compiler
@@ -786,6 +795,7 @@ rules: [MATCH,DIRECT]
         .expect("the fixture configuration should compile");
     let mut legacy: Value =
         serde_yaml_ng::from_str(configuration.yaml()).expect("the configuration should parse");
+    legacy.as_mapping_mut().unwrap().remove("geox-url");
     let dns = legacy["dns"]
         .as_mapping_mut()
         .expect("DNS should be a mapping");
@@ -824,6 +834,7 @@ fn persisted_configuration_validation_accepts_the_canonical_v5_sniffer_policy() 
         .expect("the fixture configuration should compile");
     let mut legacy: Value =
         serde_yaml_ng::from_str(configuration.yaml()).expect("the configuration should parse");
+    legacy.as_mapping_mut().unwrap().remove("geox-url");
     legacy["sniffer"]
         .as_mapping_mut()
         .expect("sniffer should be a mapping")
@@ -1271,6 +1282,10 @@ fn privileged_validation_rejects_forged_runtime_authority_and_provider_manifest(
         .expect("TUN should be a mapping")
         .insert("enable".into(), false.into());
     forgeries.push(forged_tun);
+
+    let mut forged_urls = original.clone();
+    forged_urls["geox-url"]["geoip"] = "https://example.invalid/geo".into();
+    forgeries.push(forged_urls);
 
     let mut forged_geo_update = original.clone();
     forged_geo_update

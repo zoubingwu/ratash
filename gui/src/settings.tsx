@@ -69,6 +69,30 @@ function Preference(props: {
   );
 }
 
+function GeoData({ model }: WithModel) {
+  const checking = signal(false);
+  const detail = signal("");
+  async function refresh() {
+    if (checking()) return;
+    checking.set(true);
+    detail.set("");
+    try {
+      detail.set((await model.port.refreshGeoData()) ? "Updated · Applies on reconnect" : "No changes");
+    } catch (error) {
+      detail.set(errorText(error));
+    } finally {
+      checking.set(false);
+    }
+  }
+  return (
+    <View style={{ ...row, minHeight: 37, gap: 12 }}>
+      <Text style={{ fontSize: 14, color: colors().ink }}>Geo data</Text>
+      <Text style={{ flex: 1, textAlign: "right", fontSize: 12, color: colors().muted }}>{detail()}</Text>
+      <Button small label={checking() ? "Checking…" : "Update Now"} disabled={checking()} onPress={() => void refresh()} />
+    </View>
+  );
+}
+
 export function Settings(props: WithModel) {
   const model = props.model;
   const login = signal(false);
@@ -133,6 +157,7 @@ export function Settings(props: WithModel) {
           />
           <Information label="Mihomo" value={model.live() ? model.status()!.core : "Unavailable"} />
           <Information label="Routing" value="Rule" />
+          <GeoData model={model} />
           <Information
             label="Connection"
             value={model.link() === "stale" ? "Unknown" : stateLabel(model)}

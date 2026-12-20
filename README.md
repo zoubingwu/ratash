@@ -83,6 +83,12 @@ A compatible signed interface update takes effect on the next launch and leaves 
 
 If your version has no update button, install a current release once to enable automatic checks.
 
+### Routing data
+
+Ratash includes Country and GeoSite data for offline use. Rules that need ASN or GeoIP in DAT mode require a one-time download from GitHub unless a verified copy is already available. External classical rule providers can require both optional databases.
+
+Ratash checks the databases in use daily. Choose **Settings → Network → Geo data → Update Now** to check sooner. A failed update keeps the previous data. New data takes effect on the next connection or configuration change without interrupting the current connection.
+
 ### Manual update on macOS
 
 Quit Ratash from the menu bar before updating. For a local preview package, stop TUN before opening the new installer. To update a published release, run the following command.

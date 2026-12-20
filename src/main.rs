@@ -28,6 +28,15 @@ fn run_internal_mode(
     args: &[std::ffi::OsString],
     stderr: &mut dyn Write,
 ) -> Option<ProcessExitCode> {
+    if args.len() == 2 && args[1] == "__refresh-geo" {
+        return Some(match ratash::production::refresh_geo_data() {
+            Ok(changed) => {
+                println!("{}", if changed { "updated" } else { "current" });
+                ProcessExitCode::Success
+            }
+            Err(_) => ProcessExitCode::InternalFailure,
+        });
+    }
     #[cfg(unix)]
     match CoreGuardianInvocation::parse_process_arguments(args) {
         Ok(Some(invocation)) => {

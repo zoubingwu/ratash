@@ -14,7 +14,7 @@ use crate::constants::{
     MIHOMO_VALIDATION_TIMEOUT,
 };
 use crate::digest::is_lower_sha256_hex;
-use crate::geodata::{GeoDataCatalog, GeoDataError};
+use crate::geodata::{GeoDataCatalog, GeoDataError, Needs, updates};
 use crate::mihomo_command::enforce_managed_runtime;
 
 #[derive(Clone)]
@@ -27,9 +27,9 @@ pub struct MihomoCommandValidator {
 }
 
 #[derive(Clone)]
-struct ValidationGeoData {
-    root: PathBuf,
-    catalog: GeoDataCatalog,
+enum ValidationGeoData {
+    Managed(PathBuf),
+    Fixed(PathBuf, GeoDataCatalog),
 }
 
 impl MihomoCommandValidator {
@@ -59,10 +59,15 @@ impl MihomoCommandValidator {
         expected_sha256: impl Into<String>,
         geodata_root: impl Into<PathBuf>,
     ) -> Result<Self, MihomoValidationError> {
-        Self::new(binary, expected_sha256, MIHOMO_VALIDATION_TIMEOUT)?.with_geodata(
-            geodata_root,
-            GeoDataCatalog::bundled().map_err(map_geodata_error)?,
-        )
+        let mut validator = Self::new(binary, expected_sha256, MIHOMO_VALIDATION_TIMEOUT)?;
+        let root = geodata_root.into();
+        if !root.is_absolute() {
+            return Err(MihomoValidationError::new(
+                MihomoValidationErrorKind::InvalidPolicy,
+            ));
+        }
+        validator.geodata = Some(ValidationGeoData::Managed(root));
+        Ok(validator)
     }
 
     pub fn with_geodata(
@@ -76,7 +81,7 @@ impl MihomoCommandValidator {
                 MihomoValidationErrorKind::InvalidPolicy,
             ));
         }
-        self.geodata = Some(ValidationGeoData { root, catalog });
+        self.geodata = Some(ValidationGeoData::Fixed(root, catalog));
         Ok(self)
     }
 
@@ -97,13 +102,42 @@ impl MihomoCommandValidator {
         }
         let binary = self.verify_binary()?;
         let staging_root = verify_staging_root(staging_root)?;
-        if let Some(geodata) = &self.geodata {
-            geodata
-                .catalog
-                .stage_from(&geodata.root, &staging_root)
+        if let Some(ValidationGeoData::Managed(root)) = &self.geodata {
+            let needs = Needs::from_yaml(configuration.yaml()).map_err(map_geodata_error)?;
+            let state = updates::prepare(root, needs).map_err(map_geodata_error)?;
+            let mut failure = map_geodata_error(GeoDataError::InvalidAsset);
+            for (id, source, catalog) in updates::candidates(root, needs, &state) {
+                if catalog.stage_from(&source, &staging_root).is_err() {
+                    continue;
+                }
+                match self.run_check(&binary, configuration, &staging_root) {
+                    Ok(()) => {
+                        return updates::record(&staging_root, updates::Selection { id, needs })
+                            .map_err(map_geodata_error);
+                    }
+                    Err(e) if e.kind() == MihomoValidationErrorKind::ConfigurationRejected => {
+                        failure = e
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            return Err(failure);
+        }
+        if let Some(ValidationGeoData::Fixed(root, catalog)) = &self.geodata {
+            catalog
+                .stage_from(root, &staging_root)
                 .map_err(map_geodata_error)?;
         }
-        let mut files = ValidationFiles::create(&staging_root, configuration.yaml().as_bytes())?;
+        self.run_check(&binary, configuration, &staging_root)
+    }
+
+    fn run_check(
+        &self,
+        binary: &Path,
+        configuration: &EffectiveConfiguration,
+        staging_root: &Path,
+    ) -> Result<(), MihomoValidationError> {
+        let mut files = ValidationFiles::create(staging_root, configuration.yaml().as_bytes())?;
         let stdout = files.stdout_file()?;
         let stderr = files.stderr_file()?;
 
@@ -112,7 +146,7 @@ impl MihomoCommandValidator {
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
         command
             .args(["-t", "-d"])
-            .arg(&staging_root)
+            .arg(staging_root)
             .arg("-f")
             .arg(&files.configuration)
             .stdin(Stdio::null())

@@ -59,6 +59,7 @@ mmdb_config="$validation_home/mmdb.yaml"
     'mode: rule' \
     'log-level: silent' \
     'geo-auto-update: false' \
+    'geox-url: {geoip: disabled://ratash, mmdb: disabled://ratash, asn: disabled://ratash, geosite: disabled://ratash}' \
     'geodata-mode: false' \
     'tun:' \
     '  enable: false' \
@@ -76,6 +77,7 @@ dat_config="$validation_home/dat.yaml"
     'mode: rule' \
     'log-level: silent' \
     'geo-auto-update: false' \
+    'geox-url: {geoip: disabled://ratash, mmdb: disabled://ratash, asn: disabled://ratash, geosite: disabled://ratash}' \
     'geodata-mode: true' \
     'tun:' \
     '  enable: false' \

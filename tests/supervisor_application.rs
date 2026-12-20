@@ -1501,6 +1501,10 @@ fn startup_migrates_the_committed_v5_sniffer_policy_through_a_new_runtime_genera
     let mut legacy_configuration: Value =
         serde_yaml_ng::from_slice(&hydrated.effective_configuration)
             .expect("the Effective Configuration should parse");
+    legacy_configuration
+        .as_mapping_mut()
+        .unwrap()
+        .remove("geox-url");
     legacy_configuration["sniffer"]
         .as_mapping_mut()
         .expect("sniffer should be a mapping")

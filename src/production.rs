@@ -123,6 +123,28 @@ fn core_service_client() -> io::Result<CoreServiceClient> {
     Ok(CoreServiceClient::new(crate::windows::SERVICE_PIPE))
 }
 
+/// Run the authenticated CLI from the desktop without starting the Supervisor.
+pub fn refresh_installed_geo_data() -> io::Result<bool> {
+    let mut command = std::process::Command::new(INSTALLED_RATASH_PATH);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
+    let output = command.arg("__refresh-geo").output()?;
+    match (output.status.success(), output.stdout.trim_ascii()) {
+        (true, b"updated") => Ok(true),
+        (true, b"current") => Ok(false),
+        _ => Err(io::Error::other("Could not update Geo data.")),
+    }
+}
+
+/// Only the installed CLI can contact the privileged service directly.
+pub fn refresh_geo_data() -> io::Result<bool> {
+    core_service_client()?.geo_data(None)
+}
+
+pub(crate) fn prepare_geo_data(needs: crate::geodata::Needs) -> io::Result<()> {
+    core_service_client()?.geo_data(Some(needs)).map(|_| ())
+}
+
 pub const INTERNAL_CORE_SERVICE_MODE: &str = "__core-service";
 #[cfg(unix)]
 pub const CORE_SERVICE_SOCKET_PATH: &str = "/var/run/ratash/core-service.sock";
@@ -483,7 +505,7 @@ pub fn run_core_service(invocation: CoreServiceInvocation) -> io::Result<()> {
     }
     let peer_authorizer = Arc::new(InstalledRatashPeerAuthorizer::new()?);
     let compiler = ConfigCompiler::bundled().map_err(invalid_product_configuration)?;
-    let geodata = GeoDataCatalog::bundled().map_err(invalid_product_configuration)?;
+    let geodata = GeoDataCatalog::offline().map_err(invalid_product_configuration)?;
     let compiler_policy_sha256 = compiler.compiler_policy_sha256().to_owned();
     let (installed_core, mihomo_binary_sha256) = verified_binary(&invocation.mihomo_binary)?;
     let runtime = Arc::new(

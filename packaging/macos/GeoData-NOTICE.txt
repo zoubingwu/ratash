@@ -1,6 +1,9 @@
 Ratash includes Geo data published by MetaCubeX/meta-rules-dat. The
 generator source is distributed under GPL-3.0-only.
 
+Ratash ships Country.mmdb and GeoSite.dat. Additional databases and updates
+come from https://github.com/MetaCubeX/meta-rules-dat/releases/tag/latest.
+
 The packaged assets were generated at this immutable commit:
 
 https://github.com/MetaCubeX/meta-rules-dat/tree/1567448176a3b6b56661a93b96d1e1c4c10bf2f9

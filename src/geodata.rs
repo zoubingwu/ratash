@@ -1,3 +1,7 @@
+mod needs;
+pub(crate) mod updates;
+
+pub(crate) use needs::Needs;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::fs::{self, File};
@@ -8,7 +12,7 @@ use std::path::Path;
 #[cfg(unix)]
 use std::path::PathBuf;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::config::BUNDLED_CORE_VERSION;
@@ -26,7 +30,7 @@ const EXPECTED_ASSETS: [(&str, &str); 4] = [
     ("GeoSite.dat", "geosite.dat"),
 ];
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct GeoDataAsset {
     file_name: String,
     size: u64,
@@ -50,7 +54,7 @@ impl GeoDataAsset {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct GeoDataCatalog {
     assets: Vec<GeoDataAsset>,
 }
@@ -58,6 +62,18 @@ pub struct GeoDataCatalog {
 impl GeoDataCatalog {
     pub fn bundled() -> Result<Self, GeoDataError> {
         Self::from_manifest(BUNDLED_MANIFEST)
+    }
+
+    pub(crate) fn offline() -> Result<Self, GeoDataError> {
+        let mut catalog = Self::bundled()?;
+        catalog.select(Needs::OFFLINE);
+        Ok(catalog)
+    }
+
+    pub(crate) fn select(&mut self, needs: Needs) {
+        self.assets.retain(|asset| {
+            Needs::OFFLINE.includes(asset.file_name()) || needs.includes(asset.file_name())
+        });
     }
 
     pub fn from_manifest(manifest: &str) -> Result<Self, GeoDataError> {

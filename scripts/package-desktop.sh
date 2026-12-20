@@ -28,7 +28,7 @@ work=$(mktemp -d "$PWD/target/desktop.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 name="ratash-$version-$target"
 out="$work/$name"
-mkdir -p "$out/geodata" "$out/licenses"
+mkdir -p "$work/geodata" "$out/geodata" "$out/licenses"
 
 download() {
     curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 3 "$1" -o "$2"
@@ -61,14 +61,15 @@ chmod 755 "$out/ratash-mihomo"
 
 jq -e --arg core "$core_version" '.core_version == $core and (.assets | length) == 4' "$manifest" >/dev/null
 while read -r file url bytes digest; do
-    fetch "$url" "$out/geodata/$file" "$digest"
-    [[ "$(wc -c <"$out/geodata/$file")" -eq "$bytes" ]]
+    fetch "$url" "$work/geodata/$file" "$digest"
+    [[ "$(wc -c <"$work/geodata/$file")" -eq "$bytes" ]]
 done < <(jq -r '.assets[] | [.file_name, .url, .size, .sha256] | @tsv' "$manifest")
 source_commit=$(jq -er '.source_commit' "$manifest")
 download "https://raw.githubusercontent.com/MetaCubeX/mihomo/$core_version/LICENSE" "$out/licenses/Mihomo-GPL-3.0.txt"
 download "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/$source_commit/LICENSE" "$out/licenses/MetaCubeX-meta-rules-dat-GPL-3.0.txt"
 cp "$manifest" packaging/macos/GeoData-NOTICE.txt "$out/licenses/"
-./scripts/validate-pinned-mihomo-geodata.sh "$out/ratash-mihomo" "$out/geodata"
+./scripts/validate-pinned-mihomo-geodata.sh "$out/ratash-mihomo" "$work/geodata"
+install -m 0644 "$work/geodata/Country.mmdb" "$work/geodata/GeoSite.dat" "$out/geodata/"
 cp packaging/linux/* "$out/"
 chmod -R u=rwX,go=rX "$out"
 chmod 0755 "$out/ratash" "$out/ratash-mihomo" "$out/desktop/Ratash" "$out/install.sh"

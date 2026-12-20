@@ -124,7 +124,11 @@ fn release_contract_pins_the_apple_silicon_installer_and_core_artifact() {
     );
     assert_eq!(
         package["geodata"]["files"],
-        serde_json::json!(["ASN.mmdb", "Country.mmdb", "GeoIP.dat", "GeoSite.dat"])
+        serde_json::json!(["Country.mmdb", "GeoSite.dat"])
+    );
+    assert_eq!(
+        package["geodata"]["on_demand"],
+        serde_json::json!(["ASN.mmdb", "GeoIP.dat"])
     );
     assert_eq!(package["internal_service"]["mode"], "__core-service");
     assert_eq!(
@@ -216,6 +220,14 @@ fn package_staging_contains_the_complete_installation_contract() {
         assert_eq!(mode(&path), 0o755, "unexpected mode for {}", path.display());
     }
 
+    for optional in ["ASN.mmdb", "GeoIP.dat"] {
+        assert!(
+            !stage
+                .join("payload/Library/Application Support/ratash/share/geodata")
+                .join(optional)
+                .exists()
+        );
+    }
     for asset in [
         "payload/Applications/Ratash.app/Contents/Info.plist",
         "payload/Applications/Ratash.app/Contents/Resources/nsh/bundle.nshc",
@@ -233,9 +245,7 @@ fn package_staging_contains_the_complete_installation_contract() {
         "payload/usr/local/share/ratash/licenses/Mihomo-NOTICE.txt",
         "payload/usr/local/share/ratash/licenses/MetaCubeX-meta-rules-dat-GPL-3.0.txt",
         "payload/usr/local/share/ratash/licenses/GeoData-NOTICE.txt",
-        "payload/Library/Application Support/ratash/share/geodata/ASN.mmdb",
         "payload/Library/Application Support/ratash/share/geodata/Country.mmdb",
-        "payload/Library/Application Support/ratash/share/geodata/GeoIP.dat",
         "payload/Library/Application Support/ratash/share/geodata/GeoSite.dat",
         "payload/Library/LaunchDaemons/io.ratash.core-runtime.plist",
         "scripts/preinstall",
@@ -371,9 +381,11 @@ fn postinstall_waits_for_a_booted_out_service_before_bootstrap() {
     assert!(script.contains("/bin/sleep 0.1"));
     assert!(script.contains("timed out waiting for the previous Core service to stop"));
     assert!(script.contains("GEODATA_ROOT=\"$SERVICE_ROOT/share/geodata\""));
-    assert!(script.contains(
-        "/bin/chmod 0644 \"$GEODATA_ROOT/ASN.mmdb\" \"$GEODATA_ROOT/Country.mmdb\" \"$GEODATA_ROOT/GeoIP.dat\" \"$GEODATA_ROOT/GeoSite.dat\""
-    ));
+    assert!(
+        script.contains(
+            "/bin/chmod 0644 \"$GEODATA_ROOT/Country.mmdb\" \"$GEODATA_ROOT/GeoSite.dat\""
+        )
+    );
 
     let uninstaller = fs::read_to_string(project_path("packaging/macos/uninstall.sh"))
         .expect("uninstaller should be readable");

@@ -33,6 +33,7 @@ pub(super) struct WireRequest {
     deny_unknown_fields
 )]
 pub(super) enum WireOperation {
+    GeoData(Option<crate::geodata::Needs>),
     OpenOwnerSession(WireOwnerSessionRequest),
     ApplyCandidate(WireApplyRequest),
     Status(WireProofRequest),
@@ -93,6 +94,7 @@ pub(super) enum WireOutcome {
     deny_unknown_fields
 )]
 pub(super) enum WireSuccess {
+    GeoData(bool),
     OwnerSession(WireOwnerSession),
     ApplyCandidate(WireApplyCandidateResult),
     Status(WireCoreRuntimeStatus),
@@ -202,6 +204,8 @@ pub(super) struct WireProofRequest {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct WireApplyRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) geo: Option<crate::geodata::updates::Selection>,
     pub(super) owner: WireOwnerSessionProof,
     pub(super) bundle: WireRuntimeBundle,
 }

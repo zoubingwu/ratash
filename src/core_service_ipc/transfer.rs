@@ -10,7 +10,7 @@ use crate::constants::{
 };
 use crate::core::{CoreRuntimeError, CoreRuntimeErrorKind, RuntimeBundle};
 use crate::digest::sha256_hex;
-use crate::geodata::GeoDataCatalog;
+use crate::geodata::updates::snapshot;
 use crate::production::{BUNDLED_GEODATA_PATH, BUNDLED_MIHOMO_PATH};
 use crate::service::RuntimeManifestV1;
 
@@ -121,6 +121,7 @@ pub(super) fn receive(
     reader: &mut impl Read,
     root: &Path,
     bundle: &RuntimeBundle,
+    geo: Option<&crate::geodata::updates::Selection>,
 ) -> Result<RuntimeBundle, CoreRuntimeError> {
     let pending = root.with_file_name(format!(".staging-{}", uuid::Uuid::new_v4()));
     let target = root.join(format!("generation-{:020}", bundle.generation.0));
@@ -161,8 +162,14 @@ pub(super) fn receive(
         if digest != bundle.mihomo_binary_sha256 {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        GeoDataCatalog::bundled()
-            .and_then(|data| data.stage_from(Path::new(BUNDLED_GEODATA_PATH), &pending))
+        let (dir, mut data) = snapshot(
+            Path::new(BUNDLED_GEODATA_PATH),
+            geo.and_then(|g| g.id.as_deref()),
+        )?;
+        if let Some(geo) = geo {
+            data.select(geo.needs);
+        }
+        data.stage_from(&dir, &pending)
             .map_err(|_| io::ErrorKind::InvalidData)?;
         fs::rename(&pending, &target)
     })();

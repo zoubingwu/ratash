@@ -234,6 +234,15 @@ pub struct Ratash;
 
 #[module]
 impl Ratash {
+    /// Refresh routing databases without restarting the current connection.
+    pub async fn refresh_geo_data() -> Result<bool, String> {
+        worker(|| {
+            ratash::production::refresh_installed_geo_data()
+                .map_err(|_| "Could not update Geo data. Try again later.".to_string())
+        })
+        .await
+    }
+
     /// Find a newer stable release compatible with this installation.
     pub async fn check_update(current: String) -> Result<Option<UpdateInfo>, String> {
         worker(move || update::check(&current)).await

@@ -19,6 +19,7 @@ pub fn canonicalize_configuration(value: Value) -> Value {
 }
 
 pub fn remove_v5_domain_recovery(configuration: &mut Value) {
+    configuration.as_mapping_mut().unwrap().remove("geox-url");
     configuration
         .as_mapping_mut()
         .expect("the configuration should be a mapping")

@@ -167,6 +167,7 @@ export function fixture(
     checkUpdate: async () => null,
     downloadUpdate: async () => {},
     installUpdate: async () => {},
+    refreshGeoData: async () => false,
     updateProgress: () => 0,
     clear: () => {},
     releaseWindowCaches: async () => {},
