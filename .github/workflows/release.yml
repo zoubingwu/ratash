@@ -377,12 +377,13 @@ jobs:
           existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
             jq -r --arg tag "$tag" '.[] | select(.tag_name == $tag) | .id')
           if [[ -z "$existing" ]]; then
-            gh release create "$tag" --verify-tag --draft --target "$RELEASE_SHA" --title "Ratash $VERSION" \
+            # The tag already pins the revision. A draft target is only for creating a new tag.
+            gh release create "$tag" --verify-tag --draft --title "Ratash $VERSION" \
               --generate-notes --notes "The Apple silicon installer is signed and notarized. Linux (x64 and ARM64) and Windows (x64) are unsigned previews. [Installation instructions](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_SHA/README.md#install-on-macos)"
           fi
           check_draft() {
-            gh release view "$tag" --json assets,isDraft,isPrerelease,targetCommitish >draft.json
-            jq -e --arg sha "$RELEASE_SHA" '.isDraft and (.isPrerelease | not) and .targetCommitish == $sha' draft.json
+            gh release view "$tag" --json assets,isDraft,isPrerelease,tagName >draft.json
+            jq -e --arg tag "$tag" '.isDraft and (.isPrerelease | not) and .tagName == $tag' draft.json
             check_tag
           }
           check_draft
