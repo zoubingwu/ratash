@@ -46,7 +46,7 @@
 ## Current Source Layout
 
 - `gui/App.tsx` is the Native Shell entry. `gui/src/shell.tsx` owns the window and navigation, `desktop.ts` owns the menu bar and shortcuts, and `model.ts` owns subscription lifetimes, stale state, and foreground intents.
-- `gui/src/proxies.tsx` presents Nodes in an adaptive, virtualized grid with shared pointer and keyboard selection. `list.ts` windows Nodes and Routing Rules. `profiles.tsx`, `rules.tsx`, `diagnostics.tsx`, and `settings.tsx` own their views.
+- `gui/src/proxies.tsx` presents Nodes in an adaptive, virtualized grid with shared pointer and keyboard selection. `places.tsx` maps display names to local artwork in `gui/assets/` without changing Node identities. `list.ts` windows Nodes and Routing Rules. `profiles.tsx`, `rules.tsx`, `diagnostics.tsx`, and `settings.tsx` own their views.
 - `gui/ext/ratash-native/` is a separate Cargo workspace. It bridges typed operations to the installed CLI and user IPC. `catalog.rs` filters bounded native catalogs and returns pages to JS. `status.rs` owns interruptible summary and connection subscriptions.
 - `gui/tests/` uses a fake foreground module for native AppKit interaction tests. `scripts/desktop-macos.sh check` runs these headlessly with the pinned Native Shell compiler. `scripts/desktop-macos.sh build` produces `target/desktop/Ratash.app`.
 
@@ -122,6 +122,7 @@
 - Rule mutations use complete, case-sensitive Rule Strings and the shared configuration transaction path.
 - Delay Probes cover the deduplicated Node set of the Active Profile only. Manual probes advance existing deadlines and individual requests get priority for up to one worker batch. Keep the last sample until a replacement arrives. Manual and scheduled Profile Refresh share the same bounded reservations through completion.
 - Desktop Node selections, Rule Mutations, and Delay Probes carry the displayed Runtime Generation. Check it under the Supervisor state lock before acting. The status summary subscription omits connection records before they enter subscriber queues.
+- A deliberate disconnect may retain the last Proxy Group in the open window for offline selection. A draft can be applied only after an explicit connect and a fresh status confirming the same Active Profile and Runtime Generation. Closing the window drops the catalog and any unsubmitted draft.
 - Expose Core proxies through a versioned projection with source-aware Node identities and explicit missing, ambiguous, and provider-unavailable states.
 - Keep queues, channels, buffers, histories, stream subscribers, task concurrency, and retry policies bounded.
 

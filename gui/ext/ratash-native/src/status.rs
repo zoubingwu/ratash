@@ -192,11 +192,11 @@ impl Overview {
         let tun = s.core.lifecycle == CoreLifecycle::Ready && s.tun.effective;
         let reason = s.tun.reason.map(|r| {
             match r {
-                TunReason::NoActiveProfile => "Add a subscription to enable TUN.",
+                TunReason::NoActiveProfile => "Add a subscription to connect.",
                 TunReason::PermissionDenied => {
-                    "TUN access was denied. Check the installed Ratash service."
+                    "Network access was denied. Check the installed Ratash service."
                 }
-                TunReason::Unsupported => "This system does not support TUN.",
+                TunReason::Unsupported => "This system does not support network capture.",
                 TunReason::CoreUnavailable => "The Mihomo Core is unavailable.",
             }
             .to_owned()

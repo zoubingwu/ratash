@@ -2,7 +2,58 @@ import { appInfo, Scroll, signal, Text, View } from "nsh";
 import { Application } from "nsh/desktop";
 import { stateLabel } from "./desktop";
 import { errorText, type WithModel } from "./model";
-import { colors, Field, Header, Mark, Message, row, Toggle } from "./ui";
+import { centered, colors, ellipsis, Header, Mark, Message, row, surface, Toggle } from "./ui";
+
+function Information(props: { label: string; value: string; color?: string }) {
+  return (
+    <View style={{ ...row, height: 37, gap: 16 }}>
+      <Text style={{ fontSize: 14, color: colors().ink }}>{props.label}</Text>
+      <Text
+        style={{ ...ellipsis, flex: 1, textAlign: "right", fontSize: 13, color: props.color ?? colors().muted }}
+      >
+        {props.value}
+      </Text>
+    </View>
+  );
+}
+
+function Appearance(props: WithModel) {
+  const { model } = props;
+  return (
+    <View style={{ ...row, height: 47 }}>
+      <Text style={{ flex: 1, fontSize: 14, color: colors().ink }}>Appearance</Text>
+      <View style={{ ...row, borderRadius: 11, padding: 3, backgroundColor: colors().panel }}>
+        {(["system", "light", "dark"] as const).map((scheme) => (
+          <View
+            role="button"
+            focusable
+            accessibilityState={{ selected: model.appearance() === scheme }}
+            onPress={() => model.appearance.set(scheme)}
+            focusVisibleStyle={{ outlineWidth: 2, outlineColor: colors().blue }}
+            style={{
+              ...centered,
+              width: 65,
+              height: 25,
+              borderRadius: 8,
+              backgroundColor: model.appearance() === scheme ? colors().surface : "transparent",
+              boxShadow: model.appearance() === scheme ? "0 1px 4px " + colors().shadow : "none",
+            }}
+          >
+            <Text
+              style={{
+                fontSize: 12.5,
+                fontWeight: 530,
+                color: model.appearance() === scheme ? colors().ink : colors().secondary,
+              }}
+            >
+              {scheme.charAt(0).toUpperCase() + scheme.slice(1)}
+            </Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
 
 function Preference(props: {
   label: string;
@@ -11,7 +62,7 @@ function Preference(props: {
   change: (next: boolean) => void;
 }) {
   return (
-    <View style={{ ...row, height: 48 }}>
+    <View style={{ ...row, height: 45, borderTopWidth: 0.5, borderTopColor: colors().line }}>
       <Text style={{ flex: 1, fontSize: 14, color: colors().ink }}>{props.label}</Text>
       <Toggle label={props.label} checked={props.checked} disabled={props.disabled} change={props.change} />
     </View>
@@ -39,38 +90,54 @@ export function Settings(props: WithModel) {
   void checkLogin();
   return (
     <View style={{ flex: 1 }}>
-      <Header title="Settings" />
-      <Scroll style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 27, paddingBottom: 30 }}>
-        <Preference
-          label="Open Ratash at login"
-          checked={login()}
-          disabled={saving()}
-          change={(value) => void checkLogin(value)}
-        />
-        {!!issue() && <Message text={issue()} />}
-        <Preference
-          label="Show transfer speeds in the menu bar"
-          checked={model.speed()}
-          change={model.speed.set}
-        />
-        <View
+      <Header model={model} title="Settings" />
+      <Scroll style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 22, paddingBottom: 24 }}>
+        <View style={{ ...surface(), paddingHorizontal: 16, paddingVertical: 4 }}>
+          <Appearance model={model} />
+          <Preference
+            label="Open at login"
+            checked={login()}
+            disabled={saving()}
+            change={(value) => void checkLogin(value)}
+          />
+          {!!issue() && <Message text={issue()} />}
+          <Preference label="Menu bar speeds" checked={model.speed()} change={model.speed.set} />
+          <Preference
+            label="Sidebar traffic"
+            checked={model.showTraffic()}
+            change={(value) => {
+              model.showTraffic.set(value);
+              if (!value) model.history.set([]);
+            }}
+          />
+        </View>
+        <Text
           style={{
-            marginTop: 14,
-            borderTopColor: colors().line,
-            borderTopWidth: 1,
-            paddingVertical: 24,
-            gap: 15,
+            marginTop: 20,
+            marginLeft: 4,
+            marginBottom: 9,
+            color: colors().ink,
+            fontSize: 16,
+            fontWeight: 620,
           }}
         >
-          <Text style={{ color: colors().ink, fontSize: 16, fontWeight: 600 }}>Network status</Text>
-          <Field label="Supervisor" value={model.live() ? model.status()!.supervisor : stateLabel(model)} />
-          <Field label="Mihomo" value={model.live() ? model.status()!.core : "Unavailable"} />
-          <Field
-            label="TUN"
-            value={model.online() ? "Active" : model.live() ? "Inactive" : "Unknown"}
+          Network
+        </Text>
+        <View style={{ ...surface(), paddingHorizontal: 16, paddingVertical: 6 }}>
+          <Information label="Profile" value={model.live() ? model.status()?.profile || "None" : "—"} />
+          <Information
+            label="Supervisor"
+            value={
+              model.live() ? model.status()!.supervisor : model.link() === "stopped" ? "Stopped" : "Unavailable"
+            }
+          />
+          <Information label="Mihomo" value={model.live() ? model.status()!.core : "Unavailable"} />
+          <Information label="Routing" value="Rule" />
+          <Information
+            label="Connection"
+            value={model.link() === "stale" ? "Unknown" : stateLabel(model)}
             color={model.online() ? colors().green : undefined}
           />
-          <Field label="Routing" value="Rule" />
           {model.live() && model.status()?.reason && <Message warning text={model.status()!.reason!} />}
           {model.live() && !!model.status()?.health.length && (
             <Message
@@ -82,20 +149,20 @@ export function Settings(props: WithModel) {
             />
           )}
           {model.live() && model.status()?.recovery !== "NotRequired" && (
-            <Field label="Recovery" value={model.status()!.recovery} />
+            <Information label="Recovery" value={model.status()!.recovery} />
           )}
           {!model.live() && model.link() !== "stopped" && !!model.connectError() && (
             <Message text={model.connectError()} retry={model.retry} />
           )}
         </View>
-        <View style={{ ...row, paddingTop: 16, borderTopColor: colors().line, borderTopWidth: 1, gap: 9 }}>
+        <View style={{ ...row, paddingTop: 20, paddingLeft: 4, gap: 10 }}>
           <Mark size={38} />
           <View style={{ gap: 3 }}>
             <Text style={{ color: colors().ink, fontSize: 14, fontWeight: 600 }}>
               {"Ratash " + (appInfo().version ?? "")}
             </Text>
             <Text style={{ color: colors().muted, fontSize: 12 }}>
-              Closing or quitting the app leaves TUN running.
+              Closing or quitting Ratash keeps the connection active.
             </Text>
           </View>
         </View>

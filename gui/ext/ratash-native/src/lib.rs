@@ -19,7 +19,7 @@ use ratash::ipc_runtime::IpcClient;
 use ratash::production::ProductionApplicationClient;
 use ratash::rule::{RuleString, parse_rule};
 
-use catalog::{Catalog, NodePage, RulePage};
+use catalog::{Catalog, NodeFilter, NodePage, RulePage};
 use status::{Connection, Overview, Watch};
 
 #[native_module("ratash-native")]
@@ -242,13 +242,17 @@ impl Ratash {
         worker(move || Watch::next(subscription, ipc()?.as_ref())).await
     }
 
-    /// Release the previous page's cached lists and interrupt its local reads.
-    pub fn clear() {
-        let previous = std::mem::take(
-            &mut *DETAILS
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        );
+    /// Interrupt page reads. Only a visible window may keep its last Node catalog.
+    pub fn clear(keep_nodes: bool) {
+        let mut active = DETAILS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut next = Details::default();
+        if keep_nodes {
+            next.catalog = active.catalog.retain_nodes();
+        }
+        let previous = std::mem::replace(&mut *active, Arc::new(next));
+        drop(active);
         previous.cancel.cancel();
     }
 
@@ -309,13 +313,12 @@ impl Ratash {
     pub async fn nodes(
         revision: String,
         group: String,
-        query: String,
-        by_delay: bool,
+        filter: NodeFilter,
         offset: usize,
         reload: bool,
     ) -> Result<NodePage, String> {
         let page = details();
-        worker(move || page.nodes(revision, group, query, by_delay, offset, reload)).await
+        worker(move || page.nodes(revision, group, filter, offset, reload)).await
     }
 
     /// Search the complete ordered Local Rule Set.

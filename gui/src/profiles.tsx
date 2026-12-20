@@ -3,7 +3,7 @@ import { Input } from "nsh/base";
 import type { Profile } from "ratash-native";
 import { Icon } from "./icons";
 import { dateTime, errorText, type WithModel } from "./model";
-import { Actions, Button, colors, ellipsis, Empty, Header, Message, row, Sheet } from "./ui";
+import { Actions, Button, centered, colors, ellipsis, Empty, Header, Message, row, Sheet, surface } from "./ui";
 
 function AddProfile(props: WithModel & { close: () => void }) {
   const { model, close } = props;
@@ -51,8 +51,8 @@ function AddProfile(props: WithModel & { close: () => void }) {
       />
       {first && (
         <Text style={{ color: colors().secondary, fontSize: 13, lineHeight: 19 }}>
-          Ratash will use this profile’s rules to route system traffic and DNS through TUN. You can stop TUN
-          from the menu bar.
+          Adding this subscription connects Ratash and routes system traffic and DNS through its rules. You can
+          disconnect from the menu bar.
         </Text>
       )}
       {!!error() && <Message text={error()} />}
@@ -60,7 +60,7 @@ function AddProfile(props: WithModel & { close: () => void }) {
         <Button
           primary
           id="confirm-add"
-          label={model.busy() ? "Validating…" : first ? "Add and enable TUN" : "Add profile"}
+          label={model.busy() ? "Validating…" : first ? "Add and connect" : "Add profile"}
           onPress={() => void save()}
           disabled={model.busy() || !url().trim()}
         />
@@ -74,10 +74,7 @@ export function Welcome(props: WithModel) {
   const adding = signal(false);
   return (
     <View style={{ flex: 1 }} desktop={{ windowDrag: true }}>
-      <Empty
-        title="Add your first subscription"
-        detail="TUN is off. Import a Clash subscription to start using Ratash."
-      >
+      <Empty title="Add your first subscription" detail="Import a Clash subscription to connect with Ratash.">
         <Button
           primary
           icon="plus"
@@ -133,12 +130,12 @@ export function Profiles(props: WithModel) {
   }
   return (
     <View style={{ flex: 1 }}>
-      <Header title="Profiles" badge={String(profiles().length)}>
+      <Header model={model} title="Profiles" badge={String(profiles().length)}>
         <Button
           primary
           icon="plus"
           id="add-profile"
-          label="Add subscription"
+          label="Add profile"
           onPress={() => adding.set(true)}
           disabled={model.busy()}
         />
@@ -151,21 +148,37 @@ export function Profiles(props: WithModel) {
       <List
         each={profiles()}
         keyExtractor={(p) => p.id}
-        style={{ flex: 1, marginHorizontal: 25 }}
-        estimatedItemSize={110}
+        style={{ flex: 1, marginHorizontal: 18 }}
+        contentStyle={{ gap: 10, paddingHorizontal: 4, paddingTop: 2, paddingBottom: 20 }}
+        estimatedItemSize={95}
       >
         {(item) => (
-          <View style={{ gap: 8, paddingVertical: 16, borderTopColor: colors().line, borderTopWidth: 1 }}>
+          <View style={{ ...surface(), gap: 6, paddingVertical: 13, paddingHorizontal: 16 }}>
             <View style={{ ...row, gap: 10 }}>
-              <Icon name="profiles" color={item().active ? colors().blue : colors().muted} size={20} />
+              <View
+                style={{ ...centered, width: 33, height: 33, backgroundColor: colors().wash, borderRadius: 10 }}
+              >
+                <Icon name="profiles" color={colors().blue} size={19} />
+              </View>
               <Text style={{ ...ellipsis, fontSize: 16, fontWeight: 610, color: colors().ink, flexShrink: 1 }}>
                 {item().name}
               </Text>
-              {item().active && (
-                <Text style={{ color: colors().green, fontSize: 12, fontWeight: 600 }}>Active</Text>
-              )}
               <View style={{ flex: 1 }} />
-              {!item().active && (
+              {item().active ? (
+                <View
+                  style={{
+                    ...row,
+                    gap: 4,
+                    borderRadius: 12,
+                    paddingHorizontal: 10,
+                    height: 24,
+                    backgroundColor: colors().fast + "18",
+                  }}
+                >
+                  <Icon name="check" color={colors().green} size={13} weight={2.7} />
+                  <Text style={{ color: colors().green, fontSize: 12, fontWeight: 600 }}>Active</Text>
+                </View>
+              ) : (
                 <Button
                   small
                   label="Activate"
@@ -175,9 +188,10 @@ export function Profiles(props: WithModel) {
               )}
               <Button
                 small
+                quiet
                 icon="refresh"
                 disabled={model.busy()}
-                label={changing(item().id) ? "Refreshing…" : "Refresh"}
+                hint={changing(item().id) ? "Refreshing…" : "Refresh " + item().name}
                 onPress={() => void model.run({ kind: "refreshProfile", id: item().id })}
               />
               {!item().active && (
@@ -195,10 +209,10 @@ export function Profiles(props: WithModel) {
                 />
               )}
             </View>
-            <Text style={{ ...ellipsis, marginLeft: 30, fontSize: 13, color: colors().secondary }}>
+            <Text style={{ ...ellipsis, marginLeft: 43, fontSize: 13, color: colors().secondary }}>
               {item().url}
             </Text>
-            <Text style={{ marginLeft: 30, fontSize: 12, color: colors().muted }}>
+            <Text style={{ marginLeft: 43, fontSize: 12, color: colors().muted }}>
               {"Updated " + dateTime(item().updated) + "    ·    Next refresh " + dateTime(item().next)}
             </Text>
             {!!item().error && <Message text={item().error ?? ""} />}

@@ -1,5 +1,6 @@
 //! Keep full catalogs in the native client. Only the requested window crosses into JS.
-use std::sync::Mutex;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 
 use nsh_core::prelude::JsObject;
 use ratash::application::{
@@ -7,15 +8,29 @@ use ratash::application::{
     ProxyGroupSummary, ProxyMemberKind, ProxyNodeSource,
 };
 
-use super::{Details, Op, Output, UNEXPECTED};
+use super::{CANCELLED, Details, Op, Output, UNEXPECTED};
 
 const PAGE: usize = 96;
 
 #[derive(Default)]
 pub struct Catalog {
-    nodes: Mutex<Option<Nodes>>,
-    refresh_nodes: Mutex<()>,
+    nodes: Arc<NodeCache>,
     rules: Mutex<Option<Rules>>,
+}
+
+#[derive(Default)]
+struct NodeCache {
+    snapshot: Mutex<Option<Nodes>>,
+    refresh: Mutex<()>,
+}
+
+impl Catalog {
+    pub fn retain_nodes(&self) -> Self {
+        Self {
+            nodes: self.nodes.clone(),
+            ..Self::default()
+        }
+    }
 }
 
 struct Nodes {
@@ -27,10 +42,17 @@ struct Nodes {
 }
 
 struct NodeOrder {
-    query: String,
-    by_delay: bool,
+    filter: NodeFilter,
     indices: Vec<usize>,
     selected: Option<usize>,
+}
+
+#[derive(Clone, PartialEq, JsObject)]
+pub struct NodeFilter {
+    query: String,
+    order: String,
+    favorites: Option<Vec<String>>,
+    cached: bool,
 }
 
 struct Rules {
@@ -81,8 +103,7 @@ pub struct NodePage {
     groups: Vec<Group>,
     rows: Vec<Node>,
     total: usize,
-    selected: Option<String>,
-    selected_id: Option<String>,
+    selected: Option<Node>,
     selected_index: Option<usize>,
 }
 
@@ -108,15 +129,15 @@ impl Details {
         &self,
         revision: String,
         group: String,
-        query: String,
-        by_delay: bool,
+        mut filter: NodeFilter,
         offset: usize,
         reload: bool,
     ) -> Result<NodePage, String> {
+        filter.query = filter.query.trim().to_lowercase();
+        let catalog = &self.catalog.nodes;
         let cached_page = || {
-            let mut cache = self
-                .catalog
-                .nodes
+            let mut cache = catalog
+                .snapshot
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             cache
@@ -125,16 +146,20 @@ impl Details {
                     data.revision == revision
                         && (group.is_empty() || data.group.id == group || data.group.name == group)
                 })
-                .map(|data| data.page(&query, by_delay, offset))
+                .map(|data| data.page(&filter, offset))
         };
+        // Only an explicitly disconnected window can browse its last group.
+        // A cache miss must never open a connection to the Supervisor.
+        if filter.cached {
+            return cached_page().ok_or_else(|| "Reconnect to reload these nodes.".to_owned());
+        }
         // Search and scroll the previous snapshot while a complete IPC refresh
         // is in progress. Only one worker may replace the native snapshot.
         if !reload && let Some(page) = cached_page() {
             return Ok(page);
         }
-        let _writer = self
-            .catalog
-            .refresh_nodes
+        let _writer = catalog
+            .refresh
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !reload && let Some(page) = cached_page() {
@@ -206,12 +231,15 @@ impl Details {
                 .collect(),
             rows,
         };
-        let page = nodes.page(&query, by_delay, offset);
-        *self
-            .catalog
-            .nodes
+        let page = nodes.page(&filter, offset);
+        let mut snapshot = catalog
+            .snapshot
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(nodes);
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if self.cancel.is_cancelled() {
+            return Err(CANCELLED.into());
+        }
+        *snapshot = Some(nodes);
         Ok(page)
     }
 
@@ -270,22 +298,38 @@ impl Details {
 }
 
 impl Nodes {
-    fn page(&mut self, query: &str, by_delay: bool, offset: usize) -> NodePage {
-        let query = query.trim().to_lowercase();
+    fn page(&mut self, filter: &NodeFilter, offset: usize) -> NodePage {
         let rows = &self.rows;
         // Keep one ordering per snapshot. Scrolling should only clone a page.
-        if self
-            .order
-            .as_ref()
-            .is_some_and(|o| o.query != query || o.by_delay != by_delay)
-        {
+        if self.order.as_ref().is_some_and(|o| o.filter != *filter) {
             self.order = None;
         }
         let order = self.order.get_or_insert_with(|| {
+            let favorites = filter
+                .favorites
+                .as_ref()
+                .map(|ids| ids.iter().collect::<HashSet<_>>());
             let mut indices: Vec<_> = (0..rows.len())
-                .filter(|&i| rows[i].0.contains(&query))
+                .filter(|&i| {
+                    let (text, row) = &rows[i];
+                    text.contains(&filter.query)
+                        && favorites
+                            .as_ref()
+                            .is_none_or(|ids| row.id.as_ref().is_some_and(|id| ids.contains(id)))
+                })
                 .collect();
-            if by_delay {
+            if filter.order == "Name" {
+                // Sort by the title beside the flag, not the regional indicator.
+                indices.sort_by_cached_key(|&i| {
+                    rows[i]
+                        .1
+                        .name
+                        .trim_start()
+                        .trim_start_matches(|c| ('\u{1f1e6}'..='\u{1f1ff}').contains(&c))
+                        .trim_start()
+                        .to_lowercase()
+                });
+            } else if filter.order == "Latency" {
                 indices.sort_by_key(|&i| {
                     let row = &rows[i].1;
                     (
@@ -298,8 +342,7 @@ impl Nodes {
             }
             let selected = indices.iter().position(|&i| rows[i].1.selected);
             NodeOrder {
-                query,
-                by_delay,
+                filter: filter.clone(),
                 indices,
                 selected,
             }
@@ -326,8 +369,7 @@ impl Nodes {
                 .take(PAGE)
                 .map(|&i| rows[i].1.clone())
                 .collect(),
-            selected: selected.map(|n| n.name.clone()),
-            selected_id: selected.and_then(|n| n.id.clone()),
+            selected: selected.cloned(),
             selected_index: order.selected,
         }
     }

@@ -1,9 +1,13 @@
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
-import type { Action, Group, Overview, RatashModule } from "ratash-native";
+import type { Action, Group, Node, Overview, RatashModule } from "ratash-native";
 
 export const pages = ["Proxies", "Profiles", "Rules", "Connections", "Logs", "Settings"] as const;
 export type Page = (typeof pages)[number];
-export type Recent = { profile: string; group: string; groupId: string; id: string; name: string };
+export type Favorite = { profile: string; groupId: string; id: string };
+export type Recent = Favorite & { group: string; name: string };
+export type Appearance = "system" | "light" | "dark";
+type Catalog = { session: string; profile: string; generation: string; group: Group };
+type Choice = Catalog & { node: Node };
 export type Link = "connecting" | "live" | "offline" | "stale" | "stopped";
 
 export function errorText(error: unknown) {
@@ -27,6 +31,13 @@ export function clock(ms?: number | null) {
     .join(":");
 }
 
+function duration(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
+}
+
 export function dateTime(ms?: number | null) {
   if (!ms) return "—";
   const date = new Date(ms);
@@ -37,6 +48,13 @@ export function dateTime(ms?: number | null) {
 export function desktop(port: RatashModule) {
   const page = signal<Page>("Proxies");
   const visible = signal(true);
+  const sidebar = signal(true);
+  const appearance = signal<Appearance>("system");
+  const showTraffic = signal(true);
+  const favorites = signal<Favorite[]>([]);
+  const catalog = signal<Catalog | null>(null);
+  const choice = signal<Choice | null>(null);
+  let onConnect: Choice | null = null;
   const status = signal<Overview | null>(null);
   const link = signal<Link>("connecting");
   const pending = signal<Action | null>(null);
@@ -49,6 +67,9 @@ export function desktop(port: RatashModule) {
   const recent = signal<Recent[]>([]);
   const live = computed(() => link() === "live");
   const online = computed(() => live() && !!status()?.tun);
+  const connectedAt = signal(0);
+  const elapsed = computed(() => (online() ? duration(status()!.sampledAt - connectedAt()) : ""));
+  const browsing = computed(() => link() === "stopped" && !!catalog());
   const profile = computed(() => status()?.profileId ?? "");
   const revision = computed(() => status()?.generation ?? "");
   const session = computed(() => status()?.session ?? "");
@@ -70,6 +91,10 @@ export function desktop(port: RatashModule) {
       if (!valid) return;
       clearTimeout(deadline);
       subscription = port.watch(full);
+      if (onConnect) {
+        onConnect = null;
+        error.set("Could not confirm the connection. Check the selected node before continuing.");
+      }
       batch(() => {
         if (link() !== "stopped") link.set(status() ? "stale" : "offline");
         connectError.set(reason);
@@ -93,14 +118,35 @@ export function desktop(port: RatashModule) {
           }
           delay = 500;
           batch(() => {
+            if (next.tun && (!status()?.tun || status()?.session !== next.session)) {
+              connectedAt.set(next.sampledAt);
+            }
             if (status()?.session !== next.session) history.set([]);
-            if (visible() && next.trafficLive && status()?.sampledAt !== next.sampledAt) {
+            if (visible() && showTraffic() && next.trafficLive && status()?.sampledAt !== next.sampledAt) {
               history.update((values) => [...values.slice(-44), { up: next.upload, down: next.download }]);
             }
             status.set(next);
             link.set("live");
+            choice.set(null);
             connectError.set("");
           });
+          // A selection made while disconnected belongs only to an explicit
+          // Connect action and the exact configuration the user was viewing.
+          if (onConnect) {
+            const draft = onConnect;
+            onConnect = null;
+            if (
+              next.tun &&
+              draft.profile === next.profileId &&
+              draft.generation === next.generation &&
+              draft.node.id &&
+              !busy()
+            ) {
+              void select(draft.group, draft.node.id, draft.node.name, draft.generation);
+            } else {
+              error.set("The connection changed. Select the node again.");
+            }
+          }
         }
       } catch (e) {
         if (valid && subscription === id) disconnect(errorText(e));
@@ -117,13 +163,25 @@ export function desktop(port: RatashModule) {
 
   effect(() => {
     page();
-    session();
-    revision();
-    visible();
-    port.clear();
+    const owner = session();
+    const generation = revision();
+    const open = visible();
+    untracked(() => {
+      const last = catalog();
+      const keep =
+        open &&
+        !!last &&
+        (link() === "stopped" ||
+          (owner === last.session && generation === last.generation && profile() === last.profile));
+      port.clear(keep);
+      if (!keep) {
+        catalog.set(null);
+        choice.set(null);
+      }
+    });
   });
 
-  cleanup(() => port.clear());
+  cleanup(() => port.clear(false));
 
   effect(() => {
     if (visible()) return;
@@ -152,11 +210,13 @@ export function desktop(port: RatashModule) {
       onError("Wait for the Supervisor to reconnect.");
       return false;
     }
+    const draft = action.kind === "start" && browsing() ? choice() : null;
     pending.set(action);
     error.set("");
     try {
       await port.run(action);
       if (action.kind === "stop" || action.kind === "start" || action.kind === "restart") {
+        onConnect = draft;
         batch(() => {
           status.set(null);
           history.set([]);
@@ -193,6 +253,14 @@ export function desktop(port: RatashModule) {
     port,
     page,
     visible,
+    sidebar,
+    appearance,
+    showTraffic,
+    favorites,
+    catalog,
+    choice,
+    browsing,
+    elapsed,
     status,
     link,
     pending,

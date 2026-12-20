@@ -5,15 +5,16 @@ import { searchField, windowed } from "./list";
 import { errorText, type WithModel } from "./model";
 import {
   Actions,
-  Band,
+  listPanel,
+  listRow,
   Button,
   colors,
-  Column,
   ellipsis,
   Empty,
   Field,
   figures,
   Header,
+  Hint,
   Message,
   row,
   Search,
@@ -167,7 +168,7 @@ export function Rules(props: WithModel) {
   }
   return (
     <View style={{ flex: 1 }}>
-      <Header title="Rules" badge={String(data.length())}>
+      <Header model={model} title="Rules" badge={String(data.length())}>
         <Search {...search} placeholder="Search rules" />
         <Button
           icon="plus"
@@ -183,18 +184,12 @@ export function Rules(props: WithModel) {
           <Message text={data.error()} retry={model.refresh} />
         </View>
       )}
-      <Band>
-        <Column label="#" width={50} pad={8} />
-        <Column label="Match" grow={2} />
-        <Column label="Target" />
-        <View style={{ width: 89 }} />
-      </Band>
       {!data.length() && !data.loading() && !data.error() ? (
         <Empty icon="rules" title={search.query() ? "No matching rules" : "No local rules"} />
       ) : (
         <List<number>
           each={data.source()}
-          style={{ flex: 1, marginHorizontal: 16 }}
+          style={listPanel(data.length(), 54)}
           ref={data.bind}
           estimatedItemSize={54}
           testID="rules"
@@ -203,21 +198,18 @@ export function Rules(props: WithModel) {
           {(index) => {
             const rule = computed(() => data.row(index()));
             return (
-              <View
-                style={{ ...row, height: 54, paddingHorizontal: 9, borderRadius: 7 }}
-                hoverStyle={{ backgroundColor: colors().panel }}
-              >
-                <Text style={{ ...figures, width: 50, paddingLeft: 8, fontSize: 12, color: colors().muted }}>
+              <View style={listRow(54)} hoverStyle={{ backgroundColor: colors().panel }}>
+                <Text style={{ ...figures, width: 45, paddingLeft: 1, fontSize: 12, color: colors().muted }}>
                   {(rule()?.index ?? index()) + 1}
                 </Text>
                 <View
                   style={{ flex: 2, minWidth: 0, gap: 3, paddingRight: 12 }}
-                  tooltip={<Text>{rule()?.text}</Text>}
+                  tooltip={<Hint text={rule()?.text ?? ""} />}
                 >
-                  <Text style={{ ...ellipsis, fontSize: 14, color: colors().ink, fontWeight: 520 }}>
-                    {rule()?.value || rule()?.kind}
+                  <Text style={{ ...ellipsis, fontSize: 14, color: colors().ink, fontWeight: 570 }}>
+                    {rule()?.kind === "MATCH" ? "All traffic" : rule()?.value || rule()?.kind}
                   </Text>
-                  {!!rule()?.value && (
+                  {!!rule()?.kind && (
                     <Text style={{ ...ellipsis, fontSize: 11, color: colors().muted }}>{rule()?.kind}</Text>
                   )}
                 </View>
@@ -265,11 +257,9 @@ export function Rules(props: WithModel) {
       <Text
         style={{
           paddingHorizontal: 26,
-          paddingVertical: 12,
+          paddingBottom: 16,
           fontSize: 12,
           color: colors().muted,
-          borderTopColor: colors().line,
-          borderTopWidth: 1,
         }}
       >
         Local rules replace subscription rules. The first match wins.

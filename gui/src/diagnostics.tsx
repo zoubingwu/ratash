@@ -1,13 +1,14 @@
 import { cleanup, Clipboard, computed, effect, List, Scroll, signal, Text, untracked, View } from "nsh";
 import { Menu } from "nsh/desktop";
 import type { Connection, LogLine } from "ratash-native";
+import { Icon } from "./icons";
 import { bytes, clock, dateTime, errorText, type WithModel } from "./model";
 import { searchField } from "./list";
 import {
-  Band,
+  listPanel,
+  listRow,
   Button,
   colors,
-  Column,
   ellipsis,
   Empty,
   Field,
@@ -77,7 +78,7 @@ export function Connections(props: WithModel) {
   });
   return (
     <View style={{ flex: 1 }}>
-      <Header title="Connections" badge={String(model.status()?.count ?? 0)}>
+      <Header model={model} title="Connections" badge={String(model.status()?.count ?? 0)}>
         <Search {...search} width={246} placeholder="Search destination, rule, chain" />
       </Header>
       {(!model.status()?.connectionsLive || !!error()) && (
@@ -85,19 +86,13 @@ export function Connections(props: WithModel) {
           <Message warning text={error() || "Connection data is not live."} />
         </View>
       )}
-      <Band>
-        <Column label="Destination" grow={1.3} pad={8} />
-        <Column label="Rule and route" />
-        <Column label="Down" width={82} end />
-        <Column label="Up" width={82} end />
-      </Band>
       {rows().length ? (
         <List
           each={rows()}
           testID="connections"
           keyExtractor={(r) => r.id}
           estimatedItemSize={56}
-          style={{ flex: 1, marginHorizontal: 16 }}
+          style={listPanel(rows().length, 56)}
         >
           {(item) => (
             <View
@@ -105,30 +100,31 @@ export function Connections(props: WithModel) {
               focusable
               testID={"flow-" + item().id}
               onPress={() => detail.set(item())}
-              style={{ ...row, height: 56, paddingHorizontal: 9, borderRadius: 8 }}
+              style={listRow(56)}
               hoverStyle={{ backgroundColor: colors().panel }}
             >
-              <View style={{ flex: 1.3, minWidth: 0, gap: 4, paddingLeft: 8, paddingRight: 12 }}>
-                <Text style={{ ...ellipsis, color: colors().ink, fontSize: 14, fontWeight: 540 }}>
-                  {item().destination || "Unknown"}
+              <View style={{ flex: 1, minWidth: 0, gap: 4, paddingRight: 12 }}>
+                <Text style={{ ...ellipsis, color: colors().ink, fontSize: 14, fontWeight: 560 }}>
+                  {item().destination || item().address || "Unknown"}
                 </Text>
                 <Text style={{ ...ellipsis, fontSize: 12, color: colors().muted }}>
-                  {item().network.toUpperCase() + "  " + item().address}
+                  {[item().network.toUpperCase(), item().rule, item().chain].filter(Boolean).join("  ·  ")}
                 </Text>
               </View>
-              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-                <Text style={{ ...ellipsis, fontSize: 13, color: colors().secondary }}>
-                  {item().rule || "—"}
-                </Text>
-                <Text style={{ ...ellipsis, fontSize: 12, color: colors().muted }}>{item().chain || "—"}</Text>
-              </View>
-              {[item().download, item().upload].map((value) => (
-                <Text
-                  style={{ ...figures, width: 82, fontSize: 12, color: colors().secondary, textAlign: "right" }}
-                >
-                  {bytes(value)}
-                </Text>
+              {(["download", "upload"] as const).map((key) => (
+                <View style={{ ...row, width: 99, gap: 4 }}>
+                  <Icon
+                    name={key}
+                    size={14}
+                    weight={2.4}
+                    color={key === "download" ? colors().primary : colors().cyan}
+                  />
+                  <Text style={{ ...figures, fontSize: 12, color: colors().secondary }}>
+                    {bytes(item()[key])}
+                  </Text>
+                </View>
               ))}
+              <Icon name="next" size={14} color={colors().muted} />
             </View>
           )}
         </List>
@@ -253,7 +249,7 @@ export function Logs(props: WithModel) {
   }
   return (
     <View style={{ flex: 1 }}>
-      <Header title="Logs">
+      <Header model={model} title="Logs">
         <Search {...search} width={182} placeholder="Search logs" />
         <Button label={level()} icon="down" id="level" onPress={chooseLevel} />
         <Button
@@ -272,28 +268,23 @@ export function Logs(props: WithModel) {
           />
         </View>
       )}
-      <Band>
-        <Column width={85} pad={7} label="Time" />
-        <Column width={63} label="Level" />
-        <Column label="Message" />
-      </Band>
       {filtered().length ? (
         <List
           each={filtered()}
           keyExtractor={(l) => l.id}
           testID="logs"
           estimatedItemSize={40}
-          style={{ flex: 1, marginHorizontal: 16 }}
+          style={listPanel(filtered().length, 40)}
         >
           {(line) => (
             <View
               role="button"
               testID={"log-" + line().id}
               onPress={() => selected.set(line())}
-              style={{ ...row, height: 40, borderRadius: 7, paddingHorizontal: 9 }}
+              style={listRow(40)}
               hoverStyle={{ backgroundColor: colors().panel }}
             >
-              <Text style={{ ...figures, width: 85, paddingLeft: 7, fontSize: 12, color: colors().muted }}>
+              <Text style={{ ...figures, width: 85, fontSize: 12, color: colors().muted }}>
                 {clock(line().time)}
               </Text>
               <Text style={{ width: 63, fontSize: 11, fontWeight: 650, color: shade(line().level) }}>

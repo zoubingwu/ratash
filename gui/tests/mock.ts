@@ -117,7 +117,7 @@ export function fixture(
   options: { empty?: boolean; stopped?: boolean; scale?: boolean; rejected?: boolean } = {},
 ): RatashModule {
   let profiles = options.empty ? [] : [profile("work", "Work", true), profile("home", "Personal", false)];
-  const nodes = Array.from({ length: options.scale ? 10000 : 12 }, (_, i) => node(i));
+  const nodes = Array.from({ length: options.scale ? 10000 : places.length }, (_, i) => node(i));
   if (!options.scale) {
     nodes[9] = { ...nodes[9], name: "DIRECT", kind: "Direct", delay: null, tested: null, canTest: false };
     nodes[10] = { ...nodes[10], issue: "Unavailable", failed: true, delay: null };
@@ -225,18 +225,26 @@ export function fixture(
           break;
       }
     },
-    nodes: async (_, id, query, sort, offset) => {
+    nodes: async (_, id, { query, order, favorites, cached }, offset) => {
+      if (!running && !cached) throw new Error("Supervisor unavailable");
       const group = groups.find((g) => g.id === id) ?? groups[0];
-      const rows = nodes.filter((n) => (n.name + " " + n.kind).toLowerCase().includes(query.toLowerCase()));
-      if (sort) rows.sort((a, b) => a.delay! - b.delay!);
+      const rows = nodes.filter(
+        (n) =>
+          (!favorites || favorites.includes(n.id!)) &&
+          (n.name + " " + n.kind).toLowerCase().includes(query.toLowerCase()),
+      );
+      if (order === "Latency") rows.sort((a, b) => a.delay! - b.delay!);
+      if (order === "Name") {
+        const title = (n: Node) => n.name.replace(/^\s*[\u{1f1e6}-\u{1f1ff}]{2}\s*/u, "").toLowerCase();
+        rows.sort((a, b) => title(a).localeCompare(title(b)));
+      }
       const selected = nodes.find((n) => n.selected);
       return {
         group,
         groups,
         total: rows.length,
         rows: rows.slice(offset, offset + 96).map((r) => ({ ...r })),
-        selected: selected?.name,
-        selectedId: selected?.id,
+        selected: selected ? { ...selected } : null,
         selectedIndex: selected && rows.includes(selected) ? rows.indexOf(selected) : undefined,
       };
     },

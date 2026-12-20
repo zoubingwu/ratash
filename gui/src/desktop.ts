@@ -1,27 +1,33 @@
-import { cleanup, computed, effect, Storage, untracked } from "nsh";
+import { cleanup, computed, effect, setColorScheme, Storage, untracked } from "nsh";
 import { Application, Window, Menu, Tray, type MenuItem } from "nsh/desktop";
 import active from "../assets/active.svg";
 import inactive from "../assets/inactive.svg";
-import { bytes, errorText, pages, type Model, type Page, type Recent } from "./model";
+import { bytes, errorText, pages, type Favorite, type Model, type Page, type Recent } from "./model";
 
 const separator = { type: "separator" } as const;
 
+export function canToggle(model: Model) {
+  return (
+    !model.busy() &&
+    model.link() !== "connecting" &&
+    model.link() !== "stale" &&
+    (!model.live() || model.configured())
+  );
+}
+
 export function toggle(model: Model) {
-  if (model.busy() || model.link() === "connecting" || model.link() === "stale") return;
-  if (model.live() && !model.configured()) return;
+  if (!canToggle(model)) return;
   void model.run({ kind: model.online() ? "stop" : model.live() ? "restart" : "start" });
 }
 
 export function stateLabel(model: Model) {
-  if (model.pending()?.kind === "start") return "Starting…";
-  if (model.pending()?.kind === "restart") return "Restarting…";
-  if (model.pending()?.kind === "stop") return "Stopping…";
-  if (model.link() === "connecting") return "Connecting…";
+  const action = model.pending()?.kind;
+  if (action === "stop") return "Disconnecting…";
+  if (action === "start" || action === "restart" || model.link() === "connecting") return "Connecting…";
   if (model.link() === "stale") return "Reconnecting…";
-  if (!model.live()) return model.link() === "stopped" ? "Stopped" : "Offline";
-  if (model.status()?.applying) return "Applying…";
-  if (model.online()) return "TUN active";
-  return model.configured() ? "TUN inactive" : "Not configured";
+  if (model.online()) return "Connected";
+  if (model.live() && (model.status()?.applying || model.status()?.core === "Starting")) return "Connecting…";
+  return "Disconnected";
 }
 
 export function installDesktop(model: Model) {
@@ -70,6 +76,12 @@ export function installDesktop(model: Model) {
     {
       label: "View",
       submenu: [
+        {
+          label: "Toggle Sidebar",
+          shortcut: "ctrl+mod+s",
+          onSelect: () => model.sidebar.update((show) => !show),
+        },
+        separator,
         ...pages
           .slice(0, 5)
           .map((page, i) => ({ label: page, shortcut: "mod+" + (i + 1), onSelect: () => show(page) })),
@@ -100,6 +112,18 @@ export function installDesktop(model: Model) {
       if (!value) return;
       const prefs = JSON.parse(value);
       model.speed.set(prefs.speed === true);
+      model.showTraffic.set(prefs.traffic !== false);
+      if (prefs.appearance === "light" || prefs.appearance === "dark") model.appearance.set(prefs.appearance);
+      if (Array.isArray(prefs.favorites)) {
+        model.favorites.set(
+          prefs.favorites
+            .filter(
+              (item: Favorite) =>
+                item && [item.profile, item.groupId, item.id].every((v) => typeof v === "string"),
+            )
+            .slice(0, 256),
+        );
+      }
       if (Array.isArray(prefs.recent)) {
         model.recent.set(
           prefs.recent
@@ -114,12 +138,21 @@ export function installDesktop(model: Model) {
         );
       }
     })
-    .catch(() => model.error.set("Could not read the menu bar preferences."))
+    .catch(() => model.error.set("Could not read Ratash preferences."))
     .finally(() => {
       ready = true;
     });
   effect(() => {
-    const prefs = { speed: model.speed(), recent: model.recent() };
+    setColorScheme(model.appearance());
+  });
+  effect(() => {
+    const prefs = {
+      speed: model.speed(),
+      recent: model.recent(),
+      traffic: model.showTraffic(),
+      appearance: model.appearance(),
+      favorites: model.favorites(),
+    };
     if (ready) void Storage.setItem(saved, JSON.stringify(prefs)).catch((e) => model.error.set(errorText(e)));
   });
 
@@ -164,14 +197,14 @@ export function installDesktop(model: Model) {
           ? [{ label: s.group + (s.node ? "  ·  " + s.node : ""), disabled: true }]
           : []),
         {
-          label: running ? (model.online() ? "Stop TUN" : "Stop Ratash") : "Start Ratash",
+          label: running ? (model.online() ? "Disconnect" : "Stop Ratash") : "Connect",
           disabled: model.busy() || model.link() === "connecting",
           onSelect: () => void model.run({ kind: running ? "stop" : "start" }),
         },
         ...(model.live() && model.configured() && !model.online()
           ? [
               {
-                label: "Restart TUN",
+                label: "Connect",
                 disabled: model.busy(),
                 onSelect: () => toggle(model),
               },
