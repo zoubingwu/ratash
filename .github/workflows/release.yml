@@ -10,6 +10,9 @@ on:
       revision:
         description: Expected revision from the tag push, optional for manual retries
         type: string
+      resume_run:
+        description: Failed release run with a submitted installer and all desktop builds
+        type: string
       check_only:
         description: Test macOS signing and Apple credentials without submitting or publishing
         type: boolean
@@ -44,6 +47,7 @@ jobs:
           TAG: ${{ inputs.tag }}
           EXPECTED: ${{ inputs.revision }}
           CHECK_ONLY: ${{ inputs.check_only }}
+          RESUME_RUN: ${{ inputs.resume_run }}
         run: |
           set -euo pipefail
           repo="repos/$GITHUB_REPOSITORY"
@@ -84,6 +88,13 @@ jobs:
               jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag and (.draft | not)) | .id')
             [[ -z "$published" ]] || { echo "::error::$TAG is already published."; exit 1; }
           fi
+          if [[ -n "$RESUME_RUN" ]]; then
+            [[ "$CHECK_ONLY" == false && "$RESUME_RUN" =~ ^[0-9]+$ ]]
+            gh api "$repo/actions/runs/$RESUME_RUN" | jq -e --arg sha "$revision" --arg tag "$TAG" '
+              .path == ".github/workflows/release.yml" and .event == "workflow_dispatch" and
+              .head_branch == "main" and .head_sha == $sha and .display_title == ("Release " + $tag) and
+              .conclusion == "failure"'
+          fi
           # The branch and tag can arrive in the same push.
           for attempt in {1..12}; do
             run=$(gh run list --workflow ci.yml --event push --branch main --commit "$revision" \
@@ -105,7 +116,31 @@ jobs:
           echo "version=$version" >>"$GITHUB_OUTPUT"
           echo "run=$run" >>"$GITHUB_OUTPUT"
 
+  restore:
+    needs: prepare
+    if: inputs.resume_run != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    strategy:
+      matrix:
+        artifact: [macos-submission, macos-receipt, ratash-ui, ratash-linux-x64, ratash-linux-arm64, ratash-windows-x64]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ matrix.artifact }}
+          path: payload
+          run-id: ${{ inputs.resume_run }}
+          github-token: ${{ github.token }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: payload/
+          if-no-files-found: error
+          retention-days: 7
+
   sign:
+    if: inputs.resume_run == ''
     name: Sign the Apple Silicon installer
     needs: prepare
     runs-on: macos-15
@@ -168,16 +203,19 @@ jobs:
 
   desktop:
     needs: prepare
-    if: ${{ !inputs.check_only }}
+    if: ${{ !inputs.check_only && !inputs.resume_run }}
     uses: ./.github/workflows/desktop.yml
     with:
       revision: ${{ needs.prepare.outputs.revision }}
 
   # Let Apple process the submission while the unsigned desktop builds finish.
   check_now:
-    needs: [prepare, sign, desktop]
-    if: ${{ !inputs.check_only }}
+    needs: [prepare, sign, desktop, restore]
+    if: >-
+      !cancelled() && !failure() && !inputs.check_only &&
+      (needs.restore.result == 'success' || (needs.sign.result == 'success' && needs.desktop.result == 'success'))
     uses: ./.github/workflows/notary-check.yml
+    secrets: *notary
     with:
       revision: ${{ needs.prepare.outputs.revision }}
 
@@ -185,6 +223,7 @@ jobs:
     needs: [prepare, check_now]
     if: needs.check_now.outputs.status == 'pending'
     uses: ./.github/workflows/notary-check.yml
+    secrets: *notary
     with:
       revision: ${{ needs.prepare.outputs.revision }}
       delay: 3
@@ -193,6 +232,7 @@ jobs:
     needs: [prepare, check_3]
     if: needs.check_3.outputs.status == 'pending'
     uses: ./.github/workflows/notary-check.yml
+    secrets: *notary
     with:
       revision: ${{ needs.prepare.outputs.revision }}
       delay: 15
@@ -201,6 +241,7 @@ jobs:
     needs: [prepare, check_15]
     if: needs.check_15.outputs.status == 'pending'
     uses: ./.github/workflows/notary-check.yml
+    secrets: *notary
     with:
       revision: ${{ needs.prepare.outputs.revision }}
       delay: 90
@@ -209,6 +250,7 @@ jobs:
     needs: [prepare, check_90]
     if: needs.check_90.outputs.status == 'pending'
     uses: ./.github/workflows/notary-check.yml
+    secrets: *notary
     with:
       revision: ${{ needs.prepare.outputs.revision }}
       delay: 360
@@ -217,6 +259,7 @@ jobs:
     needs: [prepare, check_360]
     if: needs.check_360.outputs.status == 'pending'
     uses: ./.github/workflows/notary-check.yml
+    secrets: *notary
     with:
       revision: ${{ needs.prepare.outputs.revision }}
       delay: 720
@@ -252,10 +295,10 @@ jobs:
 
   publish:
     name: Publish GitHub release
-    needs: [prepare, verify, desktop]
+    needs: [prepare, verify, desktop, restore]
     if: >-
       !cancelled() && !inputs.check_only && needs.prepare.result == 'success' &&
-      needs.verify.result == 'success' && needs.desktop.result == 'success'
+      needs.verify.result == 'success' && (needs.desktop.result == 'success' || needs.restore.result == 'success')
     runs-on: ubuntu-24.04
     env:
       RELEASE_SHA: ${{ needs.prepare.outputs.revision }}

@@ -50,3 +50,5 @@ Release checks Developer ID signatures, hardened runtime, trusted timestamps, ve
 If the last check still reports a pending submission, select **Re-run failed jobs** on the same Release run after acceptance. This reuses the saved package and submission ID and shortens the final timer to three minutes. For a rejection, inspect the Apple log using the ID from `macos-receipt/receipt.json` and correct the build before submitting again. A publication retry can reuse a draft for the same commit. Moving or deleting the tag blocks publication.
 
 If dispatch failed before submission, use `./scripts/release.sh v0.2.1` or select **Run workflow** on `main` and supply the existing tag. Leave `revision` blank for manual retries.
+
+If the workflow itself needed a fix after submission, run the corrected workflow on `main` with the original `tag` and the failed run ID in `resume_run`. The original run must have started on main at the tagged commit and still have all six artifacts, including the receipt and submitted installer. This skips building, signing and submitting again. The workflow checks the original receipt with Apple before stapling and publishing.
