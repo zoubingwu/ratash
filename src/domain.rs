@@ -1,3 +1,6 @@
+use std::fmt;
+use std::sync::Arc;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SupervisorLifecycle {
     Starting,
@@ -262,13 +265,13 @@ impl fmt::Display for InvalidSubscriptionUrl {
 impl std::error::Error for InvalidSubscriptionUrl {}
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct NodeRecordId(String);
+pub struct NodeRecordId(Arc<str>);
 
 impl NodeRecordId {
     pub fn parse(value: &str) -> Result<Self, InvalidNodeRecordId> {
         let digest = value.strip_prefix("node_v1_").ok_or(InvalidNodeRecordId)?;
         if crate::digest::is_lower_sha256_hex(digest) {
-            Ok(Self(value.to_owned()))
+            Ok(Self(value.into()))
         } else {
             Err(InvalidNodeRecordId)
         }
@@ -304,7 +307,7 @@ impl fmt::Display for InvalidNodeRecordId {
 
 impl std::error::Error for InvalidNodeRecordId {}
 
-fn source_aware_node_id(source: &str, components: &[&str]) -> String {
+fn source_aware_node_id(source: &str, components: &[&str]) -> Arc<str> {
     let mut canonical = b"ratash-node-v1\0".to_vec();
     canonical.extend_from_slice(source.as_bytes());
     canonical.push(0);
@@ -312,7 +315,7 @@ fn source_aware_node_id(source: &str, components: &[&str]) -> String {
         canonical.extend_from_slice(&(component.len() as u64).to_be_bytes());
         canonical.extend_from_slice(component.as_bytes());
     }
-    format!("node_v1_{}", crate::digest::sha256_hex(&canonical))
+    format!("node_v1_{}", crate::digest::sha256_hex(&canonical)).into()
 }
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -481,4 +484,3 @@ pub struct StatusSnapshot {
     pub probe_queue: ProbeQueueStatus,
     pub stream_health: StreamHealthSet,
 }
-use std::fmt;

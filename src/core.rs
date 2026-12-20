@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -893,15 +893,18 @@ fn build_proxy_view(
         .map(|providers| providers.providers)
         .unwrap_or_default()
     {
-        let mut node_ids = Vec::new();
+        let mut node_ids = Vec::with_capacity(provider.proxies.len());
         for proxy in provider.proxies {
             let record_id = NodeRecordId::for_provider(&provider_name, &proxy.name);
-            provider_candidates
+            if provider_candidates
                 .entry(proxy.name.clone())
                 .or_default()
-                .insert(record_id.clone());
+                .insert(record_id.clone())
+            {
+                node_ids.push(record_id.clone());
+            }
             nodes.entry(record_id.clone()).or_insert_with(|| ProxyNode {
-                record_id: record_id.clone(),
+                record_id,
                 name: proxy.name.clone(),
                 proxy_type: proxy.proxy_type,
                 availability: availability(proxy.alive),
@@ -911,9 +914,6 @@ fn build_proxy_view(
                     proxy_name: proxy.name,
                 },
             });
-            if !node_ids.contains(&record_id) {
-                node_ids.push(record_id);
-            }
         }
         provider_views.push(ProxyProvider {
             name: provider_name,
@@ -923,7 +923,7 @@ fn build_proxy_view(
     }
 
     let mut raw_groups = BTreeMap::new();
-    let mut core_node_ids = BTreeMap::new();
+    let mut core_node_ids = HashMap::with_capacity(proxies.proxies.len());
     for (name, proxy) in proxies.proxies {
         if proxy.all.is_some() {
             raw_groups.insert(name, proxy);
@@ -958,10 +958,10 @@ fn build_proxy_view(
         }
         nodes.entry(record_id.clone()).or_insert(ProxyNode {
             record_id,
-            name: name.clone(),
+            core_internal: is_core_internal(&name),
+            name,
             proxy_type: proxy.proxy_type,
             availability: availability(proxy.alive),
-            core_internal: is_core_internal(&name),
             source,
         });
     }
@@ -1032,7 +1032,7 @@ fn build_proxy_view(
 fn resolve_member(
     name: String,
     group_names: &BTreeSet<String>,
-    core_node_ids: &BTreeMap<String, NodeRecordId>,
+    core_node_ids: &HashMap<String, NodeRecordId>,
     provider_candidates: &BTreeMap<String, BTreeSet<NodeRecordId>>,
     nodes: &BTreeMap<NodeRecordId, ProxyNode>,
     provider_state: ProviderState,
@@ -1107,7 +1107,9 @@ fn provider_vehicle(value: &str) -> ProviderVehicle {
 
 #[derive(Deserialize)]
 struct RawProxies {
-    proxies: BTreeMap<String, RawProxy>,
+    // Ordering comes from the Effective Configuration and the sorted group
+    // map. Keep the transient decode table separate from that stable order.
+    proxies: HashMap<String, RawProxy>,
 }
 
 #[derive(Deserialize)]

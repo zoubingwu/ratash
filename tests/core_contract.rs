@@ -103,6 +103,29 @@ fn v1_19_28_projection_preserves_groups_and_source_aware_nodes() {
 }
 
 #[test]
+fn duplicate_provider_entries_preserve_node_order_and_source_identity() {
+    let mut providers: serde_json::Value = serde_json::from_slice(PROVIDERS).unwrap();
+    let entries = providers["providers"]["alpha"]["proxies"]
+        .as_array_mut()
+        .unwrap();
+    entries.push(entries[0].clone());
+    let repeated = serde_json::to_vec(&providers).unwrap();
+    let view = project_proxy_view(PROXIES, Some(&repeated), &group_order()).unwrap();
+    assert_eq!(view, fixture_view());
+
+    let fallback = project_proxy_view(PROXIES, Some(&repeated), &[]).unwrap();
+    assert_eq!(fallback.order_source, ProxyViewOrderSource::StableFallback);
+    assert_eq!(
+        fallback
+            .groups
+            .iter()
+            .map(|g| g.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Automatic", "GLOBAL", "Manual", "Nested"]
+    );
+}
+
+#[test]
 fn exact_selection_reports_each_resolution_state() {
     let view = fixture_view();
 
