@@ -118,6 +118,8 @@ export function fixture(
 ): RatashModule {
   let profiles = options.empty ? [] : [profile("work", "Work", true), profile("home", "Personal", false)];
   const nodes = Array.from({ length: options.scale ? 10000 : places.length }, (_, i) => node(i));
+  // Exercise a third visible page even on a small virtual Mac display.
+  const nodePageSize = options.scale ? 16 : 96;
   if (!options.scale) {
     nodes[9] = { ...nodes[9], name: "DIRECT", kind: "Direct", delay: null, tested: null, canTest: false };
     nodes[10] = { ...nodes[10], issue: "Unavailable", failed: true, delay: null };
@@ -243,7 +245,7 @@ export function fixture(
         group,
         groups,
         total: rows.length,
-        rows: rows.slice(offset, offset + 96).map((r) => ({ ...r })),
+        rows: rows.slice(offset, offset + nodePageSize).map((r) => ({ ...r })),
         selected: selected ? { ...selected } : null,
         selectedIndex: selected && rows.includes(selected) ? rows.indexOf(selected) : undefined,
       };

@@ -67,9 +67,9 @@ test("The last of 10,000 nodes and 20,000 rules is reachable without rendering e
   const app = await open("./Scale.tsx", window);
   await app.waitFor("10000 nodes");
   expect(app.shows("id:node-9999")).toBe(false);
-  await app.setViewport(2576, 1510);
-  const lowerCard = () => app.accessibility("id:node-228")?.name;
-  await app.waitUntil(() => !!lowerCard()?.includes("228"));
+  await app.setViewport(1440, 900);
+  const lowerCard = () => app.accessibility("id:node-38")?.name;
+  await app.waitUntil(() => !!lowerCard()?.includes("38"));
   const original = lowerCard();
   await app.press("id:sort");
   await app.chooseMenuItem("Latency");
@@ -118,10 +118,13 @@ test("Inserting before a filtered rule preserves the actual position and preview
   await app.type("id:rule", "DOMAIN,cdn.example.org,REJECT");
   await app.waitFor("REJECT");
   await app.press("id:save-rule");
+  await app.waitUntil(() => !app.shows("id:save-rule"));
   await app.waitFor("cdn.example.org");
   await app.waitFor("cdn.example.net");
   expect(app.layout("cdn.example.org")!.y).toBeLessThan(app.layout("cdn.example.net")!.y);
   await app.press("id:delete-0");
+  await app.waitFor("Delete rule?");
+  await app.waitFor("id:save-rule");
   await app.press("id:save-rule");
   await app.waitUntil(() => !app.shows("cdn.example.org"));
   expect(app.shows("cdn.example.net")).toBe(true);
