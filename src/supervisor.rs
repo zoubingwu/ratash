@@ -238,7 +238,7 @@ pub struct Supervisor {
     activation: Mutex<ActivationQueue>,
     apply_in_progress: AtomicBool,
     last_runtime_apply: Mutex<RuntimeApplySnapshot>,
-    last_status: Mutex<StatusSnapshot>,
+    last_status: Mutex<(u64, StatusSnapshot)>,
 }
 
 impl Supervisor {
@@ -383,7 +383,7 @@ impl Supervisor {
             activation: Mutex::new(ActivationQueue::default()),
             apply_in_progress: AtomicBool::new(false),
             last_runtime_apply: Mutex::new(startup_runtime_apply),
-            last_status: Mutex::new(initial_status),
+            last_status: Mutex::new((started_at_unix_ms, initial_status)),
         };
         {
             let mut state = supervisor.state.lock().map_err(|_| internal_error())?;
@@ -823,18 +823,20 @@ impl Supervisor {
     }
 
     fn status(&self) -> Result<StatusSnapshot, ApplicationError> {
-        self.status_snapshot(false)
+        self.status_snapshot(false).map(|(_, status)| status)
     }
 
-    pub(crate) fn sampled_status(&self) -> Result<StatusSnapshot, ApplicationError> {
+    pub(crate) fn sampled_status(&self) -> Result<(u64, StatusSnapshot), ApplicationError> {
         self.status_snapshot(true)
     }
 
-    fn status_snapshot(&self, sampled: bool) -> Result<StatusSnapshot, ApplicationError> {
+    fn status_snapshot(&self, sampled: bool) -> Result<(u64, StatusSnapshot), ApplicationError> {
         let mut state = match self.state.try_lock() {
             Ok(state) => state,
             Err(TryLockError::WouldBlock) => {
-                let mut status = self
+                // Uptime and Apply progress can advance while the last observed
+                // Core and TUN state ages. Keep that observation's timestamp.
+                let (sampled_at, mut status) = self
                     .last_status
                     .lock()
                     .map_err(|_| internal_error())?
@@ -846,7 +848,7 @@ impl Supervisor {
                     / 1_000;
                 status.runtime_apply = self.current_runtime_apply();
                 status.apply_state = status.runtime_apply.phase.compatibility_state();
-                return Ok(status);
+                return Ok((sampled_at, status));
             }
             Err(TryLockError::Poisoned(_)) => return Err(internal_error()),
         };
@@ -951,8 +953,8 @@ impl Supervisor {
             probe_queue,
             stream_health: state.stream_health.clone(),
         };
-        *self.last_status.lock().map_err(|_| internal_error())? = status.clone();
-        Ok(status)
+        *self.last_status.lock().map_err(|_| internal_error())? = (now, status.clone());
+        Ok((now, status))
     }
 
     fn begin_apply(

@@ -1472,14 +1472,14 @@ fn observer_loop(dependencies: ObserverDependencies, shutdown: Arc<WakeSignal>) 
             }
         }
 
-        if let Ok(status) = dependencies.supervisor.sampled_status() {
+        if let Ok((sampled_at, status)) = dependencies.supervisor.sampled_status() {
             let core_status = dependencies.core_runtime.status(&dependencies.owner).ok();
             let _ = update_instance_record(&dependencies.ownership, &status, core_status);
             if previous_status.as_ref() != Some(&status)
                 && let Some(next) = status_sequence.checked_add(1)
                 && dependencies
                     .broker
-                    .publish_status(next, SystemClock.now_unix_ms(), status.clone())
+                    .publish_status(next, sampled_at, status.clone())
                     .is_ok()
             {
                 status_sequence = next;

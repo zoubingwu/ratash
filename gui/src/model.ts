@@ -53,7 +53,7 @@ export function desktop(port: RatashModule) {
   const revision = computed(() => status()?.generation ?? "");
   const session = computed(() => status()?.session ?? "");
   const configured = computed(() => !!profile() && !!revision());
-  const busy = computed(() => !!pending() || !!status()?.applying);
+  const busy = computed(() => !!pending() || (live() && !!status()?.applying));
   const details = computed(() => visible() && page() === "Connections");
   const history = signal<{ up: number; down: number }[]>([]);
 

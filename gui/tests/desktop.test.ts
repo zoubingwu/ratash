@@ -91,3 +91,14 @@ test("Inserting before a filtered rule preserves the actual position and preview
   await app.waitUntil(() => !app.shows("cdn.example.org"));
   expect(app.shows("cdn.example.net")).toBe(true);
 });
+
+test("An old snapshot cannot keep TUN or cached connections live", async () => {
+  const app = await open("./Stale.tsx", window);
+  await app.waitFor("TUN active");
+  await app.waitFor("Connection lost");
+  expect(app.shows("TUN active")).toBe(false);
+  expect(app.enabled("id:tun-switch")).toBe(false);
+  expect(app.shows("id:nodes")).toBe(false);
+  await app.press("id:nav-Settings");
+  await app.waitFor("Unknown");
+});
