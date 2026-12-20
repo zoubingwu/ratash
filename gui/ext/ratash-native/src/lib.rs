@@ -1,0 +1,366 @@
+#![forbid(unsafe_code)]
+
+//! The desktop is an unprivileged client of the installed Supervisor.
+mod catalog;
+mod status;
+
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+
+use nsh_core::prelude::*;
+use ratash::application::{
+    ApplicationClient, ApplicationError, ApplicationErrorDetails, ApplicationOperation as Op,
+    ApplicationOutput as Output, RecoveryStatus, RulePlacement,
+};
+use ratash::cancellation::CancellationToken;
+use ratash::constants::RULE_STRING_MAX_BYTES;
+use ratash::domain::{RuntimeGeneration, SubscriptionUrl};
+use ratash::error::ErrorCode;
+use ratash::ipc_runtime::IpcClient;
+use ratash::production::ProductionApplicationClient;
+use ratash::rule::{RuleString, parse_rule};
+
+use catalog::{Catalog, NodePage, RulePage};
+use status::{Connection, Overview, Watch};
+
+#[native_module("ratash-native")]
+fn native(registry: &mut Registry) {
+    registry.module::<Ratash>();
+}
+
+const CANCELLED: &str = "The view has changed.";
+const UNEXPECTED: &str =
+    "Unexpected reply from Ratash. Check that the app and service are up to date.";
+
+fn client() -> Result<&'static ProductionApplicationClient, String> {
+    static CLIENT: OnceLock<Result<ProductionApplicationClient, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| ProductionApplicationClient::installed().map_err(message))
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+fn ipc() -> Result<Arc<IpcClient>, String> {
+    client().map(ProductionApplicationClient::ipc)
+}
+
+fn message(error: ApplicationError) -> String {
+    let mut text = error.message;
+    if let Some(ApplicationErrorDetails::RuntimeApplyFailure(details)) = error.details {
+        let recovery = match details.recovery.status {
+            RecoveryStatus::Succeeded => "The previous configuration was restored.",
+            RecoveryStatus::Pending => "Recovery is still in progress.",
+            RecoveryStatus::Failed => "Recovery failed. Check the Core status before retrying.",
+            RecoveryStatus::NotRequired => "The saved configuration is unchanged.",
+        };
+        text.push(' ');
+        text.push_str(recovery);
+    }
+    text
+}
+
+async fn worker<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    blocking(work)
+        .await
+        .map_err(|_| "The background request was interrupted.".to_owned())?
+}
+
+/// A single window owns one list cache. Closing it cancels reads, never writes.
+#[derive(Default)]
+struct Details {
+    cancel: CancellationToken,
+    catalog: Catalog,
+}
+
+static DETAILS: LazyLock<Mutex<Arc<Details>>> = LazyLock::new(Default::default);
+
+fn details() -> Arc<Details> {
+    DETAILS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+impl Details {
+    fn read(&self, op: Op) -> Result<Output, String> {
+        ipc()?
+            .execute_cancellable(op, &self.cancel)
+            .map_err(message)
+    }
+}
+
+#[derive(JsObject)]
+#[prop(tag = "kind", exact)]
+pub enum Action {
+    Start,
+    Restart,
+    Stop,
+    AddProfile {
+        url: String,
+    },
+    UseProfile {
+        id: String,
+    },
+    RefreshProfile {
+        id: String,
+    },
+    RemoveProfile {
+        id: String,
+    },
+    Select {
+        generation: String,
+        group: String,
+        node: String,
+    },
+    Probe {
+        generation: String,
+        node: Option<String>,
+    },
+    AddRule {
+        generation: String,
+        rule: String,
+        before: Option<String>,
+    },
+    ReplaceRule {
+        generation: String,
+        previous: String,
+        rule: String,
+    },
+    RemoveRule {
+        generation: String,
+        rule: String,
+    },
+}
+
+fn generation(value: &str) -> Result<RuntimeGeneration, String> {
+    value
+        .parse::<u64>()
+        .map(RuntimeGeneration)
+        .map_err(|_| CANCELLED.to_owned())
+}
+
+impl Action {
+    fn operation(self) -> Result<Op, String> {
+        Ok(match self {
+            Self::Start => Op::Start,
+            Self::Restart => Op::Restart,
+            Self::Stop => Op::Stop,
+            Self::AddProfile { url } => Op::ProfileAdd {
+                subscription_url: SubscriptionUrl::parse(url.trim())
+                    .map_err(|_| "Enter a valid HTTP or HTTPS subscription URL.")?,
+            },
+            Self::UseProfile { id } => Op::ProfileUse { profile: id },
+            Self::RefreshProfile { id } => Op::ProfileRefresh { profile: id },
+            Self::RemoveProfile { id } => Op::ProfileRemove { profile: id },
+            Self::Select {
+                generation: rev,
+                group,
+                node,
+            } => Op::ProxySelect {
+                expected_generation: Some(generation(&rev)?),
+                group,
+                node,
+            },
+            Self::Probe {
+                generation: rev,
+                node,
+            } => Op::DelayProbe {
+                expected_generation: generation(&rev)?,
+                node,
+            },
+            Self::AddRule {
+                generation: rev,
+                rule,
+                before,
+            } => Op::RuleAdd {
+                expected_generation: Some(generation(&rev)?),
+                rule,
+                placement: before.map_or(RulePlacement::Append, RulePlacement::Before),
+            },
+            Self::ReplaceRule {
+                generation: rev,
+                previous,
+                rule,
+            } => Op::RuleReplace {
+                expected_generation: Some(generation(&rev)?),
+                old_rule: previous,
+                new_rule: rule,
+            },
+            Self::RemoveRule {
+                generation: rev,
+                rule,
+            } => Op::RuleRemove {
+                expected_generation: Some(generation(&rev)?),
+                rule,
+            },
+        })
+    }
+}
+
+#[derive(JsObject)]
+pub struct Profile {
+    id: String,
+    name: String,
+    url: String,
+    active: bool,
+    updated: u64,
+    next: u64,
+    error: Option<String>,
+}
+
+#[derive(JsObject)]
+pub struct LogLine {
+    id: String,
+    time: u64,
+    level: String,
+    source: String,
+    message: String,
+}
+
+#[derive(JsObject)]
+pub struct LogBatch {
+    rows: Vec<LogLine>,
+    cursor: Option<String>,
+    dropped: u64,
+    gap: bool,
+}
+
+/// Typed foreground operations over the user's private IPC socket.
+#[module]
+pub struct Ratash;
+
+#[module]
+impl Ratash {
+    /// Start a new status subscription, interrupting the previous read.
+    pub fn watch(connections: bool) -> u32 {
+        Watch::reset(connections)
+    }
+
+    /// Await one contiguous snapshot without blocking AppKit or QuickJS.
+    pub async fn next_status(subscription: u32) -> Result<Overview, String> {
+        worker(move || Watch::next(subscription, ipc()?.as_ref())).await
+    }
+
+    /// Release the previous page's cached lists and interrupt its local reads.
+    pub fn clear() {
+        let previous = std::mem::take(
+            &mut *DETAILS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        previous.cancel.cancel();
+    }
+
+    /// Return only after the Supervisor has acknowledged the action.
+    pub async fn run(action: Action) -> Result<(), String> {
+        static WRITE: Mutex<()> = Mutex::new(());
+        worker(move || {
+            let _guard = WRITE
+                .try_lock()
+                .map_err(|_| "Another operation is still in progress.")?;
+            let client = client()?;
+            let operation = action.operation()?;
+            // A read can briefly hold the state lock. Only RuleBusy guarantees that
+            // the guarded mutation never started. Never replay an uncertain write.
+            let mut result = client.execute(operation.clone());
+            for delay in [25, 75, 150] {
+                if !matches!(&result, Err(e) if e.code == ErrorCode::RuleBusy) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+                result = client.execute(operation.clone());
+            }
+            result.map(|_| ()).map_err(message)
+        })
+        .await
+    }
+
+    /// List subscriptions with credentials removed before entering JavaScript.
+    pub async fn profiles() -> Result<Vec<Profile>, String> {
+        let page = details();
+        worker(move || {
+            let Output::Profiles(list) = page.read(Op::ProfileList)? else {
+                return Err(UNEXPECTED.into());
+            };
+            Ok(list
+                .profiles
+                .into_iter()
+                .map(|p| Profile {
+                    id: p.id.to_string(),
+                    name: p.name,
+                    url: p.subscription_url.redacted(),
+                    active: p.active,
+                    updated: p.last_success_at_unix_ms,
+                    next: p.next_refresh_at_unix_ms,
+                    error: p.last_error.map(|failure| failure.message),
+                })
+                .collect())
+        })
+        .await
+    }
+
+    /// Search all members of a group and return a window of matching rows.
+    pub async fn nodes(
+        revision: String,
+        group: String,
+        query: String,
+        by_delay: bool,
+        offset: usize,
+        reload: bool,
+    ) -> Result<NodePage, String> {
+        let page = details();
+        worker(move || page.nodes(revision, group, query, by_delay, offset, reload)).await
+    }
+
+    /// Search the complete ordered Local Rule Set.
+    pub async fn rules(revision: String, query: String, offset: usize) -> Result<RulePage, String> {
+        let page = details();
+        worker(move || page.rules(revision, query, offset)).await
+    }
+
+    /// Use the real rule parser for the save preview.
+    pub fn target(value: String) -> Option<String> {
+        let rule = RuleString::new(value, RULE_STRING_MAX_BYTES).ok()?;
+        parse_rule(&rule)
+            .ok()
+            .map(|parsed| parsed.policy_target.to_owned())
+    }
+
+    /// Filter the most recent bounded connection snapshot.
+    pub async fn connections(query: String) -> Result<Vec<Connection>, String> {
+        worker(move || Ok(Watch::connections(&query))).await
+    }
+
+    /// Read a bounded log tail only while the Logs page is visible.
+    pub async fn logs(after: Option<String>) -> Result<LogBatch, String> {
+        let page = details();
+        worker(move || {
+            let after = after.and_then(|s| s.parse::<u64>().ok());
+            let tail = ipc()?
+                .log_tail_cancellable(after, &page.cancel)
+                .map_err(message)?;
+            Ok(LogBatch {
+                cursor: tail
+                    .sequence_horizon
+                    .or(tail.latest_sequence)
+                    .or(after)
+                    .map(|id| id.to_string()),
+                dropped: tail.dropped_total,
+                gap: tail.gap,
+                rows: tail
+                    .records
+                    .into_iter()
+                    .map(|r| LogLine {
+                        id: r.sequence.to_string(),
+                        time: r.timestamp_unix_ms,
+                        level: r.level,
+                        source: r.source,
+                        message: r.message,
+                    })
+                    .collect(),
+            })
+        })
+        .await
+    }
+}

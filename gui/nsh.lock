@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "ratash-native",
+      "version": "0.1.0",
+      "path": "ext/ratash-native",
+      "module": "ratash-native"
+    }
+  ]
+}

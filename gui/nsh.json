@@ -1,0 +1,7 @@
+{
+  "name": "Ratash",
+  "id": "io.ratash.desktop",
+  "version": "0.1.3",
+  "macos": { "activationPolicy": "accessory" },
+  "dependencies": { "ratash-native": { "path": "ext/ratash-native" } }
+}

@@ -22,9 +22,9 @@
 
 - The product name is Ratash, the repository is `ratash`, and the executable is `ratash`.
 - Ratash is a Rust control-plane wrapper around Mihomo. Mihomo remains the data plane for proxy traffic, rule matching, connections, logs, traffic telemetry, and network delay measurement.
-- Target macOS. TUN Capture and Rule Routing Mode are the only supported modes. Never manage system proxy settings.
-- Start with one Cargo package and one `ratash` executable. Internal modes may run the Supervisor and the macOS privileged service.
-- Use stable Rust, Tokio, and Clap. Keep the dependency set small.
+- Target macOS 14 or later on Apple Silicon and Intel. TUN Capture and Rule Routing Mode are the only supported modes. Never manage system proxy settings.
+- Keep the CLI, Supervisor, and privileged service in the root Cargo package and its single `ratash` executable. Build `Ratash.app` separately using Native Shell, AppKit, TSX, and a small Rust foreground module.
+- Use stable Rust, Tokio, and Clap. Keep the root package compatible with Rust 1.88. Isolate the desktop toolchain and its dependencies in `gui/`.
 - Keep the first package organized around `cli`, `ipc`, `application`, `domain`, `persistence`, `profile`, `config`, `core`, `scheduler`, and `telemetry` modules. Split crates only after a concrete boundary appears.
 - Keep Tauri, WebView, and browser frontend dependencies outside the project.
 
@@ -44,6 +44,11 @@
 - Keep CLI, GUI, persistence, scheduling, HTTP, IPC transport, and Mihomo integration behind explicit application boundaries.
 
 ## Current Source Layout
+
+- `gui/App.tsx` is the Native Shell entry. `gui/src/shell.tsx` owns the window and navigation, `desktop.ts` owns the menu bar and shortcuts, and `model.ts` owns subscription lifetimes, stale state, and foreground intents.
+- `gui/src/proxies.tsx` presents Nodes in an adaptive, virtualized grid with shared pointer and keyboard selection. `list.ts` windows Nodes and Routing Rules. `profiles.tsx`, `rules.tsx`, `diagnostics.tsx`, and `settings.tsx` own their views.
+- `gui/ext/ratash-native/` is a separate Cargo workspace. It bridges typed operations to the installed CLI and user IPC. `catalog.rs` filters bounded native catalogs and returns pages to JS. `status.rs` owns interruptible summary and connection subscriptions.
+- `gui/tests/` uses a fake foreground module for native AppKit interaction tests. `scripts/desktop-macos.sh check` runs these headlessly with the pinned Native Shell compiler. `scripts/desktop-macos.sh build` produces `target/desktop/Ratash.app`.
 
 - `src/application.rs` defines transport-independent operations, outputs, errors, and the application service seam.
 - `src/background.rs` owns bounded Profile refresh, delay-probe, and generation-scoped Mihomo telemetry workers with wakeable shutdown and reconnect backoff.
@@ -163,7 +168,8 @@ Keep Core, Wrapper, Supervisor, Profile selection, Node selection, Profile Refre
 - Keep blocking I/O and long-running work outside the GUI event loop.
 - Model GUI behavior with typed events, intents, state transitions, and cancellable commands.
 - Map keyboard and mouse input to the same intent and application operation.
-- Keep rendering free of domain side effects.
+- Keep rendering free of domain side effects. Keep dense Node grids virtualized, including when filtering or sorting large groups.
+- Closing a window releases list data and detail subscriptions. Quitting the app leaves the Supervisor running. Only explicit user actions may start, restart, or stop TUN.
 - Keep unsafe code outside the project unless a documented platform boundary requires it.
 
 ## Testing
