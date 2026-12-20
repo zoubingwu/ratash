@@ -23,4 +23,4 @@ gh release create "v$version" --draft --target "$revision" --title "Ratash $vers
 gh workflow run release.yml --ref main
 ```
 
-Release rechecks the signed revision, package identity and version, both architectures, trusted timestamps, hardened runtime, stapled tickets and Gatekeeper. It generates SHA-256 files from the final packages, adds the installer script, contracts and corresponding GPL sources, and matches all draft asset digests before publication. The GitHub release creates the version tag. The [R2 mirror](cloudflare-r2.md) receives the verified packages after publication. If mirroring fails, rerun the failed job with the same artifacts.
+Release rechecks the signed revision, package identity and version, both architectures, trusted timestamps, hardened runtime, stapled tickets and Gatekeeper. It generates SHA-256 files from the final packages, adds the installer script, contracts and corresponding GPL sources, and matches all draft asset digests before publication. The GitHub release creates the version tag. The installer reads the version from `releases/latest/download/latest.json` on GitHub and downloads that exact version.

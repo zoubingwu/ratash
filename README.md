@@ -11,7 +11,7 @@ Download the [latest signed and notarized installer](https://github.com/zoubingw
 You can also install the latest release from Terminal. The script selects the package for your Mac and verifies its checksum and signing identity before requesting administrator access.
 
 ```sh
-curl -fsSL https://ratash.zoubingwu.com/install.sh | sh
+curl -fsSL https://github.com/zoubingwu/ratash/releases/latest/download/install.sh | sh
 ```
 
 To build a local preview from a checkout, use a current stable Rust toolchain, Xcode Command Line Tools, and `jq`. Open the resulting `.pkg` in `dist`. Local preview packages are ad-hoc signed and have no Apple notarization.
@@ -56,7 +56,7 @@ ratash stop
 Quit Ratash from the menu bar before updating. For a local preview package, stop TUN before opening the new installer. To update a published release, run the following command.
 
 ```sh
-curl -fsSL https://ratash.zoubingwu.com/install.sh | sh -s -- update
+curl -fsSL https://github.com/zoubingwu/ratash/releases/latest/download/install.sh | sh -s -- update
 ```
 
 ## Uninstall
@@ -64,5 +64,5 @@ curl -fsSL https://ratash.zoubingwu.com/install.sh | sh -s -- update
 Quit Ratash from the menu bar, then run the following command. Saved profiles and local rules are preserved.
 
 ```sh
-curl -fsSL https://ratash.zoubingwu.com/install.sh | sh -s -- uninstall
+curl -fsSL https://github.com/zoubingwu/ratash/releases/latest/download/install.sh | sh -s -- uninstall
 ```

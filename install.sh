@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-download_url='https://ratash.zoubingwu.com'
+download_url='https://github.com/zoubingwu/ratash/releases'
 package_identifier='io.ratash'
 ratash_binary='/usr/local/bin/ratash'
 installed_uninstaller='/usr/local/share/ratash/uninstall.sh'
@@ -75,7 +75,7 @@ is_release_version() {
 
 latest_release() {
     manifest=$1
-    download "$download_url/releases/latest.json" "$manifest"
+    download "$download_url/latest/download/latest.json" "$manifest"
     version=$(
         /usr/bin/sed -n 's/^{"version":"\([0-9][0-9.]*\)"}$/\1/p' "$manifest"
     )
@@ -197,7 +197,7 @@ install_release() {
     fi
 
     package_name="ratash-$version-$target.pkg"
-    asset_url="$download_url/releases/$tag/$package_name"
+    asset_url="$download_url/download/$tag/$package_name"
     package="$temporary_directory/$package_name"
     checksum="$package.sha256"
 

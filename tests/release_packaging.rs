@@ -413,13 +413,13 @@ fn public_installer_owns_install_update_and_uninstall_lifecycle() {
 
     assert_eq!(mode(&path), 0o755);
     for required in [
-        "https://ratash.zoubingwu.com",
+        "https://github.com/zoubingwu/ratash/releases",
         "install|update",
         "uninstall)",
         "aarch64-apple-darwin",
         "x86_64-apple-darwin",
-        "releases/latest.json",
-        "releases/$tag/$package_name",
+        "latest/download/latest.json",
+        "download/$tag/$package_name",
         "--proto '=https'",
         "--proto-redir '=https'",
         "--tlsv1.2",
@@ -941,6 +941,8 @@ fn local_and_release_builds_verify_and_pass_pinned_geodata() {
     let release = fs::read_to_string(project_path(".github/workflows/release.yml")).unwrap();
     assert!(release.contains("meta-rules-dat-$geodata_source_commit-source.tar.gz"));
     assert!(release.contains("dist/geodata-manifest.json"));
+    assert!(release.contains("dist/latest.json"));
+    assert!(!release.contains("publish-cloudflare-r2.sh"));
 }
 
 #[test]
@@ -1056,7 +1058,7 @@ fn readme_stays_user_facing_and_documents_the_installed_workflow() {
         "ratash status",
         "ratash proxy select",
         "ratash help agent",
-        "curl -fsSL https://ratash.zoubingwu.com/install.sh | sh",
+        "curl -fsSL https://github.com/zoubingwu/ratash/releases/latest/download/install.sh | sh",
         "sh -s -- update",
         "sh -s -- uninstall",
     ] {

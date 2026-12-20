@@ -87,6 +87,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="v$VERSION"
+          printf '{"version":"%s"}\n' "$VERSION" >dist/latest.json
           gh release upload "$tag" dist/install.sh dist/*.json dist/*.tar.gz dist/*.sha256 --clobber
           gh release view "$tag" --json assets,isDraft,targetCommitish >draft.json
           jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' draft.json
@@ -94,26 +95,3 @@ jobs:
           jq -r '.assets[] | ((.digest | ltrimstr("sha256:")) + "  " + .name)' draft.json | sort >actual
           diff -u expected actual
           gh release edit "$tag" --draft=false --latest
-
-  publish-cloudflare:
-    name: Publish Cloudflare R2 mirror
-    needs: [verify, publish]
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
-          name: verified-installers
-          path: dist
-      - name: Attach the lifecycle installer
-        run: cp install.sh dist/install.sh
-      - name: Install Wrangler
-        run: npm install --global wrangler@4.118.0
-      - name: Publish the R2 mirror
-        env:
-          CLOUDFLARE_ACCOUNT_ID: 49f76aa38e951698872cb77926d235e2
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          VERSION: ${{ needs.verify.outputs.version }}
-        run: ./scripts/publish-cloudflare-r2.sh "$VERSION" dist
