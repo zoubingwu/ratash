@@ -20,7 +20,7 @@ use crate::constants::{
     RUNTIME_CORE_EXECUTABLE_NAME,
 };
 use crate::core::{CoreRuntimeError, CoreRuntimeErrorKind, RuntimeBundle};
-use crate::digest::is_lower_sha256_hex;
+use crate::digest::{encode_sha256, is_lower_sha256_hex, sha256_hex};
 use crate::domain::RuntimeGeneration;
 use crate::geodata::{GeoDataAsset, GeoDataCatalog};
 
@@ -582,7 +582,7 @@ fn file_digest_matches(
         }
         hasher.update(&buffer[..read]);
     }
-    Ok(read_bytes == expected_size && encode_digest(hasher.finalize().as_ref()) == expected_sha256)
+    Ok(read_bytes == expected_size && encode_sha256(hasher.finalize().as_ref()) == expected_sha256)
 }
 
 fn is_single_file_name(path: &Path) -> bool {
@@ -753,7 +753,7 @@ fn copy_verified_file(
     }
     if copied != initial_size
         || copy.expected_size.is_some_and(|size| size != copied)
-        || encode_digest(hasher.finalize().as_ref()) != copy.expected_sha256
+        || encode_sha256(hasher.finalize().as_ref()) != copy.expected_sha256
     {
         return Err(BundleIngressError::Invalid);
     }
@@ -872,20 +872,6 @@ fn valid_provider_path(value: &str) -> bool {
         && path
             .components()
             .all(|component| matches!(component, Component::Normal(_)))
-}
-
-fn sha256_hex(content: &[u8]) -> String {
-    encode_digest(Sha256::digest(content).as_ref())
-}
-
-fn encode_digest(digest: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut encoded = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        encoded.push(HEX[(byte >> 4) as usize] as char);
-        encoded.push(HEX[(byte & 0x0f) as usize] as char);
-    }
-    encoded
 }
 
 fn sync_tree_directories(root: &Path) -> Result<(), BundleIngressError> {

@@ -44,11 +44,12 @@ pub(crate) fn copy_and_sha256_hex_bounded(
     Ok(encode_sha256(&hasher.finalize()))
 }
 
-fn encode_sha256(digest: &[u8]) -> String {
-    let mut encoded = String::with_capacity(64);
+pub(crate) fn encode_sha256(digest: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut encoded = String::with_capacity(digest.len() * 2);
     for byte in digest {
-        use std::fmt::Write as _;
-        write!(&mut encoded, "{byte:02x}").expect("writing to a String cannot fail");
+        encoded.push(HEX[(byte >> 4) as usize] as char);
+        encoded.push(HEX[(byte & 0x0f) as usize] as char);
     }
     encoded
 }

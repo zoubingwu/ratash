@@ -9,7 +9,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use crate::config::BUNDLED_CORE_VERSION;
-use crate::digest::is_lower_sha256_hex;
+use crate::digest::{encode_sha256, is_lower_sha256_hex};
 
 const BUNDLED_MANIFEST: &str = include_str!("../fixtures/mihomo/v1.19.28/geodata-manifest.json");
 const MANIFEST_SCHEMA_VERSION: u16 = 1;
@@ -217,7 +217,7 @@ fn verify_asset(root: &Path, asset: &GeoDataAsset) -> Result<(), GeoDataError> {
         }
         hasher.update(&buffer[..read]);
     }
-    if length != asset.size() || encode_digest(hasher.finalize().as_ref()) != asset.sha256() {
+    if length != asset.size() || encode_sha256(hasher.finalize().as_ref()) != asset.sha256() {
         return Err(GeoDataError::InvalidAsset);
     }
     Ok(())
@@ -261,16 +261,6 @@ fn cleanup_pending_link(path: &Path, source: &Path) -> Result<(), GeoDataError> 
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(_) => Err(GeoDataError::Io),
     }
-}
-
-fn encode_digest(digest: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut encoded = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        encoded.push(HEX[(byte >> 4) as usize] as char);
-        encoded.push(HEX[(byte & 0x0f) as usize] as char);
-    }
-    encoded
 }
 
 fn sync_directory(path: &Path) -> io::Result<()> {
