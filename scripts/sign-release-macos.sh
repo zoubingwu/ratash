@@ -5,10 +5,10 @@ unset RATASH_TEST_ALLOW_CUSTOM_GEODATA_MANIFEST
 : "${MACOS_APPLICATION_P12:?Missing Developer ID Application identity}"
 : "${MACOS_INSTALLER_P12:?Missing Developer ID Installer identity}"
 : "${MACOS_P12_PASSWORD:?Missing signing identity password}"
-: "${RUNNER_TEMP:?}" "${GITHUB_SHA:?}" "${VERSION:?}"
+: "${RUNNER_TEMP:?}" "${RELEASE_SHA:?}" "${VERSION:?}"
 [ "${GITHUB_ACTIONS:-}" = true ]
 [ "$GITHUB_REF" = refs/heads/main ]
-[ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ]
+[ "$(git rev-parse HEAD)" = "$RELEASE_SHA" ]
 
 work=$(mktemp -d "$RUNNER_TEMP/ratash-sign.XXXXXX")
 keychain="$work/signing.keychain-db"
@@ -32,7 +32,7 @@ expected=$(jq -er --arg target "$target" '.targets[$target].sha256' packaging/ma
     exit 1
 }
 gzip -dc "$inputs/mihomo.gz" >"$inputs/mihomo"
-plutil -insert RatashSourceRevision -string "$GITHUB_SHA" "$inputs/Ratash.app/Contents/Info.plist"
+plutil -insert RatashSourceRevision -string "$RELEASE_SHA" "$inputs/Ratash.app/Contents/Info.plist"
 
 password=$(openssl rand -hex 32)
 security create-keychain -p "$password" "$keychain"

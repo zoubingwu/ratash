@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 : "${APPLE_ID:?Missing Apple ID}" "${APPLE_APP_SPECIFIC_PASSWORD:?Missing app-specific password}"
-: "${RUNNER_TEMP:?}" "${GITHUB_SHA:?}"
+: "${RUNNER_TEMP:?}" "${RELEASE_SHA:?}"
 cd "$RUNNER_TEMP/submission"
 if [ "${1:-}" != status ]; then
     pkg="ratash-${VERSION:?}-aarch64-apple-darwin.pkg"
@@ -21,12 +21,12 @@ case "${1:-}" in
     submit)
         shasum -a 256 "$pkg" >"$pkg.sha256"
         notary submit "$pkg" --no-wait >"$RUNNER_TEMP/response.json"
-        jq -e --arg sha "$GITHUB_SHA" 'select(.id | test("^[0-9a-fA-F-]{36}$")) | {id, revision: $sha}' \
+        jq -e --arg sha "$RELEASE_SHA" 'select(.id | test("^[0-9a-fA-F-]{36}$")) | {id, revision: $sha}' \
             "$RUNNER_TEMP/response.json" >receipt.json
         echo 'Submitted to Apple. The submission ID is in receipt.json.'
         ;;
     status|finish)
-        id=$(jq -er --arg sha "$GITHUB_SHA" 'select(.revision == $sha) | .id' receipt.json)
+        id=$(jq -er --arg sha "$RELEASE_SHA" 'select(.revision == $sha) | .id' receipt.json)
         echo "::add-mask::$id"
         if [ "$1" = finish ]; then
             shasum -a 256 -c "$pkg.sha256"

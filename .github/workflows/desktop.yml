@@ -3,6 +3,8 @@ name: Desktop builds
 on:
   workflow_call:
     inputs:
+      revision:
+        type: string
       platform:
         type: string
         default: all
@@ -33,6 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - name: Install GTK build dependencies
@@ -78,6 +81,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ inputs.revision || github.sha }}
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache Cargo and Native Shell dependencies

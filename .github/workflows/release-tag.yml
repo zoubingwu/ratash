@@ -1,0 +1,21 @@
+name: Release tag
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+# Signing environments allow main only. Forward the tag without checking out its code.
+permissions:
+  actions: write
+
+jobs:
+  dispatch:
+    if: github.repository == 'zoubingwu/ratash' && github.event.created && !github.event.deleted
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Start Release on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f tag="$GITHUB_REF_NAME" -f revision="$GITHUB_SHA"

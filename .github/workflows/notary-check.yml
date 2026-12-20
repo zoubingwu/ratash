@@ -3,6 +3,9 @@ name: Check Apple notarization
 on:
   workflow_call:
     inputs:
+      revision:
+        type: string
+        required: true
       delay:
         type: number
         default: 0
@@ -44,6 +47,7 @@ jobs:
           path: ${{ runner.temp }}/submission
       - id: apple
         env:
+          RELEASE_SHA: ${{ inputs.revision }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           LAST: ${{ inputs.last }}

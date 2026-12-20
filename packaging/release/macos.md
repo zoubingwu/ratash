@@ -1,6 +1,14 @@
 # Publish Ratash from GitHub Actions
 
-Push the version bump and both Rust lockfiles to `main`. Open [Release](https://github.com/zoubingwu/ratash/actions/workflows/release.yml), select **Run workflow**, choose `main` and leave `check_only` unchecked. The optional `./scripts/release.sh` dispatches the same workflow from any machine with authenticated GitHub CLI access.
+Commit the version bump and both Rust lockfiles on `main`. Push a new stable tag matching the version in `Cargo.toml`. For example, to publish version 0.2.1 from the current commit, run
+
+```sh
+git push origin main
+git tag v0.2.1
+git push origin v0.2.1
+```
+
+**Release tag** automatically starts [Release](https://github.com/zoubingwu/ratash/actions/workflows/release.yml) on `main`. Both lightweight and annotated tags work. All packages use the tagged commit, even if the branch advances. A tag outside the main branch history, a version mismatch or an already published release stops the workflow before signing.
 
 Release waits for the push CI run at the selected commit. CI retains its Apple Silicon build inputs for seven days. If they have expired, rerun the CI workflow at that commit before starting Release.
 
@@ -28,4 +36,6 @@ When the desktop builds finish, Release checks the original receipt. If Apple is
 
 Release checks Developer ID signatures, hardened runtime, trusted timestamps, version, source revision, architecture, stapling and Gatekeeper. The publish job verifies all four packages and their SHA-256 files, attaches the installer script, contracts, Geo data manifest and GPL sources, then matches every draft asset digest before publishing to GitHub Releases.
 
-If the last check still reports a pending submission, select **Re-run failed jobs** on the same run after acceptance. This reuses the saved package and submission ID and shortens the final timer to three minutes. For a rejection, inspect the Apple log using the ID from `macos-receipt/receipt.json` and correct the build before submitting again. A publication retry can reuse a draft for the same commit. An existing version tag prevents a new release.
+If the last check still reports a pending submission, select **Re-run failed jobs** on the same Release run after acceptance. This reuses the saved package and submission ID and shortens the final timer to three minutes. For a rejection, inspect the Apple log using the ID from `macos-receipt/receipt.json` and correct the build before submitting again. A publication retry can reuse a draft for the same commit. Moving or deleting the tag blocks publication.
+
+If dispatch failed before submission, use `./scripts/release.sh v0.2.1` or select **Run workflow** on `main` and supply the existing tag. Leave `revision` blank for manual retries.

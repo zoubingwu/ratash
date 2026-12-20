@@ -1,8 +1,15 @@
 name: Release
+run-name: Release ${{ inputs.tag || 'signing check' }}
 
 on:
   workflow_dispatch:
     inputs:
+      tag:
+        description: Existing main tag (vX.Y.Z), optional for signing checks
+        type: string
+      revision:
+        description: Expected revision from the tag push, optional for manual retries
+        type: string
       check_only:
         description: Test macOS signing and Apple credentials without submitting or publishing
         type: boolean
@@ -23,21 +30,45 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.source.outputs.version }}
+      revision: ${{ steps.source.outputs.revision }}
+      tag_object: ${{ steps.source.outputs.tag_object }}
       run: ${{ steps.source.outputs.run }}
     steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - id: source
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          EXPECTED: ${{ inputs.revision }}
           CHECK_ONLY: ${{ inputs.check_only }}
         run: |
           set -euo pipefail
-          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           repo="repos/$GITHUB_REPOSITORY"
+          revision=$GITHUB_SHA
+          if [[ -n "$TAG" ]]; then
+            [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            object=$(git rev-parse --verify "refs/tags/$TAG")
+            revision=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+            [[ -z "$EXPECTED" || "$EXPECTED" == "$revision" || "$EXPECTED" == "$object" ]]
+            git merge-base --is-ancestor "$revision" "$GITHUB_SHA" || {
+              echo "::error::The release commit must be on main."
+              exit 1
+            }
+            echo "tag_object=$object" >>"$GITHUB_OUTPUT"
+          elif [[ "$CHECK_ONLY" != true ]]; then
+            echo "::error::Push a version tag or supply an existing tag to retry."
+            exit 1
+          fi
+          version=$(git show "$revision:Cargo.toml" | sed -n 's/^version = "\([^"]*\)"/\1/p' | head -1)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ -z "$TAG" || "$TAG" == "v$version" ]] || {
+            echo "::error::Tag $TAG does not match Cargo version $version."
+            exit 1
+          }
+          echo "revision=$revision" >>"$GITHUB_OUTPUT"
           gh api "$repo/environments?per_page=100" >timers.json
           for delay in 3 15 90 360 720; do
             jq -e --argjson delay "$delay" '
@@ -49,19 +80,22 @@ jobs:
             }
           done
           if [[ "$CHECK_ONLY" != true ]]; then
-            gh api "$repo/git/matching-refs/tags/v$version" |
-              jq -e --arg ref "refs/tags/v$version" 'all(.[]; .ref != $ref)' >/dev/null || {
-                echo "Tag v$version already exists. Bump the version before publishing." >&2
-                exit 1
-              }
+            published=$(gh api --paginate "$repo/releases?per_page=100" |
+              jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag and (.draft | not)) | .id')
+            [[ -z "$published" ]] || { echo "::error::$TAG is already published."; exit 1; }
           fi
-          run=$(gh run list --workflow ci.yml --event push --branch main --commit "$GITHUB_SHA" \
-            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          # The branch and tag can arrive in the same push.
+          for attempt in {1..12}; do
+            run=$(gh run list --workflow ci.yml --event push --branch main --commit "$revision" \
+              --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            [[ -z "$run" ]] || break
+            sleep 5
+          done
           [[ -n "$run" ]] || { echo 'No main CI run found for this commit.' >&2; exit 1; }
           echo "Waiting for CI run $run"
           while true; do
             gh api "$repo/actions/runs/$run" >ci.json
-            jq -e --arg sha "$GITHUB_SHA" '
+            jq -e --arg sha "$revision" '
               .path == ".github/workflows/ci.yml" and .event == "push" and
               .head_branch == "main" and .head_sha == $sha' ci.json >/dev/null
             if jq -e '.status == "completed"' ci.json >/dev/null; then break; fi
@@ -81,8 +115,13 @@ jobs:
       contents: read
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_SHA: ${{ needs.prepare.outputs.revision }}
     steps:
-      - *checkout
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.prepare.outputs.revision }}
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: ratash-aarch64-apple-darwin
@@ -119,46 +158,55 @@ jobs:
     needs: prepare
     if: ${{ !inputs.check_only }}
     uses: ./.github/workflows/desktop.yml
+    with:
+      revision: ${{ needs.prepare.outputs.revision }}
 
   # Let Apple process the submission while the unsigned desktop builds finish.
   check_now:
-    needs: [sign, desktop]
+    needs: [prepare, sign, desktop]
     if: ${{ !inputs.check_only }}
     uses: ./.github/workflows/notary-check.yml
+    with:
+      revision: ${{ needs.prepare.outputs.revision }}
 
   check_3:
-    needs: check_now
+    needs: [prepare, check_now]
     if: needs.check_now.outputs.status == 'pending'
     uses: ./.github/workflows/notary-check.yml
     with:
+      revision: ${{ needs.prepare.outputs.revision }}
       delay: 3
 
   check_15:
-    needs: check_3
+    needs: [prepare, check_3]
     if: needs.check_3.outputs.status == 'pending'
     uses: ./.github/workflows/notary-check.yml
     with:
+      revision: ${{ needs.prepare.outputs.revision }}
       delay: 15
 
   check_90:
-    needs: check_15
+    needs: [prepare, check_15]
     if: needs.check_15.outputs.status == 'pending'
     uses: ./.github/workflows/notary-check.yml
     with:
+      revision: ${{ needs.prepare.outputs.revision }}
       delay: 90
 
   check_360:
-    needs: check_90
+    needs: [prepare, check_90]
     if: needs.check_90.outputs.status == 'pending'
     uses: ./.github/workflows/notary-check.yml
     with:
+      revision: ${{ needs.prepare.outputs.revision }}
       delay: 360
 
   check_720:
-    needs: check_360
+    needs: [prepare, check_360]
     if: needs.check_360.outputs.status == 'pending'
     uses: ./.github/workflows/notary-check.yml
     with:
+      revision: ${{ needs.prepare.outputs.revision }}
       delay: 720
       last: true
 
@@ -172,6 +220,7 @@ jobs:
     environment: release
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_SHA: ${{ needs.prepare.outputs.revision }}
     steps:
       - *checkout
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -182,7 +231,7 @@ jobs:
         env: *notary
         run: ./scripts/notarize-release-macos.sh finish
       - name: Validate Developer ID, Gatekeeper, architecture and source revision
-        run: ./scripts/verify-release-macos.sh "$VERSION" "$GITHUB_SHA" dist
+        run: ./scripts/verify-release-macos.sh "$VERSION" "$RELEASE_SHA" dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ratash-macos-arm64
@@ -196,6 +245,9 @@ jobs:
       !cancelled() && !inputs.check_only && needs.prepare.result == 'success' &&
       needs.verify.result == 'success' && needs.desktop.result == 'success'
     runs-on: ubuntu-24.04
+    env:
+      RELEASE_SHA: ${{ needs.prepare.outputs.revision }}
+      TAG_OBJECT: ${{ needs.prepare.outputs.tag_object }}
     permissions:
       contents: write
     steps:
@@ -253,17 +305,23 @@ jobs:
           set -euo pipefail
           tag="v$VERSION"
           printf '{"version":"%s"}\n' "$VERSION" >dist/latest.json
+          check_tag() {
+            [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq '.object.sha')" == "$TAG_OBJECT" ]] || {
+              echo "::error::The release tag was deleted or moved."
+              exit 1
+            }
+          }
+          check_tag
           existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
             jq -r --arg tag "$tag" '.[] | select(.tag_name == $tag) | .id')
           if [[ -z "$existing" ]]; then
-            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Ratash $VERSION" \
-              --generate-notes --notes "The Apple silicon installer is signed and notarized. Linux (x64 and ARM64) and Windows (x64) are unsigned previews. [Installation instructions](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#install-on-macos)"
+            gh release create "$tag" --verify-tag --draft --target "$RELEASE_SHA" --title "Ratash $VERSION" \
+              --generate-notes --notes "The Apple silicon installer is signed and notarized. Linux (x64 and ARM64) and Windows (x64) are unsigned previews. [Installation instructions](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_SHA/README.md#install-on-macos)"
           fi
           check_draft() {
             gh release view "$tag" --json assets,isDraft,isPrerelease,targetCommitish >draft.json
-            jq -e --arg sha "$GITHUB_SHA" '.isDraft and (.isPrerelease | not) and .targetCommitish == $sha' draft.json
-            gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" |
-              jq -e --arg ref "refs/tags/$tag" --arg sha "$GITHUB_SHA" 'all(.[]; .ref != $ref or .object.sha == $sha)'
+            jq -e --arg sha "$RELEASE_SHA" '.isDraft and (.isPrerelease | not) and .targetCommitish == $sha' draft.json
+            check_tag
           }
           check_draft
           gh release upload "$tag" dist/* --clobber
