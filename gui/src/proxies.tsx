@@ -10,7 +10,7 @@ function Latency(props: { node: Node; index: number; disabled: boolean; test: ()
   const node = () => props.node;
   const delay = () => node().delay;
   const tint = () =>
-    node().testing || node().stale
+    node().testing || node().queued || node().stale
       ? colors().muted
       : node().failed
         ? colors().red
@@ -21,15 +21,27 @@ function Latency(props: { node: Node; index: number; disabled: boolean; test: ()
             : delay()! <= 300
               ? colors().orange
               : colors().red;
-  const label = () =>
-    node().testing ? "Testing…" : node().failed ? "Failed" : delay() == null ? "Test" : delay() + " ms";
+  const label = () => {
+    if (node().testing) return "Testing…";
+    if (node().queued) return "Queued";
+    if (node().failed) return "Failed";
+    return delay() == null ? "Test" : delay() + " ms";
+  };
   return (
     <View
       role="button"
       testID={"test-" + props.index}
       accessibilityLabel={"Test " + node().name}
       disabled={props.disabled || node().testing}
-      tooltip={<Text>{node().tested ? "Last test · " + dateTime(node().tested) : "Test latency"}</Text>}
+      tooltip={
+        <Text>
+          {node().queued
+            ? "Test this node next"
+            : node().tested
+              ? "Last test · " + dateTime(node().tested)
+              : "Test latency"}
+        </Text>
+      }
       onPress={props.test}
       style={{ ...row, gap: 3, paddingHorizontal: 6, height: 25, borderRadius: 6 }}
       hoverStyle={{ backgroundColor: colors().hover }}
@@ -66,8 +78,12 @@ export function Proxies(props: WithModel) {
   const selectedId = computed(() => confirmed() ?? data.head()?.selectedId);
   const isSelected = (node?: Node) => (node?.id && selectedId() ? node.id === selectedId() : !!node?.selected);
   let lastPoll = Date.now();
+  let pollUntil = 0;
   const timer = setInterval(() => {
-    const testing = model.status()?.testing || data.head()?.rows.some((node) => node.testing);
+    const testing =
+      Date.now() < pollUntil ||
+      model.status()?.testing ||
+      data.head()?.rows.some((node) => node.testing || node.queued);
     if (!data.refreshing() && !model.busy() && Date.now() - lastPoll >= (testing ? 1600 : 10000)) {
       lastPoll = Date.now();
       tick.update((n) => n + 1);
@@ -120,6 +136,8 @@ export function Proxies(props: WithModel) {
     );
   }
   function test(node?: string) {
+    // Even a fast probe can finish between two status samples.
+    pollUntil = Date.now() + 12000;
     void model.run({ kind: "probe", generation: model.revision(), node });
   }
   function move(delta: number, absolute = false) {

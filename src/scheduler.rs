@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
 
 use crate::constants::{
@@ -320,6 +320,7 @@ pub struct ProbeScheduler {
     active_nodes: BTreeSet<NodeRecordId>,
     queue: BTreeSet<DueProbe>,
     queued_deadlines: BTreeMap<NodeRecordId, u64>,
+    requested: VecDeque<NodeRecordId>,
     in_flight: BTreeMap<NodeRecordId, InFlightProbe>,
     samples: BTreeMap<NodeRecordId, StoredProbeSample>,
     next_attempt_id: u64,
@@ -340,6 +341,7 @@ impl ProbeScheduler {
             active_nodes: BTreeSet::new(),
             queue: BTreeSet::new(),
             queued_deadlines: BTreeMap::new(),
+            requested: VecDeque::new(),
             in_flight: BTreeMap::new(),
             samples: BTreeMap::new(),
             next_attempt_id: 1,
@@ -378,6 +380,7 @@ impl ProbeScheduler {
         self.active_nodes = active_nodes;
         self.queue.clear();
         self.queued_deadlines.clear();
+        self.requested.clear();
         self.in_flight.clear();
         self.samples.clear();
         for node_id in &self.active_nodes {
@@ -395,6 +398,7 @@ impl ProbeScheduler {
         self.active_nodes.clear();
         self.queue.clear();
         self.queued_deadlines.clear();
+        self.requested.clear();
         self.in_flight.clear();
         self.samples.clear();
     }
@@ -411,25 +415,39 @@ impl ProbeScheduler {
 
     /// Advance existing deadlines. In-flight probes are already servicing the request.
     pub(crate) fn request_now(&mut self, node: Option<&NodeRecordId>, now: u64) -> bool {
-        if self.active_nodes.is_empty() || node.is_some_and(|id| !self.active_nodes.contains(id)) {
-            return false;
-        }
-        for (id, deadline) in &mut self.queued_deadlines {
-            if node.is_some_and(|node| node != id) {
-                continue;
+        let mut advance = |id: &NodeRecordId, deadline: &mut u64| {
+            if *deadline <= now {
+                return;
             }
             self.queue.remove(&DueProbe {
                 node_id: id.clone(),
                 due_at_unix_ms: *deadline,
             });
-            *deadline = (*deadline).min(now);
+            *deadline = now;
             self.queue.insert(DueProbe {
                 node_id: id.clone(),
                 due_at_unix_ms: *deadline,
             });
-            self.samples.remove(id);
+        };
+        if let Some(id) = node {
+            let Some(deadline) = self.queued_deadlines.get_mut(id) else {
+                return self.in_flight.contains_key(id);
+            };
+            advance(id, deadline);
+            // The initial pass can contain thousands of equally due Nodes.
+            // Promote one batch of individual clicks within the existing queue.
+            if !self.requested.contains(id) {
+                if self.requested.len() == PROBE_WORKER_COUNT {
+                    self.requested.pop_front();
+                }
+                self.requested.push_back(id.clone());
+            }
+        } else {
+            for (id, deadline) in &mut self.queued_deadlines {
+                advance(id, deadline);
+            }
         }
-        true
+        !self.active_nodes.is_empty()
     }
 
     pub fn take_due(&mut self, now_unix_ms: u64) -> Vec<ProbeTask> {
@@ -439,12 +457,19 @@ impl ProbeScheduler {
         let available = PROBE_WORKER_COUNT.saturating_sub(self.in_flight.len());
         let mut tasks = Vec::with_capacity(available.min(self.queue.len()));
         while tasks.len() < available {
-            let Some(entry) = self
-                .queue
-                .first()
-                .filter(|entry| entry.due_at_unix_ms <= now_unix_ms)
-                .cloned()
-            else {
+            let requested = self.requested.pop_front().and_then(|node_id| {
+                let due_at_unix_ms = *self.queued_deadlines.get(&node_id)?;
+                (due_at_unix_ms <= now_unix_ms).then_some(DueProbe {
+                    node_id,
+                    due_at_unix_ms,
+                })
+            });
+            let Some(entry) = requested.or_else(|| {
+                self.queue
+                    .first()
+                    .filter(|entry| entry.due_at_unix_ms <= now_unix_ms)
+                    .cloned()
+            }) else {
                 break;
             };
             self.queue.remove(&entry);
@@ -583,6 +608,9 @@ impl ProbeScheduler {
     fn probe_status(&self, node_id: &NodeRecordId) -> ProbeStatus {
         if self.in_flight.contains_key(node_id) {
             return ProbeStatus::InFlight;
+        }
+        if self.requested.contains(node_id) {
+            return ProbeStatus::Queued;
         }
         match self.samples.get(node_id).map(|sample| sample.outcome) {
             Some(ProbeOutcome::Success { .. }) => ProbeStatus::Available,

@@ -71,6 +71,7 @@ const node = (i: number): Node => ({
   tested: now - 2000 - i * 6000,
   testing: false,
   stale: i === 11,
+  queued: i === 9999,
   failed: false,
 });
 const flows: Connection[] = [
@@ -199,6 +200,7 @@ export function fixture(
           for (const n of nodes)
             if (!action.node || action.node === n.id) {
               n.delay = 27;
+              n.queued = false;
               n.tested = Date.now();
             }
           break;

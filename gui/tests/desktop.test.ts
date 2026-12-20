@@ -64,6 +64,10 @@ test("The last of 10,000 nodes and 20,000 rules is reachable without rendering e
   await app.type("id:search", "9999");
   await app.waitFor("1 node");
   expect(app.accessibility("id:node-0")?.name).toContain("9999");
+  await app.waitFor("Queued");
+  await app.press("id:test-0");
+  await app.waitFor("27 ms");
+  expect(app.accessibility("id:node-0")?.selected).toBe(false);
   await app.press("id:nav-Rules");
   await app.waitFor("20000");
   await app.type("id:search", "site-19999");

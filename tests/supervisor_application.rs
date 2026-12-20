@@ -790,8 +790,8 @@ fn two_node_proxy_view() -> ProxyView {
     }
 }
 
-fn oversized_proxy_view() -> ProxyView {
-    let nodes = (0..=ratash::constants::MAX_ACTIVE_NODES)
+fn scaled_proxy_view(count: usize) -> ProxyView {
+    let nodes = (0..count)
         .map(|index| {
             let name = format!("node-{index}");
             let record_id = NodeRecordId::for_core(&name);
@@ -2052,10 +2052,49 @@ fn status_reports_applying_while_a_transaction_owns_authoritative_state() {
 }
 
 #[test]
+fn a_manual_probe_at_the_back_of_the_initial_pass_gets_the_next_free_worker() {
+    use ratash::constants::{MAX_ACTIVE_NODES, PROBE_WORKER_COUNT};
+    use ratash::scheduler::{ProbeCompletion, ProbeOutcome};
+    let harness = Harness::new("desktop-probe-priority");
+    let view = scaled_proxy_view(MAX_ACTIVE_NODES);
+    let last = view.nodes.last_key_value().unwrap().0.clone();
+    harness.core.state.lock().unwrap().view = view;
+    harness.queue_profile("Primary", "node-0");
+    let supervisor = harness.open();
+    add_profile(&supervisor, "https://example.test/primary.yaml");
+    let generation = get_status(&supervisor).runtime_generation.unwrap();
+    let mut running = supervisor.take_due_probes().unwrap();
+    assert_eq!(running.len(), PROBE_WORKER_COUNT);
+    for _ in 0..2 {
+        supervisor
+            .execute(ApplicationOperation::DelayProbe {
+                expected_generation: generation,
+                node: Some(last.as_str().to_owned()),
+            })
+            .unwrap();
+    }
+    assert!(supervisor.take_due_probes().unwrap().is_empty());
+    for _ in 0..2 {
+        supervisor
+            .complete_probe(ProbeCompletion {
+                task: running.pop().unwrap().task,
+                outcome: ProbeOutcome::Success { delay_ms: 18 },
+                completed_at_unix_ms: 10_000,
+            })
+            .unwrap();
+    }
+    let next = supervisor.take_due_probes().unwrap();
+    assert_eq!(next.len(), 2);
+    assert_eq!(next[0].task.node_id, last);
+    assert_ne!(next[1].task.node_id, last);
+}
+
+#[test]
 fn oversized_active_node_set_deactivates_probes_and_marks_degraded_state() {
     let harness = Harness::new("oversized-probe-set");
     harness.queue_profile("Primary", "node-a");
-    harness.core.state.lock().expect("the Core lock").view = oversized_proxy_view();
+    harness.core.state.lock().expect("the Core lock").view =
+        scaled_proxy_view(ratash::constants::MAX_ACTIVE_NODES + 1);
     let supervisor = harness.open();
 
     add_profile(&supervisor, "https://example.test/primary.yaml");

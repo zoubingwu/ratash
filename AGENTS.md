@@ -120,7 +120,7 @@
 - The Local Rule Set fully replaces the Profile Snapshot's top-level `rules` field.
 - Effective Configuration always uses Rule mode, TUN DNS hijacking, dual-stack Fake-IP ranges, and the fixed HTTP/TLS/QUIC domain sniffer. Sniffed domains become the routing destination so Core Info logs and Routing Rules retain domain context. These domain-recovery settings are Wrapper-owned and have no user-facing configuration surface.
 - Rule mutations use complete, case-sensitive Rule Strings and the shared configuration transaction path.
-- Delay Probes cover the deduplicated Node set of the Active Profile only. Manual probes advance existing deadlines. Manual and scheduled Profile Refresh share the same bounded reservations through completion.
+- Delay Probes cover the deduplicated Node set of the Active Profile only. Manual probes advance existing deadlines and individual requests get priority for up to one worker batch. Keep the last sample until a replacement arrives. Manual and scheduled Profile Refresh share the same bounded reservations through completion.
 - Desktop Node selections, Rule Mutations, and Delay Probes carry the displayed Runtime Generation. Check it under the Supervisor state lock before acting. The status summary subscription omits connection records before they enter subscriber queues.
 - Expose Core proxies through a versioned projection with source-aware Node identities and explicit missing, ambiguous, and provider-unavailable states.
 - Keep queues, channels, buffers, histories, stream subscribers, task concurrency, and retry policies bounded.

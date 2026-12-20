@@ -61,6 +61,7 @@ pub struct Node {
     delay: Option<u64>,
     tested: Option<u64>,
     stale: bool,
+    queued: bool,
     testing: bool,
     failed: bool,
 }
@@ -172,10 +173,8 @@ impl Details {
                         delay: n.delay_ms,
                         tested: n.sampled_at_unix_ms,
                         stale: n.freshness == LatencyFreshness::Stale,
-                        testing: matches!(
-                            n.probe_status,
-                            LatencyProbeStatus::InFlight | LatencyProbeStatus::Queued
-                        ),
+                        queued: n.probe_status == LatencyProbeStatus::Queued,
+                        testing: n.probe_status == LatencyProbeStatus::InFlight,
                         failed: n.probe_status == LatencyProbeStatus::Failed,
                     },
                 )
