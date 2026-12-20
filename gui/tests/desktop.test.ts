@@ -25,6 +25,10 @@ test("The grid adapts to the window and uses the same selection for arrows and c
   await app.waitFor("id:node-0");
   expect(app.layout("id:node-3")?.y).toBe(app.layout("id:node-0")?.y);
   expect(app.layout("id:node-4")!.y).toBeGreaterThan(app.layout("id:node-0")!.y);
+  expect(app.enabled("id:node-9")).toBe(true);
+  expect(app.shows("id:test-9")).toBe(false);
+  expect(app.enabled("id:node-10")).toBe(false);
+  expect(app.enabled("id:test-10")).toBe(true);
   await app.press("id:node-1");
   await app.waitUntil(() => !!app.accessibility("id:node-1")?.selected);
   await app.setViewport(796, 550);

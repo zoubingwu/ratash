@@ -69,6 +69,7 @@ pub struct Node {
     delay: Option<u64>,
     tested: Option<u64>,
     stale: bool,
+    can_test: bool,
     queued: bool,
     testing: bool,
     failed: bool,
@@ -159,6 +160,9 @@ impl Details {
                 }
                 .map(str::to_owned);
                 let group = n.member_kind == ProxyMemberKind::Group;
+                // The scheduler queues every eligible Node before its first sample.
+                // Built-in actions can be selected but never enter that queue.
+                let can_test = n.id.is_some() && n.probe_status != LatencyProbeStatus::NotSampled;
                 let kind = n
                     .proxy_type
                     .unwrap_or_else(|| if group { "Group" } else { "Unknown" }.into());
@@ -182,6 +186,7 @@ impl Details {
                         delay: n.delay_ms,
                         tested: n.sampled_at_unix_ms,
                         stale: n.freshness == LatencyFreshness::Stale,
+                        can_test,
                         queued: n.probe_status == LatencyProbeStatus::Queued,
                         testing: n.probe_status == LatencyProbeStatus::InFlight,
                         failed: n.probe_status == LatencyProbeStatus::Failed,

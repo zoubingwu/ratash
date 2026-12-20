@@ -69,6 +69,7 @@ const node = (i: number): Node => ({
   selected: i === 2,
   delay: delays[i % delays.length],
   tested: now - 2000 - i * 6000,
+  canTest: true,
   testing: false,
   stale: i === 11,
   queued: i === 9999,
@@ -117,6 +118,10 @@ export function fixture(
 ): RatashModule {
   let profiles = options.empty ? [] : [profile("work", "Work", true), profile("home", "Personal", false)];
   const nodes = Array.from({ length: options.scale ? 10000 : 12 }, (_, i) => node(i));
+  if (!options.scale) {
+    nodes[9] = { ...nodes[9], name: "DIRECT", kind: "Direct", delay: null, tested: null, canTest: false };
+    nodes[10] = { ...nodes[10], issue: "Unavailable", failed: true, delay: null };
+  }
   const rules = options.scale
     ? Array.from({ length: 20000 }, (_, i) => "DOMAIN,site-" + i + ".example,Primary")
     : [...strings];
@@ -148,6 +153,7 @@ export function fixture(
       connectionsLive: !!active,
       logsLive: !!active,
       count: flows.length,
+      hasProbes: !!active,
       testing: 0,
       overdue: 0,
       applying: false,
@@ -198,8 +204,9 @@ export function fixture(
           break;
         case "probe":
           for (const n of nodes)
-            if (!action.node || action.node === n.id) {
+            if (n.canTest && (!action.node || action.node === n.id)) {
               n.delay = 27;
+              n.failed = false;
               n.queued = false;
               n.tested = Date.now();
             }

@@ -30,6 +30,7 @@ pub struct Overview {
     connections_live: bool,
     logs_live: bool,
     count: u64,
+    has_probes: bool,
     testing: u64,
     overdue: u64,
     applying: bool,
@@ -229,6 +230,7 @@ impl Overview {
             connections_live: s.stream_health.connections == StreamState::Healthy,
             logs_live: s.stream_health.logs == StreamState::Healthy,
             count: s.connection_count,
+            has_probes: s.probe_queue.active_node_count > 0,
             testing: s.probe_queue.in_flight_count,
             overdue: s.probe_queue.stale_node_count,
             applying: matches!(

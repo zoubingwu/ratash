@@ -10,7 +10,7 @@ function Latency(props: { node: Node; index: number; disabled: boolean; test: ()
   const node = () => props.node;
   const delay = () => node().delay;
   const tint = () =>
-    node().testing || node().queued || node().stale
+    node().testing || node().queued || node().stale || node().issue
       ? colors().muted
       : node().failed
         ? colors().red
@@ -180,7 +180,12 @@ export function Proxies(props: WithModel) {
     >
       <Header title="Proxies">
         <Search {...search} placeholder="Search nodes" submit={() => choose(data.row(Math.max(0, cursor())))} />
-        <Button icon="speed" label="Test all" onPress={() => test()} disabled={busy() || !model.online()} />
+        <Button
+          icon="speed"
+          label="Test all"
+          onPress={() => test()}
+          disabled={busy() || !model.online() || !model.status()?.hasProbes}
+        />
       </Header>
       <View style={{ ...row, gap: 10, marginHorizontal: 25, marginBottom: 12 }}>
         <View
@@ -348,7 +353,7 @@ export function Proxies(props: WithModel) {
                   <Text
                     style={{
                       ...ellipsis,
-                      marginRight: node()?.id && !problem() ? 69 : 0,
+                      marginRight: node()?.canTest ? 69 : 0,
                       fontSize: 12,
                       color: problem() ? colors().orange : changing() ? colors().blue : colors().muted,
                     }}
@@ -356,13 +361,16 @@ export function Proxies(props: WithModel) {
                     {detail()}
                   </Text>
                 </View>
-                {!!node()?.id && !problem() && !node()?.group && (
+                {node()?.canTest && (
                   <View style={{ position: "absolute", right: 4, bottom: 4 }}>
                     <Latency
                       node={node()!}
                       index={index()}
                       disabled={busy() || !model.online()}
-                      test={() => test(node()?.id ?? undefined)}
+                      test={() => {
+                        const id = node()?.id;
+                        if (id) test(id);
+                      }}
                     />
                   </View>
                 )}
