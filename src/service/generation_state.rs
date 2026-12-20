@@ -14,7 +14,6 @@ use super::error::service_error;
 
 const SERVICE_GENERATION_STATE_SCHEMA_VERSION: u16 = 1;
 const SERVICE_GENERATION_STATE_FILE: &str = "generation-state-v1.json";
-#[cfg(unix)]
 const SERVICE_GENERATION_LOCK_FILE: &str = "generation-state-v1.lock";
 const SERVICE_GENERATION_STATE_MAX_BYTES: usize = 1_024;
 #[cfg(unix)]
@@ -176,7 +175,7 @@ fn validate_service_root_parent(service_owned_root: &Path) -> Result<(), CoreRun
             "service root parent validation failed",
         )
     })?;
-    if !metadata.file_type().is_dir() {
+    if crate::platform_fs::check_directory(&metadata).is_err() {
         return Err(service_error(
             CoreRuntimeErrorKind::Unavailable,
             "service root parent type is invalid",
@@ -284,7 +283,7 @@ fn validate_service_directory_metadata(
     metadata: &fs::Metadata,
     diagnostic: &'static str,
 ) -> Result<(), CoreRuntimeError> {
-    if !metadata.file_type().is_dir() {
+    if crate::platform_fs::check_directory(metadata).is_err() {
         return Err(service_error(CoreRuntimeErrorKind::Unavailable, diagnostic));
     }
     #[cfg(unix)]
@@ -345,11 +344,28 @@ pub(super) fn with_generation_state_lock<T>(
     operation()
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 pub(super) fn with_generation_state_lock<T>(
-    _control_root: &Path,
+    control_root: &Path,
     operation: impl FnOnce() -> Result<T, CoreRuntimeError>,
 ) -> Result<T, CoreRuntimeError> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    validate_control_root(control_root)?;
+    let _lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .custom_flags(0x0020_0000) // FILE_FLAG_OPEN_REPARSE_POINT
+        .open(control_root.join(SERVICE_GENERATION_LOCK_FILE))
+        .map_err(|_| {
+            service_error(
+                CoreRuntimeErrorKind::Unavailable,
+                "service generation state lock is unavailable",
+            )
+        })?;
     operation()
 }
 
@@ -676,12 +692,12 @@ pub(super) fn persist_generation_state_with_fault(
             "service generation state staging failed",
         )
     })?;
-    let staged_identity = pending_file_identity(&file.metadata().map_err(|_| {
+    let staged_identity = pending_file_identity(&file).map_err(|_| {
         service_error(
             CoreRuntimeErrorKind::Unavailable,
             "service generation state staging validation failed",
         )
-    })?);
+    })?;
     let result = (|| {
         #[cfg(unix)]
         file.set_permissions(fs::Permissions::from_mode(SERVICE_GENERATION_STATE_MODE))
@@ -748,29 +764,28 @@ fn inject_generation_state_commit_fault(
     Err(service_error(CoreRuntimeErrorKind::Unavailable, diagnostic))
 }
 
-#[cfg(unix)]
 #[derive(Clone, Copy)]
 struct PendingFileIdentity {
     device: u64,
     inode: u64,
 }
 
-#[cfg(not(unix))]
-#[derive(Clone, Copy)]
-struct PendingFileIdentity;
-
-fn pending_file_identity(metadata: &fs::Metadata) -> PendingFileIdentity {
+fn pending_file_identity(file: &fs::File) -> io::Result<PendingFileIdentity> {
     #[cfg(unix)]
     {
-        PendingFileIdentity {
+        let metadata = file.metadata()?;
+        Ok(PendingFileIdentity {
             device: metadata.dev(),
             inode: metadata.ino(),
-        }
+        })
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = metadata;
-        PendingFileIdentity
+        let (device, inode) = ratash_windows::identity(file)?;
+        Ok(PendingFileIdentity {
+            device: device.into(),
+            inode,
+        })
     }
 }
 
@@ -782,11 +797,11 @@ fn remove_created_pending_generation_state(path: &Path, identity: PendingFileIde
     let matches = metadata.file_type().is_file()
         && metadata.dev() == identity.device
         && metadata.ino() == identity.inode;
-    #[cfg(not(unix))]
-    let matches = {
-        let _ = (identity, metadata);
-        false
-    };
+    #[cfg(windows)]
+    let matches = crate::platform_fs::private_file(&metadata)
+        && ratash_windows::file_identity(path).is_ok_and(|(device, inode)| {
+            u64::from(device) == identity.device && inode == identity.inode
+        });
     if matches {
         let _ = fs::remove_file(path);
     }
