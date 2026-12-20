@@ -1,0 +1,50 @@
+name: Check Apple notarization
+
+on:
+  workflow_call:
+    inputs:
+      delay:
+        type: number
+        default: 0
+      last:
+        type: boolean
+        default: false
+    outputs:
+      status:
+        value: ${{ jobs.check.outputs.status }}
+
+permissions:
+  contents: read
+
+jobs:
+  delay:
+    if: inputs.delay > 0
+    permissions: {}
+    runs-on: ubuntu-24.04
+    # GitHub applies the timer before allocating a runner. Keep secrets in release.
+    environment: notary-${{ github.run_attempt > 1 && inputs.last && 3 || inputs.delay }}m
+    steps:
+      - run: echo 'Notarization check due.'
+
+  check:
+    needs: delay
+    if: ${{ !cancelled() && (inputs.delay == 0 || needs.delay.result == 'success') }}
+    runs-on: macos-15
+    timeout-minutes: 5
+    environment: release
+    outputs:
+      status: ${{ steps.apple.outputs.status }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: macos-receipt
+          path: ${{ runner.temp }}/submission
+      - id: apple
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          LAST: ${{ inputs.last }}
+        run: ./scripts/notarize-release-macos.sh status

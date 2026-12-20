@@ -38,6 +38,16 @@ jobs:
           version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           repo="repos/$GITHUB_REPOSITORY"
+          gh api "$repo/environments?per_page=100" >timers.json
+          for delay in 3 15 90 360 720; do
+            jq -e --argjson delay "$delay" '
+              .environments[] | select(.name == "notary-\($delay)m") |
+              any(.protection_rules[]; .type == "wait_timer" and .wait_timer == $delay)
+            ' timers.json >/dev/null || {
+              echo "::error::Missing or incorrect wait timer for notary-${delay}m."
+              exit 1
+            }
+          done
           if [[ "$CHECK_ONLY" != true ]]; then
             gh api "$repo/git/matching-refs/tags/v$version" |
               jq -e --arg ref "refs/tags/v$version" 'all(.[]; .ref != $ref)' >/dev/null || {
@@ -97,6 +107,13 @@ jobs:
           path: ${{ runner.temp }}/submission/
           if-no-files-found: error
           retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !inputs.check_only }}
+        with:
+          name: macos-receipt
+          path: ${{ runner.temp }}/submission/receipt.json
+          if-no-files-found: error
+          retention-days: 7
 
   desktop:
     needs: prepare
@@ -104,9 +121,53 @@ jobs:
     uses: ./.github/workflows/desktop.yml
 
   # Let Apple process the submission while the unsigned desktop builds finish.
+  check_now:
+    needs: [sign, desktop]
+    if: ${{ !inputs.check_only }}
+    uses: ./.github/workflows/notary-check.yml
+
+  check_3:
+    needs: check_now
+    if: needs.check_now.outputs.status == 'pending'
+    uses: ./.github/workflows/notary-check.yml
+    with:
+      delay: 3
+
+  check_15:
+    needs: check_3
+    if: needs.check_3.outputs.status == 'pending'
+    uses: ./.github/workflows/notary-check.yml
+    with:
+      delay: 15
+
+  check_90:
+    needs: check_15
+    if: needs.check_15.outputs.status == 'pending'
+    uses: ./.github/workflows/notary-check.yml
+    with:
+      delay: 90
+
+  check_360:
+    needs: check_90
+    if: needs.check_90.outputs.status == 'pending'
+    uses: ./.github/workflows/notary-check.yml
+    with:
+      delay: 360
+
+  check_720:
+    needs: check_360
+    if: needs.check_360.outputs.status == 'pending'
+    uses: ./.github/workflows/notary-check.yml
+    with:
+      delay: 720
+      last: true
+
   verify:
     name: Staple and verify the accepted installer
-    needs: [prepare, sign, desktop]
+    needs: [prepare, sign, desktop, check_now, check_3, check_15, check_90, check_360, check_720]
+    if: >-
+      !cancelled() && !failure() && !inputs.check_only &&
+      contains(needs.*.outputs.status, 'accepted')
     runs-on: macos-15
     environment: release
     env:
@@ -131,7 +192,9 @@ jobs:
   publish:
     name: Publish GitHub release
     needs: [prepare, verify, desktop]
-    if: ${{ !inputs.check_only }}
+    if: >-
+      !cancelled() && !inputs.check_only && needs.prepare.result == 'success' &&
+      needs.verify.result == 'success' && needs.desktop.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: write

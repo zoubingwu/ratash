@@ -18,10 +18,14 @@ Keep the GitHub Actions environment named `release` restricted to the `main` bra
 
 Use **Run workflow** with `check_only` enabled after rotating credentials. This signs the installer in a temporary keychain and checks access to Apple's notary service. It skips submission, artifact uploads, other platform builds and publication. It also works for a version that is already public.
 
+Keep five additional environments restricted to `main` with no secrets. Set each wait timer to the number of minutes in its name (`notary-3m`, `notary-15m`, `notary-90m`, `notary-360m`, `notary-720m`). Release checks these settings before signing.
+
 ## Publication and recovery
 
-Linux x64, Linux ARM64 and Windows x64 build unsigned while the macOS runner signs and submits the installer. The runner deletes its signing keychain after packaging. The workflow saves the submitted package, its checksum and the Apple receipt together for seven days. Once the desktop builds finish, a fresh macOS runner resumes the submission and staples the ticket only after Apple accepts it.
+Linux x64, Linux ARM64 and Windows x64 build unsigned while the macOS runner signs and submits the installer. The runner deletes its signing keychain after packaging. The workflow saves the submitted package, its checksum and the Apple receipt for seven days.
+
+When the desktop builds finish, Release checks the original receipt. If Apple is still processing it, GitHub waits 3, 15, 90, 360 and 720 minutes between successive checks. Waiting does not occupy a runner. Acceptance skips the remaining delays. The stapling job verifies the original checksum, source revision and Apple acceptance again before stapling.
 
 Release checks Developer ID signatures, hardened runtime, trusted timestamps, version, source revision, architecture, stapling and Gatekeeper. The publish job verifies all four packages and their SHA-256 files, attaches the installer script, contracts, Geo data manifest and GPL sources, then matches every draft asset digest before publishing to GitHub Releases.
 
-If Apple is still processing the package after the 15-minute wait, select **Re-run failed jobs** on the same run to reuse the package and submission ID. For a rejection, inspect the Apple log for that ID and correct the build before submitting again. A publication retry can reuse a draft for the same commit. An existing version tag prevents a new release.
+If the last check still reports a pending submission, select **Re-run failed jobs** on the same run after acceptance. This reuses the saved package and submission ID and shortens the final timer to three minutes. For a rejection, inspect the Apple log using the ID from `macos-receipt/receipt.json` and correct the build before submitting again. A publication retry can reuse a draft for the same commit. An existing version tag prevents a new release.
