@@ -15,20 +15,16 @@ fn core_process_controller_startup_errors_preserve_kind_and_hide_diagnostics() {
     );
 }
 
-#[cfg(all(target_os = "macos", feature = "local-unsigned"))]
+#[cfg(target_os = "macos")]
 #[test]
-fn local_unsigned_validation_flags_keep_static_options_off_running_code() {
+fn validation_flags_keep_static_options_off_running_code() {
     assert!(!dynamic_code_validation_flags().contains(CodeSigningFlags::CHECK_ALL_ARCHITECTURES));
     assert!(static_code_validation_flags().contains(CodeSigningFlags::CHECK_ALL_ARCHITECTURES));
 }
 
-#[cfg(all(
-    target_os = "macos",
-    target_arch = "aarch64",
-    feature = "local-unsigned"
-))]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[test]
-fn local_unsigned_dynamic_code_policy_accepts_running_code() {
+fn macos_accepts_the_static_and_dynamic_validation_flags() {
     let code = SecCode::for_self(CodeSigningFlags::NONE)
         .expect("the test process should have a dynamic code object");
     let requirement: SecRequirement = "true"
@@ -36,7 +32,16 @@ fn local_unsigned_dynamic_code_policy_accepts_running_code() {
         .expect("the unconditional code requirement should parse");
 
     code.check_validity(dynamic_code_validation_flags(), &requirement)
-        .expect("the local unsigned dynamic code policy should be valid for running code");
+        .expect("the dynamic flags should be valid for running code");
+    let url = code.path(CodeSigningFlags::NONE).unwrap();
+    let file = SecStaticCode::from_path(&url, CodeSigningFlags::NONE).unwrap();
+    file.check_validity(static_code_validation_flags(), &requirement)
+        .expect("the static flags should be valid for the signed test binary");
+    let installed = installed_code_requirement().unwrap();
+    assert!(
+        code.check_validity(dynamic_code_validation_flags(), &installed)
+            .is_err()
+    );
 }
 
 #[derive(Default)]

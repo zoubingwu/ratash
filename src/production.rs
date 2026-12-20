@@ -357,15 +357,9 @@ fn validate_local_install_ancestors(executable: &Path) -> io::Result<()> {
 
 #[cfg(target_os = "macos")]
 fn dynamic_code_validation_flags() -> CodeSigningFlags {
-    let flags = CodeSigningFlags::STRICT_VALIDATE | CodeSigningFlags::NO_NETWORK_ACCESS;
-    #[cfg(feature = "local-unsigned")]
-    {
-        flags
-    }
-    #[cfg(not(feature = "local-unsigned"))]
-    {
-        flags | CodeSigningFlags::CHECK_TRUSTED_ANCHORS
-    }
+    // Security.framework rejects CHECK_TRUSTED_ANCHORS here. The signed
+    // requirement enforces the Apple anchor, Developer ID chain and team.
+    CodeSigningFlags::STRICT_VALIDATE | CodeSigningFlags::NO_NETWORK_ACCESS
 }
 
 #[cfg(target_os = "macos")]
@@ -383,10 +377,14 @@ fn installed_code_requirement() -> io::Result<SecRequirement> {
 #[cfg(all(target_os = "macos", not(feature = "local-unsigned")))]
 fn installed_code_requirement() -> io::Result<SecRequirement> {
     format!(
-        "anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate 1[field.1.2.840.113635.100.6.2.6] exists and identifier \"{RATASH_CODE_IDENTIFIER}\""
+        "anchor apple generic \
+         and certificate leaf[field.1.2.840.113635.100.6.1.13] exists \
+         and certificate 1[field.1.2.840.113635.100.6.2.6] exists \
+         and certificate leaf[subject.OU] = \"7XHD3254Y2\" \
+         and identifier \"{RATASH_CODE_IDENTIFIER}\""
     )
-        .parse()
-        .map_err(peer_signature_error)
+    .parse()
+    .map_err(peer_signature_error)
 }
 
 #[cfg(target_os = "macos")]
