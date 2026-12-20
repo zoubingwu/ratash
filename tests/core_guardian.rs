@@ -133,7 +133,7 @@ fn parent_control_eof_terminates_the_exact_core_and_reaps_it() {
 fn ordinary_core_exit_is_reaped_while_the_parent_control_pipe_remains_open() {
     let runtime = TestRuntime::new(
         "ordinary-exit",
-        b"#!/bin/sh\nprintf 'ordinary stdout\\n'\nprintf 'ordinary stderr\\n' >&2\nexit 0\n",
+        b"#!/bin/sh\nprintf 'ordinary stdout\\n'\nprintf 'ordinary stderr\\n' >&2\nwhile [ ! -f exit-now ]; do /bin/sleep 0.01; done\nexit 0\n",
     );
     let mut guardian = runtime
         .command()
@@ -154,6 +154,8 @@ fn ordinary_core_exit_is_reaped_while_the_parent_control_pipe_remains_open() {
     let handshake = read_fixture_handshake(&mut guardian, &mut stdout, &mut stderr);
     let identity = handshake.process_start_identity().to_owned();
 
+    // Let the guardian finish identifying the live child before it exits.
+    fs::write(runtime.root.join("exit-now"), []).expect("the fixture Core should be released");
     let status = wait_for_exit(&mut guardian, Duration::from_secs(2));
     drop(control);
     assert!(status.success());
