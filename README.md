@@ -1,8 +1,8 @@
 # Ratash
 
-Ratash is a native TUN client for macOS and Linux, powered by Mihomo. Use the menu bar or system tray to check the connection or switch recent nodes. Open the app to manage subscriptions, choose a node, edit routing rules, and inspect connections and logs.
+Ratash is a native TUN client for macOS, Linux and Windows, powered by Mihomo. Use the menu bar or system tray to check the connection or switch recent nodes. Open the app to manage subscriptions, choose a node, edit routing rules, and inspect connections and logs.
 
-The signed release requires macOS 14 or later on Apple silicon. Linux builds are available as a preview for GTK 4.14+ and systemd. Ratash uses TUN capture and rule-based routing. Your system proxy settings stay unchanged.
+The signed release requires macOS 14 or later on Apple silicon. Linux and Windows are experimental previews. Installation and live TUN capture on those platforms still need verification. Ratash uses TUN capture and rule-based routing. Your system proxy settings stay unchanged.
 
 ## Install on macOS
 
@@ -31,6 +31,14 @@ Build on x86-64 or ARM64 with stable Rust, GTK 4.14+ development files, Clang, c
 Extract the matching `.tar.gz` from `dist`. From the extracted directory, run `./install.sh` as your desktop user. It requests sudo to install the systemd service for that user. Open Ratash from the applications menu and choose **Connect**. Closing the Linux window quits the desktop client and leaves the connection running.
 
 To update, close the app and run the new archive's installer. To uninstall, run `./install.sh uninstall`. Both actions stop the connection and preserve your profiles and rules.
+
+## Windows preview
+
+Build on x64 Windows with stable Rust (MSVC), Visual Studio C++ Build Tools, the Windows SDK and PowerShell 7. Run `./scripts/package-windows.ps1`. Extract the resulting ZIP from `dist` into an empty folder.
+
+This unsigned preview requires an administrator account and the default `C:\Program Files` directory. In an elevated PowerShell window under your desktop account, run `.\install.ps1` from the extracted folder. Open Ratash from the Start menu and choose **Connect**.
+
+Disconnect and quit Ratash before running an updated installer or `.\install.ps1 uninstall`. Your profiles and rules remain in `%LOCALAPPDATA%\ratash`.
 
 ## Use
 

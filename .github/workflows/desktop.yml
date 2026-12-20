@@ -2,12 +2,19 @@ name: Desktop builds
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Desktop preview
+        type: choice
+        options: [all, linux, windows]
+        default: all
 
 permissions:
   contents: read
 
 jobs:
   linux:
+    if: inputs.platform != 'windows'
     name: Linux x64
     runs-on: ubuntu-24.04
     steps:
@@ -48,4 +55,38 @@ jobs:
         with:
           name: ratash-linux-x64
           path: dist/*.tar.gz*
+          if-no-files-found: error
+
+  windows:
+    if: inputs.platform != 'linux'
+    name: Windows x64
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Cargo and Native Shell dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gui/nsh.lock', 'scripts/package-windows.ps1') }}
+          workspaces: |
+            .
+            gui/ext/ratash-native
+          cache-all-crates: true
+          cache-bin: false
+          cache-on-failure: true
+          cache-directories: |
+            gui/target/*/deps
+            gui/target/*/build
+            gui/target/*/.fingerprint
+            target/tools
+      - name: Check local pipe requests and cancellation
+        run: cargo test --locked --release --test windows_ipc
+      - name: Build and verify the native desktop and service without installing
+        run: ./scripts/package-windows.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ratash-windows-x64
+          path: dist/*.zip*
           if-no-files-found: error
