@@ -21,6 +21,12 @@ jobs:
         uses: actions/checkout@v7
       - name: Install the minimum Rust toolchain
         uses: dtolnay/rust-toolchain@1.88.0
+      - &cargo-cache
+        name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
+          save-if: ${{ github.event_name == 'push' }}
       - name: Check all targets with the minimum Rust version
         run: cargo check --locked --all-targets
 
@@ -32,6 +38,7 @@ jobs:
         uses: actions/checkout@v7
       - name: Install the minimum Rust toolchain
         uses: dtolnay/rust-toolchain@1.88.0
+      - *cargo-cache
       - name: Check all macOS targets with the minimum Rust version
         run: cargo check --locked --all-targets
 
@@ -45,6 +52,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy,rustfmt
+      - *cargo-cache
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Run Clippy
@@ -72,6 +80,26 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy,rustfmt
+      - name: Cache Cargo and Native Shell dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.runner }}-${{ matrix.target }}-${{ hashFiles('gui/nsh.lock', 'scripts/desktop-macos.sh') }}
+          workspaces: |
+            .
+            gui/ext/ratash-native
+          # Native Shell generates its own Cargo workspace during the build.
+          cache-all-crates: true
+          cache-bin: false
+          cache-directories: |
+            gui/target/*/deps
+            gui/target/*/build
+            gui/target/*/.fingerprint
+          save-if: ${{ github.event_name == 'push' }}
+      - name: Cache the pinned Native Shell archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/tools/nsh-*.tar.gz
+          key: nsh-${{ matrix.target }}-${{ hashFiles('scripts/desktop-macos.sh') }}
       - name: Run the macOS contract suite
         run: cargo test --locked --all-targets
       - name: Run the local unsigned macOS contract suite
@@ -112,6 +140,7 @@ jobs:
         uses: actions/checkout@v7
       - name: Install the stable Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+      - *cargo-cache
       - name: Check deterministic release benchmark tooling
         run: |
           cargo build --locked --release --bin ratash --example release-benchmark
