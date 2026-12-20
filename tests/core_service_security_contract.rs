@@ -49,7 +49,8 @@ fn release_uses_the_production_identity_and_requires_notarization() {
     assert!(notary.contains("stapler staple"));
     assert!(release.contains("environment: release"));
     assert!(release.contains("verify-release-macos.sh"));
-    assert!(release.contains("needs: [prepare, verify, desktop]"));
+    assert!(release.contains("needs: [prepare, verify, desktop, restore]"));
+    assert!(release.contains("needs.verify.result == 'success' && (needs.desktop.result == 'success' || needs.restore.result == 'success')"));
     assert!(!release.contains("local-unsigned"));
 }
 
