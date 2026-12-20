@@ -40,8 +40,12 @@ impl Drop for TestDirectory {
 fn stages_a_private_complete_and_idempotent_runtime_generation() {
     let directory = TestDirectory::new("complete");
     let effective = effective_configuration(&directory.path);
-    let binary = fixture_binary();
-    let binary_sha256 = sha256(&fs::read(&binary).expect("the fixture binary should be readable"));
+    let binary = directory.path.join("installed-core");
+    let original = b"installed Core fixture";
+    fs::write(&binary, original).expect("the Core fixture should be written");
+    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755))
+        .expect("the Core fixture should be executable");
+    let binary_sha256 = sha256(original);
     let runtime_root = directory.path.join("runtime");
     let stager = RuntimeBundleStager::new(
         &runtime_root,
@@ -62,6 +66,13 @@ fn stages_a_private_complete_and_idempotent_runtime_generation() {
     assert_eq!(mode(&runtime_root), 0o700);
     assert_eq!(mode(&first.generation_root), 0o700);
     assert_eq!(mode(&first.generation_root.join("ratash-mihomo")), 0o500);
+    assert_eq!(mode(&binary), 0o755);
+    fs::write(&binary, b"upgraded Core").expect("the installation should be replaceable");
+    assert_eq!(
+        fs::read(first.generation_root.join("ratash-mihomo"))
+            .expect("the private copy should remain"),
+        original
+    );
     assert_eq!(mode(&first.generation_root.join("config.yaml")), 0o400);
     assert_eq!(
         mode(&first.generation_root.join("providers/nested/local.yaml")),

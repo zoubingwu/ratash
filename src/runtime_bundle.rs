@@ -746,31 +746,20 @@ fn copy_verified_binary(
     expected_sha256: &str,
 ) -> Result<(), RuntimeBundleStageError> {
     let source = open_binary(source)?;
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true).mode(0o500);
-    let mut destination_file = options
-        .open(destination)
-        .map_err(RuntimeBundleStageError::io)?;
-    let digest = crate::digest::copy_and_sha256_hex_bounded(
-        source,
-        &mut destination_file,
-        MIHOMO_BINARY_MAX_BYTES,
-    )
-    .map_err(|error| {
-        if error.kind() == io::ErrorKind::InvalidData {
-            RuntimeBundleStageError::new(RuntimeBundleStageErrorKind::InvalidBinary)
-        } else {
-            RuntimeBundleStageError::io(error)
-        }
-    })?;
+    let (digest, _) =
+        crate::installed_asset::stage(source, destination, 0o500, MIHOMO_BINARY_MAX_BYTES)
+            .map_err(|error| {
+                if error.kind() == io::ErrorKind::InvalidData {
+                    RuntimeBundleStageError::new(RuntimeBundleStageErrorKind::InvalidBinary)
+                } else {
+                    RuntimeBundleStageError::io(error)
+                }
+            })?;
     if digest != expected_sha256 {
         return Err(RuntimeBundleStageError::new(
             RuntimeBundleStageErrorKind::BinaryIdentityMismatch,
         ));
     }
-    destination_file
-        .sync_all()
-        .map_err(RuntimeBundleStageError::io)?;
     Ok(())
 }
 

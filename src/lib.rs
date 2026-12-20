@@ -17,6 +17,7 @@ pub mod domain;
 pub mod error;
 pub mod frontend_ipc;
 pub mod geodata;
+mod installed_asset;
 pub mod ipc;
 pub mod ipc_runtime;
 pub mod lifecycle;

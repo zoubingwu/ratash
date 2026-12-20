@@ -1517,6 +1517,7 @@ dependencies = [
  "nix",
  "percent-encoding",
  "reqwest",
+ "rustix",
  "security-framework",
  "serde",
  "serde_json",

@@ -267,25 +267,42 @@ fn stage_geo_data(
         if !is_single_file_name(relative_path) {
             return Err(BundleIngressError::Invalid);
         }
-        let limit = usize::try_from(asset.size()).map_err(|_| BundleIngressError::Invalid)?;
         let destination = pending_root.join(relative_path);
         match fs::symlink_metadata(&destination) {
             Ok(_) => return Err(BundleIngressError::Invalid),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(_) => return Err(BundleIngressError::Unavailable),
         }
-        copy_verified_file(
+        stage_installed_asset(
             &source_root,
             geo_data.expected_owner_uid,
-            BundleFileCopy {
-                relative_path,
-                destination: &destination,
-                limit,
-                expected_size: Some(asset.size()),
-                expected_sha256: asset.sha256(),
-                mode: 0o400,
+            asset,
+            &destination,
+        )?;
+    }
+    Ok(())
+}
+
+fn stage_installed_asset(
+    source_root: &OwnedFd,
+    owner_uid: u32,
+    asset: &GeoDataAsset,
+    destination: &Path,
+) -> Result<(), BundleIngressError> {
+    let (source, size) = open_source_file(source_root, owner_uid, Path::new(asset.file_name()))?;
+    if size != asset.size() {
+        return Err(BundleIngressError::Invalid);
+    }
+    let limit = usize::try_from(size).map_err(|_| BundleIngressError::Invalid)?;
+    let (digest, copied) =
+        crate::installed_asset::stage(File::from(source), destination, 0o400, limit).map_err(
+            |error| match error.kind() {
+                io::ErrorKind::InvalidData => BundleIngressError::Invalid,
+                _ => BundleIngressError::Unavailable,
             },
         )?;
+    if copied != size || digest != asset.sha256() {
+        return Err(BundleIngressError::Invalid);
     }
     Ok(())
 }
@@ -472,17 +489,11 @@ fn stage_geo_data_repair(
         return Err(BundleIngressError::Invalid);
     }
     let pending = pending_geo_data_name(asset);
-    copy_verified_file(
+    stage_installed_asset(
         source_root,
         source_owner_uid,
-        BundleFileCopy {
-            relative_path,
-            destination: &generation_path.join(&pending),
-            limit: usize::try_from(asset.size()).map_err(|_| BundleIngressError::Invalid)?,
-            expected_size: Some(asset.size()),
-            expected_sha256: asset.sha256(),
-            mode: 0o400,
-        },
+        asset,
+        &generation_path.join(&pending),
     )?;
     if inspect_geo_data_file(generation_root, generation_owner_uid, &pending, asset)?
         != StagedGeoDataState::Valid
