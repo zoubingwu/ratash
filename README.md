@@ -22,19 +22,23 @@ To build a local preview from a checkout, use a current stable Rust toolchain, X
 
 ## Linux preview
 
-Build on x86-64 or ARM64 with stable Rust, GTK 4.14+ development files, Clang, curl and jq. On Ubuntu 24.04 the development packages include `libgtk-4-dev`, `clang` and `libclang-dev`.
+Download the unsigned `linux-gnu.tar.gz` for x86-64 or ARM64 from [GitHub Releases](https://github.com/zoubingwu/ratash/releases/latest). You need systemd and GTK 4.14 or later.
+
+To build from source, use stable Rust, GTK 4.14+ development files, Clang, curl and jq. On Ubuntu 24.04 the development packages include `libgtk-4-dev`, `clang` and `libclang-dev`.
 
 ```sh
 ./scripts/package-desktop.sh
 ```
 
-Extract the matching `.tar.gz` from `dist`. From the extracted directory, run `./install.sh` as your desktop user. It requests sudo to install the systemd service for that user. Open Ratash from the applications menu and choose **Connect**. Closing the Linux window quits the desktop client and leaves the connection running.
+Extract the downloaded archive or the matching `.tar.gz` from `dist`. From the extracted directory, run `./install.sh` as your desktop user. It requests sudo to install the systemd service for that user. Open Ratash from the applications menu and choose **Connect**. Closing the Linux window quits the desktop client and leaves the connection running.
 
 To update, close the app and run the new archive's installer. To uninstall, run `./install.sh uninstall`. Both actions stop the connection and preserve your profiles and rules.
 
 ## Windows preview
 
-Build on x64 Windows with stable Rust (MSVC), Visual Studio C++ Build Tools, the Windows SDK and PowerShell 7. Run `./scripts/package-windows.ps1`. Extract the resulting ZIP from `dist` into an empty folder.
+Download the `x86_64-pc-windows-msvc.zip` from [GitHub Releases](https://github.com/zoubingwu/ratash/releases/latest) and extract it into an empty folder.
+
+To build from source on x64 Windows, use stable Rust (MSVC), Visual Studio C++ Build Tools, the Windows SDK and PowerShell 7. Run `./scripts/package-windows.ps1` to create the ZIP in `dist`.
 
 This unsigned preview requires an administrator account and the default `C:\Program Files` directory. In an elevated PowerShell window under your desktop account, run `.\install.ps1` from the extracted folder. Open Ratash from the Start menu and choose **Connect**.
 

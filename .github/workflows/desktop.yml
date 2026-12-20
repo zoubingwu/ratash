@@ -1,6 +1,11 @@
 name: Desktop builds
 
 on:
+  workflow_call:
+    inputs:
+      platform:
+        type: string
+        default: all
   workflow_dispatch:
     inputs:
       platform:
@@ -15,8 +20,16 @@ permissions:
 jobs:
   linux:
     if: inputs.platform != 'windows'
-    name: Linux x64
-    runs-on: ubuntu-24.04
+    name: Linux ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,11 +62,12 @@ jobs:
           tar -xzf ./*.tar.gz
           cd ratash-*-linux-gnu
           sha256sum --check --quiet SHA256SUMS
+          test "$(cat architecture)" = "$(uname -m)"
           ./ratash --version
           ldd desktop/Ratash | grep libgtk-4
       - uses: actions/upload-artifact@v7
         with:
-          name: ratash-linux-x64
+          name: ratash-linux-${{ matrix.arch }}
           path: dist/*.tar.gz*
           if-no-files-found: error
 

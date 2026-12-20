@@ -28,8 +28,8 @@ jobs:
           set -euo pipefail
           version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh release view "v$version" --json isDraft,targetCommitish |
-            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha'
+          gh release view "v$version" --json isDraft,isPrerelease,targetCommitish |
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and (.isPrerelease | not) and .targetCommitish == $sha'
           gh release download "v$version" --dir dist \
             --pattern "ratash-$version-aarch64-apple-darwin.pkg"
           echo "version=$version" >>"$GITHUB_OUTPUT"
@@ -41,9 +41,13 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  desktop:
+    needs: verify
+    uses: ./.github/workflows/desktop.yml
+
   publish:
     name: Publish GitHub release
-    needs: verify
+    needs: [verify, desktop]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -53,8 +57,24 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: verified-installer
-          path: dist
+          path: artifacts
+      - name: Check all four packages for this version
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          collect() {
+            local package="ratash-$VERSION-$2"
+            cp "artifacts/$1/$package" dist/
+            # Publish portable checksums even when PowerShell wrote CRLF.
+            tr -d '\r' <"artifacts/$1/$package.sha256" >"dist/$package.sha256"
+            (cd dist && sha256sum "$package" | diff -u "$package.sha256" -)
+          }
+          collect verified-installer aarch64-apple-darwin.pkg
+          collect ratash-linux-x64 x86_64-unknown-linux-gnu.tar.gz
+          collect ratash-linux-arm64 aarch64-unknown-linux-gnu.tar.gz
+          collect ratash-windows-x64 x86_64-pc-windows-msvc.zip
       - name: Attach installer and release contracts
         run: |
           cp install.sh fixtures/release/product-contract-v1.json packaging/macos/package-contract-v1.json dist/
@@ -87,9 +107,15 @@ jobs:
           set -euo pipefail
           tag="v$VERSION"
           printf '{"version":"%s"}\n' "$VERSION" >dist/latest.json
-          gh release upload "$tag" dist/install.sh dist/*.json dist/*.tar.gz dist/*.sha256 --clobber
-          gh release view "$tag" --json assets,isDraft,targetCommitish >draft.json
-          jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish == $sha' draft.json
+          check_draft() {
+            gh release view "$tag" --json assets,isDraft,isPrerelease,targetCommitish >draft.json
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and (.isPrerelease | not) and .targetCommitish == $sha' draft.json
+            gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" |
+              jq -e --arg ref "refs/tags/$tag" --arg sha "$GITHUB_SHA" 'all(.[]; .ref != $ref or .object.sha == $sha)'
+          }
+          check_draft
+          gh release upload "$tag" dist/install.sh dist/*.json dist/*.tar.gz dist/*.zip dist/*.sha256 --clobber
+          check_draft
           (cd dist && sha256sum * | sort) >expected
           jq -r '.assets[] | ((.digest | ltrimstr("sha256:")) + "  " + .name)' draft.json | sort >actual
           diff -u expected actual
