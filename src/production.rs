@@ -440,7 +440,7 @@ pub fn run_core_service(invocation: CoreServiceInvocation) -> io::Result<()> {
     let compiler = ConfigCompiler::bundled().map_err(invalid_product_configuration)?;
     let geodata = GeoDataCatalog::bundled().map_err(invalid_product_configuration)?;
     let compiler_policy_sha256 = compiler.compiler_policy_sha256().to_owned();
-    let mihomo_binary_sha256 = verified_binary_sha256(&invocation.mihomo_binary)?;
+    let (installed_core, mihomo_binary_sha256) = verified_binary(&invocation.mihomo_binary)?;
     let runtime = Arc::new(
         PrivilegedCoreRuntimeService::new(
             PrivilegedServiceConfig::product_defaults(
@@ -465,6 +465,7 @@ pub fn run_core_service(invocation: CoreServiceInvocation) -> io::Result<()> {
         .map_err(|_| io::Error::other("the privileged Core service could not initialize"))?,
     );
     let server_config = CoreServiceServerConfig::new(invocation.runtime_root, invocation.owner_uid)
+        .with_installed_mihomo(installed_core)?
         .with_installed_geo_data(BUNDLED_GEODATA_PATH, 0, geodata);
     let mut server = CoreServiceServer::start_with_peer_authorizer(
         &invocation.socket_path,
@@ -588,7 +589,7 @@ fn run_owned_supervisor(
             "The bundled Mihomo path is unavailable",
         )
     })?;
-    let mihomo_binary_sha256 = verified_binary_sha256(&mihomo_binary).map_err(|_| {
+    let (_, mihomo_binary_sha256) = verified_binary(&mihomo_binary).map_err(|_| {
         StartupError::new(
             StartupStage::SupervisorInitialization,
             StartupFailureCategory::Configuration,
@@ -1609,7 +1610,7 @@ fn core_service_client() -> io::Result<CoreServiceClient> {
     Ok(CoreServiceClient::new(CORE_SERVICE_SOCKET_PATH))
 }
 
-fn verified_binary_sha256(path: &Path) -> io::Result<String> {
+fn verified_binary(path: &Path) -> io::Result<(fs::File, String)> {
     if !path.is_absolute() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -1635,7 +1636,8 @@ fn verified_binary_sha256(path: &Path) -> io::Result<String> {
             "the Mihomo executable changed while opening",
         ));
     }
-    crate::digest::sha256_reader_hex_bounded(file, MIHOMO_BINARY_MAX_BYTES)
+    let digest = crate::digest::sha256_reader_hex_bounded(&file, MIHOMO_BINARY_MAX_BYTES)?;
+    Ok((file, digest))
 }
 
 fn invalid_product_configuration(_error: impl fmt::Display) -> io::Error {

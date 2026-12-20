@@ -6,6 +6,7 @@ use std::io::{self, Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use nix::errno::Errno;
 use nix::fcntl::{AtFlags, OFlag, open, openat, renameat};
@@ -28,6 +29,12 @@ use super::socket::sync_directory;
 const RUNTIME_MANIFEST_SCHEMA_VERSION: u16 = 1;
 const RUNTIME_MANIFEST_MAX_BYTES: usize = 64 * 1_024;
 const RUNTIME_PROVIDER_FILE_MAX: usize = 1_024;
+
+#[derive(Clone, Default)]
+pub(super) struct InstalledAssets {
+    pub(super) mihomo: Option<Arc<File>>,
+    pub(super) geo_data: Option<GeoDataIngress>,
+}
 
 #[derive(Clone)]
 pub(super) struct GeoDataIngress {
@@ -95,9 +102,9 @@ pub(super) fn stage_runtime_bundle(
     runtime_root: &Path,
     owner_uid: u32,
     bundle: &RuntimeBundle,
-    geo_data: Option<&GeoDataIngress>,
+    installed: &InstalledAssets,
 ) -> Result<RuntimeBundle, CoreRuntimeError> {
-    stage_runtime_bundle_inner(runtime_root, owner_uid, bundle, geo_data)
+    stage_runtime_bundle_inner(runtime_root, owner_uid, bundle, installed)
         .map_err(BundleIngressError::into_core)
 }
 
@@ -105,7 +112,7 @@ fn stage_runtime_bundle_inner(
     runtime_root: &Path,
     owner_uid: u32,
     bundle: &RuntimeBundle,
-    geo_data: Option<&GeoDataIngress>,
+    installed: &InstalledAssets,
 ) -> Result<RuntimeBundle, BundleIngressError> {
     if !bundle.generation_root.is_absolute()
         || !is_lower_sha256_hex(&bundle.manifest_sha256)
@@ -116,7 +123,7 @@ fn stage_runtime_bundle_inner(
     }
     let final_root = runtime_root.join(format!("generation-{:020}", bundle.generation.0));
     if generation_directory_exists(&final_root)? {
-        if let Some(geo_data) = geo_data {
+        if let Some(geo_data) = &installed.geo_data {
             ensure_staged_geo_data(&final_root, nix::unistd::geteuid().as_raw(), geo_data)?;
         }
         return Ok(staged_bundle(bundle, final_root));
@@ -143,7 +150,7 @@ fn stage_runtime_bundle_inner(
         &pending_root,
         &manifest_bytes,
         &manifest,
-        geo_data,
+        installed,
     );
     if let Err(error) = stage_result {
         let _ = remove_pending_root(runtime_root, &pending_root);
@@ -206,12 +213,13 @@ fn stage_pending_bundle(
     pending_root: &Path,
     manifest_bytes: &[u8],
     manifest: &IngressRuntimeManifest,
-    geo_data: Option<&GeoDataIngress>,
+    installed: &InstalledAssets,
 ) -> Result<(), BundleIngressError> {
     copy_verified_file(
         source_root,
         owner_uid,
         BundleFileCopy {
+            installed: installed.mihomo.as_deref(),
             relative_path: Path::new(RUNTIME_CORE_EXECUTABLE_NAME),
             destination: &pending_root.join(RUNTIME_CORE_EXECUTABLE_NAME),
             limit: MIHOMO_BINARY_MAX_BYTES,
@@ -224,6 +232,7 @@ fn stage_pending_bundle(
         source_root,
         owner_uid,
         BundleFileCopy {
+            installed: None,
             relative_path: Path::new("config.yaml"),
             destination: &pending_root.join("config.yaml"),
             limit: EFFECTIVE_CONFIGURATION_MAX_BYTES,
@@ -240,6 +249,7 @@ fn stage_pending_bundle(
             source_root,
             owner_uid,
             BundleFileCopy {
+                installed: None,
                 relative_path: relative,
                 destination: &destination,
                 limit: PROFILE_RESPONSE_MAX_BYTES,
@@ -249,7 +259,7 @@ fn stage_pending_bundle(
             },
         )?;
     }
-    if let Some(geo_data) = geo_data {
+    if let Some(geo_data) = &installed.geo_data {
         stage_geo_data(pending_root, geo_data)?;
     }
     write_new_file(&pending_root.join("manifest.json"), manifest_bytes, 0o400)?;
@@ -664,6 +674,7 @@ fn read_source_bytes(
 }
 
 struct BundleFileCopy<'a> {
+    installed: Option<&'a File>,
     relative_path: &'a Path,
     destination: &'a Path,
     limit: usize,
@@ -684,14 +695,35 @@ fn copy_verified_file(
         return Err(BundleIngressError::Invalid);
     }
     let mut source = File::from(descriptor);
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true).mode(copy.mode);
-    let mut target = options
-        .open(copy.destination)
-        .map_err(|_| BundleIngressError::Unavailable)?;
+    // Only the service-owned installed file can supply clone metadata. The
+    // client must still provide every byte and match the manifest digest.
+    let cloned = match copy.installed {
+        Some(installed) => crate::installed_asset::clone_file(installed, copy.destination)
+            .map_err(|_| BundleIngressError::Unavailable)?,
+        None => None,
+    };
+    let mut buffer = [0_u8; 64 * 1_024];
+    let mut comparison = cloned.as_ref().map(|_| vec![0; buffer.len()]);
+    let mut target = if let Some(snapshot) = cloned {
+        if snapshot
+            .metadata()
+            .map_err(|_| BundleIngressError::Unavailable)?
+            .len()
+            != initial_size
+        {
+            return Err(BundleIngressError::Invalid);
+        }
+        snapshot
+    } else {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(copy.mode)
+            .open(copy.destination)
+            .map_err(|_| BundleIngressError::Unavailable)?
+    };
     let mut hasher = Sha256::new();
     let mut copied = 0_u64;
-    let mut buffer = [0_u8; 64 * 1_024];
     loop {
         let read = source
             .read(&mut buffer)
@@ -706,9 +738,18 @@ fn copy_verified_file(
             return Err(BundleIngressError::Invalid);
         }
         hasher.update(&buffer[..read]);
-        target
-            .write_all(&buffer[..read])
-            .map_err(|_| BundleIngressError::Unavailable)?;
+        if let Some(expected) = &mut comparison {
+            target
+                .read_exact(&mut expected[..read])
+                .map_err(|_| BundleIngressError::Unavailable)?;
+            if expected[..read] != buffer[..read] {
+                return Err(BundleIngressError::Invalid);
+            }
+        } else {
+            target
+                .write_all(&buffer[..read])
+                .map_err(|_| BundleIngressError::Unavailable)?;
+        }
     }
     if copied != initial_size
         || copy.expected_size.is_some_and(|size| size != copied)

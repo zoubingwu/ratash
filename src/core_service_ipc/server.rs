@@ -34,7 +34,7 @@ use super::authorization::{
     AcceptPeerIdentity, CoreServicePeerAuthorizer, CoreServicePeerIdentity, peer_identity,
 };
 use super::error::{authentication_error, protocol_error, safe_io_error, unavailable_error};
-use super::ingress::{BundleIngressError, GeoDataIngress, stage_runtime_bundle};
+use super::ingress::{BundleIngressError, GeoDataIngress, InstalledAssets, stage_runtime_bundle};
 use super::socket::{SocketIdentity, bind_service_listener, cleanup_socket, prepare_runtime_root};
 use super::wire::{WireEmpty, WireOperation, WireRequest, WireResponse, WireSuccess};
 
@@ -64,7 +64,7 @@ pub struct CoreServiceServerConfig {
     pub io_timeout: Duration,
     pub worker_count: usize,
     pub pending_connection_capacity: usize,
-    installed_geo_data: Option<GeoDataIngress>,
+    installed: InstalledAssets,
 }
 
 impl CoreServiceServerConfig {
@@ -76,8 +76,25 @@ impl CoreServiceServerConfig {
             io_timeout: CORE_SERVICE_REQUEST_TIMEOUT,
             worker_count: DEFAULT_SERVER_WORKERS,
             pending_connection_capacity: DEFAULT_PENDING_CONNECTIONS,
-            installed_geo_data: None,
+            installed: InstalledAssets::default(),
         }
+    }
+
+    /// Keep the service's verified installer file open across generation changes.
+    pub fn with_installed_mihomo(mut self, executable: fs::File) -> io::Result<Self> {
+        let meta = executable.metadata()?;
+        if !meta.is_file()
+            || meta.uid() != nix::unistd::geteuid().as_raw()
+            || meta.mode() & 0o022 != 0
+            || meta.mode() & 0o100 == 0
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid installed Core executable",
+            ));
+        }
+        self.installed.mihomo = Some(Arc::new(executable));
+        Ok(self)
     }
 
     #[must_use]
@@ -87,7 +104,7 @@ impl CoreServiceServerConfig {
         expected_owner_uid: u32,
         catalog: GeoDataCatalog,
     ) -> Self {
-        self.installed_geo_data = Some(GeoDataIngress::new(
+        self.installed.geo_data = Some(GeoDataIngress::new(
             root.into(),
             expected_owner_uid,
             catalog,
@@ -108,7 +125,8 @@ impl fmt::Debug for CoreServiceServerConfig {
                 "pending_connection_capacity",
                 &self.pending_connection_capacity,
             )
-            .field("installed_geo_data", &self.installed_geo_data.is_some())
+            .field("installed_geo_data", &self.installed.geo_data.is_some())
+            .field("installed_mihomo", &self.installed.mihomo.is_some())
             .finish()
     }
 }
@@ -176,7 +194,7 @@ impl CoreServiceServer {
         let context = Arc::new(ServerContext {
             runtime,
             runtime_staging_root,
-            installed_geo_data: config.installed_geo_data.clone(),
+            installed: config.installed.clone(),
             runtime_retention: Mutex::new(runtime_retention),
             session: Mutex::new(None),
         });
@@ -262,7 +280,7 @@ impl Drop for CoreServiceServer {
 struct ServerContext {
     runtime: Arc<dyn CoreRuntime>,
     runtime_staging_root: PathBuf,
-    installed_geo_data: Option<GeoDataIngress>,
+    installed: InstalledAssets,
     runtime_retention: Mutex<ServiceRuntimeRetention>,
     session: Mutex<Option<BoundSession>>,
 }
@@ -359,7 +377,8 @@ struct AcceptedConnection {
 fn validate_server_config(config: &CoreServiceServerConfig) -> io::Result<()> {
     if !config.runtime_staging_root.is_absolute()
         || config
-            .installed_geo_data
+            .installed
+            .geo_data
             .as_ref()
             .is_some_and(|geo_data| !geo_data.root().is_absolute())
         || config.io_timeout.is_zero()
@@ -639,7 +658,7 @@ fn dispatch(
                 &context.runtime_staging_root,
                 peer.uid(),
                 &bundle,
-                context.installed_geo_data.as_ref(),
+                &context.installed,
             )?;
             prune_runtime_generations_with_reserved(
                 &context.runtime_staging_root,

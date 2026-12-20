@@ -883,6 +883,52 @@ fn bundle_ingress_rejects_symlinked_provider_files_before_runtime_apply() {
 }
 
 #[test]
+fn installed_core_snapshots_still_require_the_complete_verified_client_executable() {
+    let harness = Harness::start_with_config(|directory, config| {
+        let installed = write_bundle(&directory.path.join("installed"), RuntimeGeneration(1));
+        let file = fs::File::open(installed.generation_root.join("ratash-mihomo"))
+            .expect("the installed Core should be readable");
+        config
+            .with_installed_mihomo(file)
+            .expect("the installed Core should be service-owned")
+    });
+    let session = harness
+        .client
+        .open_owner_session(&harness.owner_request())
+        .expect("the owner session should open");
+    let bundle = harness.source_bundle(12);
+    let path = bundle.generation_root.join("ratash-mihomo");
+    let mut bytes = fs::read(&path).expect("the client Core should be readable");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700))
+        .expect("the fixture should allow changing the client copy");
+    bytes[0] ^= 1;
+    fs::write(&path, &bytes).expect("the client copy should be changed");
+    let error = harness
+        .client
+        .apply_candidate(&session.proof, &bundle)
+        .expect_err("even a same-size change must prevent Runtime Apply");
+    assert_eq!(error.kind, CoreRuntimeErrorKind::InvalidBundle);
+    assert_eq!(harness.runtime.state().apply_count, 0);
+    assert!(service_generation_names(&harness.runtime_root).is_empty());
+
+    bytes[0] ^= 1;
+    fs::write(&path, &bytes).expect("the original client bytes should be restored");
+    harness
+        .client
+        .apply_candidate(&session.proof, &bundle)
+        .expect("the complete verified bundle should apply");
+    let staged = harness.runtime.state().staged_bundles[&12]
+        .generation_root
+        .join("ratash-mihomo");
+    fs::write(&path, b"changed").expect("the owner can replace the client bytes");
+    assert_eq!(fs::read(&staged).expect("read the private Core"), bytes);
+    assert_eq!(
+        fs::metadata(staged).expect("read the mode").mode() & 0o777,
+        0o500
+    );
+}
+
+#[test]
 fn bundle_ingress_copies_verified_installed_geo_data_into_the_generation() {
     let harness = Harness::with_installed_geo_data(|_| {});
     let session = harness

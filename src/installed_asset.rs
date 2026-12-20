@@ -30,7 +30,7 @@ pub(crate) fn stage(
 }
 
 #[cfg(target_os = "macos")]
-fn clone_file(source: &File, destination: &Path) -> io::Result<Option<File>> {
+pub(crate) fn clone_file(source: &File, destination: &Path) -> io::Result<Option<File>> {
     use rustix::fs::{CloneFlags, Mode, OFlags, fclonefileat, openat};
 
     let parent = File::open(destination.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
@@ -48,6 +48,6 @@ fn clone_file(source: &File, destination: &Path) -> io::Result<Option<File>> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn clone_file(_: &File, _: &Path) -> io::Result<Option<File>> {
+pub(crate) fn clone_file(_: &File, _: &Path) -> io::Result<Option<File>> {
     Ok(None)
 }
