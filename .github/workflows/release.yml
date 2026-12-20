@@ -2,65 +2,148 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      check_only:
+        description: Test macOS signing and Apple credentials without submitting or publishing
+        type: boolean
+        default: false
 
 concurrency: ratash-release
 permissions:
   contents: read
 
 jobs:
-  verify:
-    name: Verify the notarized Apple Silicon installer
-    if: github.ref == 'refs/heads/main'
-    runs-on: macos-15
+  prepare:
+    name: Check the version and main CI
+    if: github.repository == 'zoubingwu/ratash' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     permissions:
-      contents: write # Required to read an unpublished draft.
+      actions: read
+      contents: read
     outputs:
-      version: ${{ steps.release.outputs.version }}
+      version: ${{ steps.source.outputs.version }}
+      run: ${{ steps.source.outputs.run }}
     steps:
-      - uses: actions/checkout@v7
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Check the release draft against this commit
-        id: release
+      - id: source
         env:
           GH_TOKEN: ${{ github.token }}
+          CHECK_ONLY: ${{ inputs.check_only }}
         run: |
           set -euo pipefail
           version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh release view "v$version" --json isDraft,isPrerelease,targetCommitish |
-            jq -e --arg sha "$GITHUB_SHA" '.isDraft and (.isPrerelease | not) and .targetCommitish == $sha'
-          gh release download "v$version" --dir dist \
-            --pattern "ratash-$version-aarch64-apple-darwin.pkg"
+          repo="repos/$GITHUB_REPOSITORY"
+          if [[ "$CHECK_ONLY" != true ]]; then
+            gh api "$repo/git/matching-refs/tags/v$version" |
+              jq -e --arg ref "refs/tags/v$version" 'all(.[]; .ref != $ref)' >/dev/null || {
+                echo "Tag v$version already exists. Bump the version before publishing." >&2
+                exit 1
+              }
+          fi
+          run=$(gh run list --workflow ci.yml --event push --branch main --commit "$GITHUB_SHA" \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          [[ -n "$run" ]] || { echo 'No main CI run found for this commit.' >&2; exit 1; }
+          echo "Waiting for CI run $run"
+          while true; do
+            gh api "$repo/actions/runs/$run" >ci.json
+            jq -e --arg sha "$GITHUB_SHA" '
+              .path == ".github/workflows/ci.yml" and .event == "push" and
+              .head_branch == "main" and .head_sha == $sha' ci.json >/dev/null
+            if jq -e '.status == "completed"' ci.json >/dev/null; then break; fi
+            sleep 20
+          done
+          jq -e '.conclusion == "success"' ci.json
           echo "version=$version" >>"$GITHUB_OUTPUT"
-      - name: Validate Developer ID, notarization, architecture and version
-        run: ./scripts/verify-release-macos.sh "${{ steps.release.outputs.version }}" "$GITHUB_SHA" dist
-      - uses: actions/upload-artifact@v7
+          echo "run=$run" >>"$GITHUB_OUTPUT"
+
+  sign:
+    name: Sign the Apple Silicon installer
+    needs: prepare
+    runs-on: macos-15
+    environment: release
+    permissions:
+      actions: read
+      contents: read
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: verified-installer
+          name: ratash-aarch64-apple-darwin
+          path: ${{ runner.temp }}/inputs
+          run-id: ${{ needs.prepare.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: Import Developer ID identities and sign in a temporary keychain
+        env:
+          MACOS_APPLICATION_P12: ${{ secrets.MACOS_APPLICATION_P12 }}
+          MACOS_INSTALLER_P12: ${{ secrets.MACOS_INSTALLER_P12 }}
+          MACOS_P12_PASSWORD: ${{ secrets.MACOS_P12_PASSWORD }}
+        run: ./scripts/sign-release-macos.sh
+      - name: Authenticate with Apple or submit for notarization
+        env: &notary
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: ./scripts/notarize-release-macos.sh ${{ inputs.check_only && 'check' || 'submit' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !inputs.check_only }}
+        with:
+          name: macos-submission
+          path: ${{ runner.temp }}/submission/
+          if-no-files-found: error
+          retention-days: 7
+
+  desktop:
+    needs: prepare
+    if: ${{ !inputs.check_only }}
+    uses: ./.github/workflows/desktop.yml
+
+  # Let Apple process the submission while the unsigned desktop builds finish.
+  verify:
+    name: Staple and verify the accepted installer
+    needs: [prepare, sign, desktop]
+    runs-on: macos-15
+    environment: release
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: macos-submission
+          path: ${{ runner.temp }}/submission
+      - name: Resume the original submission
+        env: *notary
+        run: ./scripts/notarize-release-macos.sh finish
+      - name: Validate Developer ID, Gatekeeper, architecture and source revision
+        run: ./scripts/verify-release-macos.sh "$VERSION" "$GITHUB_SHA" dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ratash-macos-arm64
           path: dist/
           if-no-files-found: error
 
-  desktop:
-    needs: verify
-    uses: ./.github/workflows/desktop.yml
-
   publish:
     name: Publish GitHub release
-    needs: [verify, desktop]
+    needs: [prepare, verify, desktop]
+    if: ${{ !inputs.check_only }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - *checkout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
+          pattern: ratash-*
           path: artifacts
       - name: Check all four packages for this version
         env:
-          VERSION: ${{ needs.verify.outputs.version }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
           mkdir dist
@@ -71,7 +154,7 @@ jobs:
             tr -d '\r' <"artifacts/$1/$package.sha256" >"dist/$package.sha256"
             (cd dist && sha256sum "$package" | diff -u "$package.sha256" -)
           }
-          collect verified-installer aarch64-apple-darwin.pkg
+          collect ratash-macos-arm64 aarch64-apple-darwin.pkg
           collect ratash-linux-x64 x86_64-unknown-linux-gnu.tar.gz
           collect ratash-linux-arm64 aarch64-unknown-linux-gnu.tar.gz
           collect ratash-windows-x64 x86_64-pc-windows-msvc.zip
@@ -102,11 +185,17 @@ jobs:
       - name: Publish the verified draft
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.verify.outputs.version }}
+          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
           tag="v$VERSION"
           printf '{"version":"%s"}\n' "$VERSION" >dist/latest.json
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" |
+            jq -r --arg tag "$tag" '.[] | select(.tag_name == $tag) | .id')
+          if [[ -z "$existing" ]]; then
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Ratash $VERSION" \
+              --generate-notes --notes "The Apple silicon installer is signed and notarized. Linux (x64 and ARM64) and Windows (x64) are unsigned previews. [Installation instructions](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#install-on-macos)"
+          fi
           check_draft() {
             gh release view "$tag" --json assets,isDraft,isPrerelease,targetCommitish >draft.json
             jq -e --arg sha "$GITHUB_SHA" '.isDraft and (.isPrerelease | not) and .targetCommitish == $sha' draft.json
@@ -114,7 +203,7 @@ jobs:
               jq -e --arg ref "refs/tags/$tag" --arg sha "$GITHUB_SHA" 'all(.[]; .ref != $ref or .object.sha == $sha)'
           }
           check_draft
-          gh release upload "$tag" dist/install.sh dist/*.json dist/*.tar.gz dist/*.zip dist/*.sha256 --clobber
+          gh release upload "$tag" dist/* --clobber
           check_draft
           (cd dist && sha256sum * | sort) >expected
           jq -r '.assets[] | ((.digest | ltrimstr("sha256:")) + "  " + .name)' draft.json | sort >actual

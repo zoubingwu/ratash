@@ -34,6 +34,7 @@ fn personal_package_uses_the_local_unsigned_runtime_identity() {
 fn release_uses_the_production_identity_and_requires_notarization() {
     let ci = fs::read_to_string(project_path(".github/workflows/ci.yml")).unwrap();
     let signing = fs::read_to_string(project_path("scripts/sign-release-macos.sh")).unwrap();
+    let notary = fs::read_to_string(project_path("scripts/notarize-release-macos.sh")).unwrap();
     let release = fs::read_to_string(project_path(".github/workflows/release.yml")).unwrap();
 
     assert!(ci.contains("TARGET: aarch64-apple-darwin"));
@@ -42,10 +43,13 @@ fn release_uses_the_production_identity_and_requires_notarization() {
     assert!(!signing.contains("local-unsigned"));
     assert!(signing.contains("--application-identity"));
     assert!(signing.contains("--installer-identity"));
-    assert!(signing.contains("notarytool submit"));
-    assert!(signing.contains("stapler staple"));
+    assert!(signing.contains("security delete-keychain"));
+    assert!(notary.contains("notary submit"));
+    assert!(notary.contains(r#".status == "Accepted""#));
+    assert!(notary.contains("stapler staple"));
+    assert!(release.contains("environment: release"));
     assert!(release.contains("verify-release-macos.sh"));
-    assert!(release.contains("needs: [verify, desktop]"));
+    assert!(release.contains("needs: [prepare, verify, desktop]"));
     assert!(!release.contains("local-unsigned"));
 }
 

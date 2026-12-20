@@ -115,7 +115,7 @@ jobs:
           cd "$inputs"
           tar -cf "$RUNNER_TEMP/$TARGET.tar" \
             ratash Ratash.app mihomo.gz geodata *.txt
-      - name: Save the binaries for the signing Mac
+      - name: Save the Apple Silicon release inputs
         if: github.event_name == 'push'
         uses: actions/upload-artifact@v7
         with:

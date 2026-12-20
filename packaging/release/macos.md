@@ -1,21 +1,27 @@
-# Publish all platforms from the signing Mac
+# Publish Ratash from GitHub Actions
 
-Push the version bump and updated lockfiles to `main`. CI archives the Apple Silicon CLI, Ratash.app, pinned Mihomo archive, Geo data and licenses for seven days. Only pushes to `main` produce signing inputs. Publication requires an explicit release.
+Push the version bump and both Rust lockfiles to `main`. Open [Release](https://github.com/zoubingwu/ratash/actions/workflows/release.yml), select **Run workflow**, choose `main` and leave `check_only` unchecked. The optional `./scripts/release.sh` dispatches the same workflow from any machine with authenticated GitHub CLI access.
 
-On the signing Mac, use a clean checkout at that commit, Xcode, `jq`, and GitHub CLI with repository write access. The login keychain needs both Developer ID Application and Developer ID Installer for team `7XHD3254Y2`. Use `xcrun notarytool store-credentials` to configure a keychain profile for the same team if needed. Keep signing keys and Apple credentials on the Mac.
+Release waits for the push CI run at the selected commit. CI retains its Apple Silicon build inputs for seven days. If they have expired, rerun the CI workflow at that commit before starting Release.
 
-Once CI starts, run the following command with your local keychain profile name.
+## Signing and notarization
 
-```sh
-RATASH_NOTARY_PROFILE=Ratash ./scripts/release.sh
-```
+Keep the GitHub Actions environment named `release` restricted to the `main` branch. It needs the following environment secrets for team `7XHD3254Y2`.
 
-The script waits for CI, signs and notarizes the Apple Silicon package, creates a draft at that commit and starts the Release workflow. Keep `main` at the release commit until the workflow starts.
+| Secret | Value |
+| --- | --- |
+| `MACOS_APPLICATION_P12` | Base64-encoded Developer ID Application identity, including its private key |
+| `MACOS_INSTALLER_P12` | Base64-encoded Developer ID Installer identity, including its private key |
+| `MACOS_P12_PASSWORD` | Shared password protecting the two PKCS#12 files |
+| `APPLE_ID` | Apple developer account email |
+| `APPLE_APP_SPECIFIC_PASSWORD` | App-specific password dedicated to Ratash notarization |
 
-Release checks the signed revision, package identity and version, arm64 architecture, trusted timestamps, hardened runtime, stapled ticket and Gatekeeper. It then builds unsigned Linux x64, Linux ARM64 and Windows x64 packages in parallel at the same revision. Publication requires all four packages and their SHA-256 files. The workflow also checks the installer script, contracts, corresponding GPL sources and latest version manifest against GitHub's draft asset digests before making the release public.
+Use **Run workflow** with `check_only` enabled after rotating credentials. This signs the installer in a temporary keychain and checks access to Apple's notary service. It skips submission, artifact uploads, other platform builds and publication. It also works for a version that is already public.
 
-## Retry
+## Publication and recovery
 
-- If Apple takes longer than 15 minutes, rerun the command at the same commit. The submitted package and receipt remain under `target/signing/<commit>/<run>/`. For a rejection, inspect `xcrun notarytool log <id> --keychain-profile Ratash` before correcting the build.
-- If a GitHub job fails, rerun the failed jobs in Release. The draft stays private. Running the command again reuses an uploaded installer from the same draft and starts a new workflow. A published version cannot be reused.
-- To build unsigned previews without publishing, run Desktop builds manually.
+Linux x64, Linux ARM64 and Windows x64 build unsigned while the macOS runner signs and submits the installer. The runner deletes its signing keychain after packaging. The workflow saves the submitted package, its checksum and the Apple receipt together for seven days. Once the desktop builds finish, a fresh macOS runner resumes the submission and staples the ticket only after Apple accepts it.
+
+Release checks Developer ID signatures, hardened runtime, trusted timestamps, version, source revision, architecture, stapling and Gatekeeper. The publish job verifies all four packages and their SHA-256 files, attaches the installer script, contracts, Geo data manifest and GPL sources, then matches every draft asset digest before publishing to GitHub Releases.
+
+If Apple is still processing the package after the 15-minute wait, select **Re-run failed jobs** on the same run to reuse the package and submission ID. For a rejection, inspect the Apple log for that ID and correct the build before submitting again. A publication retry can reuse a draft for the same commit. An existing version tag prevents a new release.
