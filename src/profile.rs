@@ -33,8 +33,8 @@ pub enum SnapshotError {
 #[derive(Clone, PartialEq)]
 pub struct ProfileSnapshot {
     raw: Arc<[u8]>,
-    document: Mapping,
-    rule_strings: Vec<String>,
+    document: Arc<Mapping>,
+    rule_strings: Arc<[String]>,
     content_sha256: String,
 }
 
@@ -62,8 +62,8 @@ impl ProfileSnapshot {
 
         Ok(Self {
             raw: Arc::from(raw),
-            document,
-            rule_strings,
+            document: Arc::new(document),
+            rule_strings: rule_strings.into(),
             content_sha256,
         })
     }
