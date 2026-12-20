@@ -770,9 +770,11 @@ fn run_owned_supervisor(
     drain.install_cancellation(Arc::new(move || {
         shutdown_supervisor.cancel_pending_mutations();
     }));
+    let observer_waker = RuntimeWaker::default();
     let application = Arc::new(SupervisorApplication {
         supervisor: Arc::clone(&supervisor),
         drain: Arc::clone(&drain),
+        observer: observer_waker.clone(),
     });
     let mut ipc_server = IpcServer::start_with_streams(
         &paths.ipc_socket,
@@ -806,13 +808,16 @@ fn run_owned_supervisor(
         Arc::new(SystemClock),
     )
     .map_err(|_| startup_internal("The Supervisor background runtime could not start"))?;
-    let mut observer = SupervisorObserver::start(ObserverDependencies {
-        supervisor: Arc::clone(&supervisor),
-        core_runtime: Arc::clone(&core_runtime),
-        owner: owner.clone(),
-        broker,
-        ownership: Arc::clone(&ownership),
-    })
+    let mut observer = SupervisorObserver::start(
+        ObserverDependencies {
+            supervisor: Arc::clone(&supervisor),
+            core_runtime: Arc::clone(&core_runtime),
+            owner: owner.clone(),
+            broker,
+            ownership: Arc::clone(&ownership),
+        },
+        observer_waker,
+    )
     .map_err(|_| startup_internal("The Supervisor observer could not start"))?;
 
     {
@@ -1212,6 +1217,7 @@ impl ShutdownControlHandler for ProductionShutdownHandler {
 struct SupervisorApplication<A> {
     supervisor: Arc<A>,
     drain: Arc<DrainController>,
+    observer: RuntimeWaker,
 }
 
 impl<A: ApplicationClient> ApplicationClient for SupervisorApplication<A> {
@@ -1226,7 +1232,7 @@ impl<A: ApplicationClient> ApplicationClient for SupervisorApplication<A> {
                 false,
             ));
         }
-        let _mutation = if operation.is_mutation() {
+        let mutation = if operation.is_mutation() {
             Some(self.drain.begin_mutation().ok_or_else(|| {
                 ApplicationError::new(
                     ErrorCode::OperationUnavailable,
@@ -1238,6 +1244,13 @@ impl<A: ApplicationClient> ApplicationClient for SupervisorApplication<A> {
             None
         };
         let output = self.supervisor.execute(operation)?;
+        // Publish committed changes without making the desktop wait for the next tick.
+        // Adding or removing inactive Profiles does not affect live status.
+        if mutation.is_some()
+            && !matches!(&output, ApplicationOutput::ProfileMutation(p) if p.runtime_apply.is_none())
+        {
+            self.observer.wake();
+        }
         Ok(if self.drain.is_requested() {
             stopping_output(output)
         } else {
@@ -1271,29 +1284,17 @@ fn stopping_output(output: ApplicationOutput) -> ApplicationOutput {
 #[derive(Default)]
 struct WakeSignal {
     requested: AtomicBool,
-    mutex: Mutex<()>,
-    ready: Condvar,
+    waker: RuntimeWaker,
 }
 
 impl WakeSignal {
     fn request(&self) {
         self.requested.store(true, Ordering::Release);
-        self.ready.notify_all();
+        self.waker.wake();
     }
 
     fn is_requested(&self) -> bool {
         self.requested.load(Ordering::Acquire)
-    }
-
-    fn wait(&self, timeout: Duration) {
-        if self.is_requested() {
-            return;
-        }
-        let guard = self
-            .mutex
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let _ = self.ready.wait_timeout(guard, timeout);
     }
 }
 
@@ -1311,8 +1312,11 @@ struct SupervisorObserver {
 }
 
 impl SupervisorObserver {
-    fn start(dependencies: ObserverDependencies) -> io::Result<Self> {
-        let shutdown = Arc::new(WakeSignal::default());
+    fn start(dependencies: ObserverDependencies, waker: RuntimeWaker) -> io::Result<Self> {
+        let shutdown = Arc::new(WakeSignal {
+            waker,
+            ..WakeSignal::default()
+        });
         let worker_shutdown = Arc::clone(&shutdown);
         let thread = thread::Builder::new()
             .name("ratash-observer".to_owned())
@@ -1375,7 +1379,12 @@ fn observer_loop(dependencies: ObserverDependencies, shutdown: Arc<WakeSignal>) 
     let mut service_log_sequence = None;
     let mut pending_service_drops = 0_u64;
 
-    while !shutdown.is_requested() {
+    loop {
+        // A write during sampling must also trigger a fresh observation.
+        let checkpoint = shutdown.waker.checkpoint();
+        if shutdown.is_requested() {
+            break;
+        }
         if let Ok(batch) = dependencies.core_runtime.logs(
             &dependencies.owner,
             service_log_sequence,
@@ -1487,7 +1496,9 @@ fn observer_loop(dependencies: ObserverDependencies, shutdown: Arc<WakeSignal>) 
                 previous_status = Some(status);
             }
         }
-        shutdown.wait(STATUS_SAMPLE_INTERVAL);
+        shutdown
+            .waker
+            .wait(checkpoint, Some(STATUS_SAMPLE_INTERVAL));
     }
 }
 

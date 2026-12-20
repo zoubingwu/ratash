@@ -397,6 +397,7 @@ fn production_shutdown_control_drains_through_both_ipc_servers_in_order() {
     let control_socket = directory.socket("control.sock");
     let drain = Arc::new(DrainController::default());
     let application = Arc::new(SupervisorApplication {
+        observer: RuntimeWaker::default(),
         supervisor: Arc::new(ApplicationService::new()),
         drain: Arc::clone(&drain),
     });
@@ -512,9 +513,11 @@ fn drain_rejects_new_mutations_and_waits_for_an_active_mutation() {
     let drain = Arc::new(DrainController::default());
     let delegate = Arc::new(BlockingMutationApplication::new());
     let application = Arc::new(SupervisorApplication {
+        observer: RuntimeWaker::default(),
         supervisor: Arc::clone(&delegate),
         drain: Arc::clone(&drain),
     });
+    let checkpoint = application.observer.checkpoint();
     let active_application = Arc::clone(&application);
     let active = thread::spawn(move || {
         active_application.execute(ApplicationOperation::ProfileUse {
@@ -544,6 +547,7 @@ fn drain_rejects_new_mutations_and_waits_for_an_active_mutation() {
             .is_err()
     );
 
+    assert_eq!(application.observer.checkpoint(), checkpoint);
     delegate.release();
     active
         .join()
@@ -552,6 +556,7 @@ fn drain_rejects_new_mutations_and_waits_for_an_active_mutation() {
     finished_receiver
         .recv_timeout(Duration::from_secs(1))
         .expect("drain should finish after the active mutation");
+    assert_ne!(application.observer.checkpoint(), checkpoint);
     waiter.join().expect("the drain waiter should finish");
 }
 
@@ -562,6 +567,7 @@ fn shutdown_cancels_a_stalled_profile_add_and_reaches_stopping_state() {
     let release = Arc::clone(&delegate);
     drain.install_cancellation(Arc::new(move || release.release()));
     let application = Arc::new(SupervisorApplication {
+        observer: RuntimeWaker::default(),
         supervisor: Arc::clone(&delegate),
         drain: Arc::clone(&drain),
     });
