@@ -125,6 +125,12 @@ export function desktop(port: RatashModule) {
 
   cleanup(() => port.clear());
 
+  effect(() => {
+    if (visible()) return;
+    const timer = setTimeout(() => void port.releaseWindowCaches(), 600);
+    return () => clearTimeout(timer);
+  });
+
   function navigate(next: Page) {
     if (page() !== next) {
       error.set("");

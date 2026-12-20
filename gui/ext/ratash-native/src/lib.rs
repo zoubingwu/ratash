@@ -252,6 +252,11 @@ impl Ratash {
         previous.cancel.cancel();
     }
 
+    /// Give unused window allocations back to macOS after AppKit has closed it.
+    pub async fn release_window_caches() {
+        let _ = blocking(|| nsh_core::image::budget().clear()).await;
+    }
+
     /// Return only after the Supervisor has acknowledged the action.
     pub async fn run(action: Action) -> Result<(), String> {
         static WRITE: Mutex<()> = Mutex::new(());

@@ -156,6 +156,7 @@ export function fixture(
   }
   return {
     clear: () => {},
+    releaseWindowCaches: async () => {},
     watch: () => {
       first = true;
       return ++epoch;
