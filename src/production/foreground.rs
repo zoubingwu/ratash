@@ -40,7 +40,6 @@ impl ProductionApplicationClient {
     }
 
     /// The desktop executable must launch the installed Supervisor, never itself.
-    #[cfg(target_os = "macos")]
     pub fn installed() -> Result<Self, ApplicationError> {
         Self::with_process(StdDaemonProcessControl::for_executable(PathBuf::from(
             super::INSTALLED_RATASH_PATH,

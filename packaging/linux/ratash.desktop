@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Ratash
+Exec=/usr/local/lib/ratash/desktop/Ratash
+Icon=io.ratash.desktop
+StartupWMClass=io.ratash.desktop
+Categories=Network;
+Terminal=false

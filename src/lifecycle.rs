@@ -4,6 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "linux"))]
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
@@ -40,6 +41,13 @@ impl StatePaths {
 
     pub fn discover() -> Result<Self, LifecycleError> {
         let override_root = std::env::var_os("RATASH_STATE_DIR");
+        #[cfg(target_os = "linux")]
+        let override_root = override_root.or_else(|| {
+            std::env::var_os("XDG_STATE_HOME")
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .map(|path| path.join("ratash").into_os_string())
+        });
         let home = std::env::var_os("HOME");
         Self::from_environment(override_root.as_deref(), home.as_deref())
     }
@@ -59,8 +67,11 @@ impl StatePaths {
             None => PathBuf::from(
                 home.ok_or_else(|| LifecycleError::new(LifecycleErrorKind::HomeUnavailable))?,
             )
-            .join("Library")
-            .join("Application Support")
+            .join(if cfg!(target_os = "linux") {
+                ".local/state"
+            } else {
+                "Library/Application Support"
+            })
             .join("ratash"),
         };
         Ok(Self::for_root(root))
@@ -91,11 +102,41 @@ impl ProcessInspector for PsProcessInspector {
     fn identity(&self, pid: u32) -> io::Result<Option<String>> {
         #[cfg(target_os = "macos")]
         return process_start::inspect(pid);
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        return linux_start_identity(pid);
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         ps_start_identity(pid)
     }
 }
 
+#[cfg(target_os = "linux")]
+fn linux_start_identity(pid: u32) -> io::Result<Option<String>> {
+    let stat = match fs::read(format!("/proc/{pid}/stat")) {
+        Ok(stat) => stat,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    // The parenthesized process name can contain spaces, closing parentheses and non-UTF-8 bytes.
+    let end = stat
+        .iter()
+        .rposition(|byte| *byte == b')')
+        .ok_or(io::ErrorKind::InvalidData)?;
+    let mut fields = std::str::from_utf8(&stat[end + 1..])
+        .map_err(|_| io::ErrorKind::InvalidData)?
+        .split_ascii_whitespace();
+    if matches!(fields.next(), Some("Z" | "X" | "x")) {
+        return Ok(None);
+    }
+    // Field 22 is the start time in clock ticks since boot. The first three fields are consumed.
+    let start = fields
+        .nth(18)
+        .and_then(|ticks| ticks.parse::<u64>().ok())
+        .ok_or(io::ErrorKind::InvalidData)?;
+    let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
+    Ok(Some(format!("{}-{start}", boot.trim())))
+}
+
+#[cfg(not(target_os = "linux"))]
 fn ps_start_identity(pid: u32) -> io::Result<Option<String>> {
     let output = Command::new("/bin/ps")
         .args(["-o", "lstart=", "-p"])

@@ -1,0 +1,23 @@
+[Unit]
+Description=Ratash Core runtime
+After=network.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/ratash/owner
+ExecStart=/usr/local/bin/ratash __core-service --owner-uid ${OWNER_UID} --socket /run/ratash/core-service.sock --runtime-root /var/lib/ratash/runtime --mihomo /usr/local/lib/ratash/ratash-mihomo
+RuntimeDirectory=ratash
+RuntimeDirectoryMode=0711
+StateDirectory=ratash
+StateDirectoryMode=0711
+UMask=0077
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectHome=read-only
+ProtectSystem=strict
+PrivateTmp=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

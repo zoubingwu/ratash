@@ -64,9 +64,7 @@ use crate::lifecycle::{
 };
 use crate::mihomo::{MihomoAdapterConfig, UnixMihomoAdapter};
 use crate::persistence::PersistenceStore;
-use crate::process_controller::{
-    MacOsTunCapabilityPreflight, NativeCoreProcessController, SystemProcessIdentityProbe,
-};
+use crate::process_controller::{NativeCoreProcessController, SystemProcessIdentityProbe};
 use crate::profile::{ActiveProfileRevision, ProfileRevision};
 use crate::profile_source::{ProfileSourcePolicy, ReqwestProfileSource};
 use crate::runtime_adapters::{
@@ -108,10 +106,15 @@ use foreground::expect_status;
 
 pub const INTERNAL_CORE_SERVICE_MODE: &str = "__core-service";
 pub const CORE_SERVICE_SOCKET_PATH: &str = "/var/run/ratash/core-service.sock";
+#[cfg(target_os = "linux")]
+pub const BUNDLED_MIHOMO_PATH: &str = "/usr/local/lib/ratash/ratash-mihomo";
+#[cfg(not(target_os = "linux"))]
 pub const BUNDLED_MIHOMO_PATH: &str = "/Library/Application Support/ratash/bin/ratash-mihomo";
+#[cfg(target_os = "linux")]
+pub const BUNDLED_GEODATA_PATH: &str = "/usr/local/share/ratash/geodata";
+#[cfg(not(target_os = "linux"))]
 pub const BUNDLED_GEODATA_PATH: &str = "/Library/Application Support/ratash/share/geodata";
 
-#[cfg(target_os = "macos")]
 const INSTALLED_RATASH_PATH: &str = "/usr/local/bin/ratash";
 pub const RATASH_CODE_IDENTIFIER: &str = "ratash";
 
@@ -180,13 +183,10 @@ impl CoreServiceInvocation {
 
 #[derive(Clone, Debug)]
 struct InstalledRatashPeerAuthorizer {
-    #[cfg(target_os = "macos")]
     executable: PathBuf,
-    #[cfg(target_os = "macos")]
     identity: InstalledFileIdentity,
 }
 
-#[cfg(target_os = "macos")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct InstalledFileIdentity {
     device: u64,
@@ -219,7 +219,6 @@ impl RuntimeConfigurationPolicy for BundledConfigurationPolicy {
 }
 
 impl InstalledRatashPeerAuthorizer {
-    #[cfg(target_os = "macos")]
     fn new() -> io::Result<Self> {
         let expected = PathBuf::from(INSTALLED_RATASH_PATH);
         let metadata = fs::symlink_metadata(&expected).map_err(peer_signature_error)?;
@@ -239,20 +238,13 @@ impl InstalledRatashPeerAuthorizer {
                 "the installed Ratash executable path is not canonical",
             ));
         }
-        #[cfg(feature = "local-unsigned")]
+        #[cfg(any(target_os = "linux", feature = "local-unsigned"))]
         validate_local_install_ancestors(&executable)?;
 
-        let requirement = installed_code_requirement()?;
-        let url = CFURL::from_path(&executable, false).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                "the installed Ratash executable path is invalid",
-            )
-        })?;
-        let code =
-            SecStaticCode::from_path(&url, CodeSigningFlags::NONE).map_err(peer_signature_error)?;
-        code.check_validity(static_code_validation_flags(), &requirement)
-            .map_err(peer_signature_error)?;
+        #[cfg(target_os = "macos")]
+        check_installed_signature(&executable)?;
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        return Err(io::ErrorKind::Unsupported.into());
 
         Ok(Self {
             executable,
@@ -262,19 +254,53 @@ impl InstalledRatashPeerAuthorizer {
             },
         })
     }
+}
 
-    #[cfg(not(target_os = "macos"))]
-    fn new() -> io::Result<Self> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "the privileged Core service is supported only on macOS",
-        ))
-    }
+#[cfg(target_os = "macos")]
+fn check_installed_signature(executable: &Path) -> io::Result<()> {
+    let requirement = installed_code_requirement()?;
+    let url = CFURL::from_path(executable, false).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the installed Ratash executable path is invalid",
+        )
+    })?;
+    let code =
+        SecStaticCode::from_path(&url, CodeSigningFlags::NONE).map_err(peer_signature_error)?;
+    code.check_validity(static_code_validation_flags(), &requirement)
+        .map_err(peer_signature_error)?;
+
+    Ok(())
 }
 
 impl CoreServicePeerAuthorizer for InstalledRatashPeerAuthorizer {
-    #[cfg(target_os = "macos")]
     fn authorize(&self, peer: &CoreServicePeerIdentity) -> io::Result<()> {
+        let executable = self.peer_executable(peer)?;
+        if executable != self.executable {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the Core service peer executable path is unauthorized",
+            ));
+        }
+        let metadata = fs::symlink_metadata(&self.executable).map_err(peer_signature_error)?;
+        if !metadata.file_type().is_file()
+            || metadata.uid() != 0
+            || metadata.permissions().mode() & 0o022 != 0
+            || metadata.dev() != self.identity.device
+            || metadata.ino() != self.identity.inode
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the installed Ratash executable changed after service startup",
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl InstalledRatashPeerAuthorizer {
+    #[cfg(target_os = "macos")]
+    fn peer_executable(&self, peer: &CoreServicePeerIdentity) -> io::Result<PathBuf> {
         let token = peer.audit_token().ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -311,37 +337,26 @@ impl CoreServicePeerAuthorizer for InstalledRatashPeerAuthorizer {
                     "the Core service peer executable path is unavailable",
                 )
             })?;
-        if executable != self.executable {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "the Core service peer executable path is unauthorized",
-            ));
-        }
-        let metadata = fs::symlink_metadata(&self.executable).map_err(peer_signature_error)?;
-        if !metadata.file_type().is_file()
-            || metadata.uid() != 0
-            || metadata.permissions().mode() & 0o022 != 0
-            || metadata.dev() != self.identity.device
-            || metadata.ino() != self.identity.inode
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "the installed Ratash executable changed after service startup",
-            ));
-        }
-        Ok(())
+        Ok(executable)
     }
 
-    #[cfg(not(target_os = "macos"))]
-    fn authorize(&self, _peer: &CoreServicePeerIdentity) -> io::Result<()> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "the privileged Core service is supported only on macOS",
-        ))
+    #[cfg(target_os = "linux")]
+    fn peer_executable(&self, peer: &CoreServicePeerIdentity) -> io::Result<PathBuf> {
+        let link = PathBuf::from(format!("/proc/{}/exe", peer.pid()));
+        let running = fs::metadata(&link).map_err(peer_signature_error)?;
+        if running.dev() != self.identity.device || running.ino() != self.identity.inode {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        fs::read_link(link).map_err(peer_signature_error)
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    fn peer_executable(&self, _peer: &CoreServicePeerIdentity) -> io::Result<PathBuf> {
+        Err(io::ErrorKind::Unsupported.into())
     }
 }
 
-#[cfg(all(target_os = "macos", feature = "local-unsigned"))]
+#[cfg(any(target_os = "linux", feature = "local-unsigned"))]
 fn validate_local_install_ancestors(executable: &Path) -> io::Result<()> {
     for ancestor in executable.ancestors().skip(1) {
         let metadata = fs::symlink_metadata(ancestor).map_err(peer_signature_error)?;
@@ -387,12 +402,11 @@ fn installed_code_requirement() -> io::Result<SecRequirement> {
     .map_err(peer_signature_error)
 }
 
-#[cfg(target_os = "macos")]
 fn peer_signature_error(error: impl fmt::Debug) -> io::Error {
     let _ = error;
     io::Error::new(
         io::ErrorKind::PermissionDenied,
-        "the installed Ratash signature is invalid",
+        "the installed Ratash identity is invalid",
     )
 }
 
@@ -451,7 +465,7 @@ pub fn run_core_service(invocation: CoreServiceInvocation) -> io::Result<()> {
                     owner_uid: invocation.owner_uid,
                 }),
                 identities: Box::new(SystemProcessIdentityProbe),
-                tun: Box::new(MacOsTunCapabilityPreflight),
+                tun: Box::new(crate::process_controller::SystemTunCapabilityPreflight),
                 configuration_policy: Box::new(BundledConfigurationPolicy { compiler }),
                 secrets: Box::new(UuidSecretGenerator),
                 processes: Box::new(

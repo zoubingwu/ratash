@@ -1,4 +1,4 @@
-import { Canvas, colorScheme, computed, mount, Text, View } from "nsh";
+import { Canvas, colorScheme, computed, mount, platform, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import type { RatashModule } from "ratash-native";
 import { canToggle, installDesktop, stateLabel, toggle } from "./desktop";
@@ -196,7 +196,7 @@ function Topbar(props: WithModel) {
         ...row,
         gap: 14,
         height: 48,
-        paddingLeft: 88,
+        paddingLeft: platform.os === "macos" ? 88 : 18,
         paddingRight: 22,
         backgroundColor: colors().sidebar,
         backgroundImage: colors().chrome,
@@ -329,7 +329,9 @@ export function launch(port: RatashModule) {
       <Window
         id="main"
         title="Ratash"
-        titleBar={{ style: "hidden", height: 48, controlsOffset: { x: 19, y: 16 } }}
+        titleBar={platform.os === "macos"
+          ? { style: "hidden", height: 48, controlsOffset: { x: 19, y: 16 } }
+          : undefined}
         defaultSize={{ width: 980, height: 748 }}
         minSize={{ width: 796, height: 550 }}
         defaultPosition="center"

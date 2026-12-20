@@ -1,10 +1,10 @@
 # Ratash
 
-Ratash is a TUN client for macOS powered by Mihomo. Use the menu bar to check the connection or switch recent nodes. Open the app to manage subscriptions, choose a node, edit routing rules, and inspect connections and logs.
+Ratash is a native TUN client powered by Mihomo. Use the menu bar or system tray to check the connection or switch recent nodes. Open the app to manage subscriptions, choose a node, edit routing rules, and inspect connections and logs.
 
-Ratash requires macOS 14 or later on Apple silicon. It uses TUN capture and rule-based routing. Your system proxy settings stay unchanged.
+The signed release requires macOS 14 or later on Apple silicon. Linux builds are available as a preview for GTK 4.14+ and systemd. Ratash uses TUN capture and rule-based routing. Your system proxy settings stay unchanged.
 
-## Install
+## Install on macOS
 
 Download the [signed and notarized Apple silicon installer](https://github.com/zoubingwu/ratash/releases/latest) ending in `aarch64-apple-darwin.pkg`. Open the package to install Ratash in Applications, the command-line tools, Mihomo, offline Geo data, and the privileged service needed for TUN. Installation requires administrator access.
 
@@ -19,6 +19,18 @@ To build a local preview from a checkout, use a current stable Rust toolchain, X
 ```sh
 ./scripts/package-local-macos.sh
 ```
+
+## Linux preview
+
+Build on x86-64 or ARM64 with stable Rust, GTK 4.14+ development files, Clang, curl and jq. On Ubuntu 24.04 the development packages include `libgtk-4-dev`, `clang` and `libclang-dev`.
+
+```sh
+./scripts/package-desktop.sh
+```
+
+Extract the matching `.tar.gz` from `dist`. From the extracted directory, run `./install.sh` as your desktop user. It requests sudo to install the systemd service for that user. Open Ratash from the applications menu and choose **Connect**. Closing the Linux window quits the desktop client and leaves the connection running.
+
+To update, close the app and run the new archive's installer. To uninstall, run `./install.sh uninstall`. Both actions stop the connection and preserve your profiles and rules.
 
 ## Use
 
@@ -51,7 +63,7 @@ ratash help agent
 ratash stop
 ```
 
-## Update
+## Update on macOS
 
 Quit Ratash from the menu bar before updating. For a local preview package, stop TUN before opening the new installer. To update a published release, run the following command.
 
@@ -59,7 +71,7 @@ Quit Ratash from the menu bar before updating. For a local preview package, stop
 curl -fsSL https://github.com/zoubingwu/ratash/releases/latest/download/install.sh | sh -s -- update
 ```
 
-## Uninstall
+## Uninstall on macOS
 
 Quit Ratash from the menu bar, then run the following command. Saved profiles and local rules are preserved.
 

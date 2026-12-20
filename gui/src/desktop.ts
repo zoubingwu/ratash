@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, setColorScheme, Storage, untracked } from "nsh";
+import { cleanup, computed, effect, platform, setColorScheme, Storage, untracked } from "nsh";
 import { Application, Window, Menu, Tray, type MenuItem } from "nsh/desktop";
 import active from "../assets/active.svg";
 import inactive from "../assets/inactive.svg";
@@ -31,7 +31,8 @@ export function stateLabel(model: Model) {
 }
 
 export function installDesktop(model: Model) {
-  Application.setQuitMode("explicit");
+  // Linux panels may have no tray host, so closing the window exits the foreground client.
+  Application.setQuitMode(platform.os === "linux" ? "lastWindowClosed" : "explicit");
 
   function show(page?: Page) {
     if (page) model.navigate(page);
@@ -39,6 +40,7 @@ export function installDesktop(model: Model) {
     Window.get("main")?.focus();
   }
   function hide() {
+    if (platform.os === "linux") return Application.quit();
     model.visible.set(false);
     model.history.set([]);
   }
@@ -78,7 +80,7 @@ export function installDesktop(model: Model) {
       submenu: [
         {
           label: "Toggle Sidebar",
-          shortcut: "ctrl+mod+s",
+          shortcut: platform.os === "macos" ? "ctrl+mod+s" : "ctrl+shift+s",
           onSelect: () => model.sidebar.update((show) => !show),
         },
         separator,

@@ -98,7 +98,7 @@ impl ProcessInspector for FakeInspector {
 }
 
 #[test]
-fn state_paths_use_an_absolute_override_or_the_macos_user_location() {
+fn state_paths_use_an_absolute_override_or_the_platform_user_location() {
     let override_paths = StatePaths::from_environment(
         Some(OsStr::new("/tmp/ratash-state-fixture")),
         Some(OsStr::new("/Users/example")),
@@ -113,7 +113,11 @@ fn state_paths_use_an_absolute_override_or_the_macos_user_location() {
     );
     assert_eq!(
         default_paths.root,
-        std::path::Path::new("/Users/example/Library/Application Support/ratash")
+        std::path::Path::new(if cfg!(target_os = "linux") {
+            "/Users/example/.local/state/ratash"
+        } else {
+            "/Users/example/Library/Application Support/ratash"
+        })
     );
     assert_eq!(
         default_paths.ipc_socket,

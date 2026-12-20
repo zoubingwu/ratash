@@ -49,6 +49,7 @@
 - `gui/src/proxies.tsx` presents Nodes in an adaptive, virtualized grid with shared pointer and keyboard selection. `places.tsx` maps display names to local artwork in `gui/assets/` without changing Node identities. `list.ts` windows Nodes and Routing Rules. `profiles.tsx`, `rules.tsx`, `diagnostics.tsx`, and `settings.tsx` own their views.
 - `gui/ext/ratash-native/` is a separate Cargo workspace. It bridges typed operations to the installed CLI and user IPC. `catalog.rs` filters bounded native catalogs and returns pages to JS. `status.rs` owns interruptible summary and connection subscriptions.
 - `gui/tests/` uses a fake foreground module for optional AppKit interaction tests. Run them manually with `scripts/desktop-macos.sh test-ui`. `scripts/desktop-macos.sh check` runs static checks and `scripts/desktop-macos.sh build` produces `target/desktop/Ratash.app`.
+- `scripts/package-desktop.sh` builds the Linux GTK application, CLI, pinned Mihomo and Geo data into a native archive. `packaging/linux/` owns the desktop entry, installer and systemd unit. The Linux service verifies the kernel peer UID and PID and the installed executable identity through procfs. Use the manual Desktop builds workflow for distribution previews.
 
 - `src/application.rs` defines transport-independent operations, outputs, errors, and the application service seam.
 - `src/background.rs` owns bounded Profile refresh, delay-probe, and generation-scoped Mihomo telemetry workers with wakeable shutdown and reconnect backoff.

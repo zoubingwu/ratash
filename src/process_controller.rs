@@ -1096,16 +1096,19 @@ impl ProcessIdentityProbe for SystemProcessIdentityProbe {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct MacOsTunCapabilityPreflight;
+pub struct SystemTunCapabilityPreflight;
 
-impl TunCapabilityPreflight for MacOsTunCapabilityPreflight {
+#[cfg(target_os = "macos")]
+pub use SystemTunCapabilityPreflight as MacOsTunCapabilityPreflight;
+
+impl TunCapabilityPreflight for SystemTunCapabilityPreflight {
     fn check(&self, _owner_uid: u32) -> Result<(), ServicePlatformError> {
-        check_macos_tun_control_socket()
+        check_tun_capability()
     }
 }
 
 #[cfg(target_os = "macos")]
-fn check_macos_tun_control_socket() -> Result<(), ServicePlatformError> {
+fn check_tun_capability() -> Result<(), ServicePlatformError> {
     Socket::new(
         Domain::from(nix::libc::PF_SYSTEM),
         Type::DGRAM,
@@ -1128,8 +1131,24 @@ fn map_tun_socket_error(error: io::Error) -> ServicePlatformError {
     platform_error(kind)
 }
 
-#[cfg(not(target_os = "macos"))]
-fn check_macos_tun_control_socket() -> Result<(), ServicePlatformError> {
+#[cfg(target_os = "linux")]
+fn check_tun_capability() -> Result<(), ServicePlatformError> {
+    // Opening the TUN character device without TUNSETIFF creates no interface.
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/net/tun")
+        .map(drop)
+        .map_err(|error| {
+            platform_error(match error.kind() {
+                io::ErrorKind::NotFound => ServicePlatformErrorKind::TunUnsupported,
+                _ => ServicePlatformErrorKind::TunUnavailable,
+            })
+        })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn check_tun_capability() -> Result<(), ServicePlatformError> {
     Err(platform_error(ServicePlatformErrorKind::TunUnsupported))
 }
 
