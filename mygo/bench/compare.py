@@ -1,4 +1,4 @@
-"""Compare two already built macOS apps on identical synthetic Supervisor traffic."""
+"""Compare packaged macOS apps on identical synthetic Supervisor traffic."""
 import argparse
 import ctypes as ct
 import json
@@ -122,11 +122,16 @@ def observe(lib, server, pid, kind, seconds, screenshots):
     return {key: round(value, 3) for key, value in result.items()}
 
 
-def timeline(lib, server, pid, seconds):
-    """Capture both quiet ticks and periodic catalog refreshes."""
+def timeline(lib, server, pid, seconds, tray=False):
+    """Capture one-second intervals on Proxies or with the window closed."""
     wid = wait(lambda: lib.findWindow(pid))
     wait(lambda: server.ends.get("proxy_list_page") and lib.painted(wid, 0))
     time.sleep(.5)
+    if tray:
+        if not lib.press(pid, b"Close Window"):
+            raise RuntimeError("Could not close the fixture window")
+        wait(lambda: lib.findWindow(pid) == 0)
+        time.sleep(2)
     samples = []
     start = previous = NOW()
     first_cpu, _, _, first_wake, _ = measure(lib, pid)
@@ -168,7 +173,7 @@ def window_cycles(lib, pid, count):
     return dict(samples=samples, final_rss_mib=rss, final_footprint_mib=physical)
 
 
-def run(lib, kind, count, seconds, screenshots, cycles=0, duration=0):
+def run(lib, kind, count, seconds, screenshots, cycles=0, duration=0, tray=False):
     with tempfile.TemporaryDirectory(dir="/tmp") as home, Fixture(Path(home), count) as server:
         env = dict(os.environ, HOME=home, CFFIXED_USER_HOME=home, RATASH_STATE_DIR=home)
         with (WORK / f"{kind}.log").open("wb") as log:
@@ -176,7 +181,7 @@ def run(lib, kind, count, seconds, screenshots, cycles=0, duration=0):
             p = subprocess.Popen([APPS[kind] / EXE], cwd=home, env=env, stdout=log, stderr=log)
             try:
                 if duration:
-                    return timeline(lib, server, p.pid, duration)
+                    return timeline(lib, server, p.pid, duration, tray)
                 if cycles:
                     return window_cycles(lib, p.pid, cycles)
                 return observe(lib, server, p.pid, kind, seconds, screenshots)
@@ -198,14 +203,22 @@ def main():
     parser.add_argument("--nodes", type=int, choices=[32, 10000], default=10000)
     parser.add_argument("--seconds", type=float, default=5)
     parser.add_argument("--screenshots", action="store_true")
+    parser.add_argument("--previous", metavar="APP", help="Include an earlier MyGo bundle in the timeline")
+    parser.add_argument("--tray", action="store_true", help="Record the timeline after closing Proxies")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--timeline", type=int, default=0, metavar="SECONDS",
-                      help="Observe Proxies in one-second intervals, including periodic refreshes")
+                      help="Observe Proxies or the tray in one-second intervals")
     mode.add_argument("--cycles", type=int, default=0,
                       help="Run a separate window retention test instead of timing page navigation")
     args = parser.parse_args()
     if not 0 <= args.timeline <= 600:
         parser.error("Choose up to 600 seconds for the timeline")
+    if (args.previous or args.tray) and not args.timeline:
+        parser.error("--previous and --tray require --timeline")
+    if args.previous:
+        APPS["before"] = Path(args.previous).resolve()
+        if not (APPS["before"] / EXE).is_file():
+            parser.error("--previous requires a built Ratash.app")
     if not 0 <= args.cycles <= 1000:
         parser.error("Choose up to 1000 window cycles")
     if args.runs < 1 or not 0 <= args.seconds <= 600:
@@ -213,11 +226,13 @@ def main():
     versions = {plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleShortVersionString"]
                 for app in APPS.values()}
     if len(versions) != 1:
-        parser.error("Build both apps at the same version")
+        parser.error("Build all apps at the same version")
     lib = observer()
     if args.cycles or args.timeline:
-        results = {k: run(lib, k, args.nodes, 0, False, args.cycles, args.timeline) for k in APPS}
+        results = {k: run(lib, k, args.nodes, 0, False, args.cycles, args.timeline, args.tray) for k in APPS}
         name = "timeline" if args.timeline else "window-cycles"
+        if args.tray:
+            name = "tray"
         path = WORK / f"{name}-{args.nodes}.json"
         path.write_text(json.dumps(results, indent=2) + "\n")
         print(path)

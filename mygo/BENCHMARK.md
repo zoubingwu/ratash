@@ -1,68 +1,99 @@
 # Desktop comparison
 
-Ratash 0.2.5 on an Apple M1 Pro with 32 GiB of RAM, macOS 15.7.3 and a 980 × 748 point window at 2× scale. NSH is revision `a516f05` using Native Shell 0.10.1. The two MyGo builds are `fdc4961` (before) and `fce6fe8` (after), both using Go 1.27.3 and MyGo 0.11.1. All three arm64 bundles were ad hoc signed with the hardened runtime.
+Ratash 0.2.5 on an Apple M1 Pro with 32 GiB of RAM, macOS 15.7.3 and a 980 × 748 point window at 2× scale. NSH is revision `a516f05` using Native Shell 0.10.1. The two MyGo builds are `fce6fe8` (before) and `d0aad32` (after), both using Go 1.27.3 and MyGo 0.11.1. All three arm64 bundles were ad hoc signed with the hardened runtime.
 
 ## Proxies over 48 seconds
 
-A six-second sample ends before the first scheduled catalog refresh. This separate run kept each client on Proxies for 48 seconds with 10,000 Nodes, starting 0.5 seconds after the selected card appeared. Every client received one traffic event per second and fetched all 79 Node pages in seconds 10, 20, 30 and 40. The fixture held the Node data constant. Each column represents one run. Changes compare the two MyGo builds.
+A six-second sample ends before the first scheduled catalog refresh. This separate run kept each client on Proxies for 48 seconds with 10,000 Nodes, starting 0.5 seconds after the selected card appeared. Each app received one traffic event per second. All three read 316 additional pages after the initial load, covering four complete 79-page refreshes. The fixture held the Node data constant. Each client was measured once in this test. The last two columns compare the new MyGo build with its predecessor and with NSH. Smaller values are better for every metric here.
 
-| Metric | NSH | MyGo before | MyGo after | Change |
-| --- | ---: | ---: | ---: | ---: |
-| Median physical footprint (MiB) | 58.69 | 105.75 | 61.28 | -42.1% |
-| Peak footprint since launch (MiB) | 62.61 | 108.27 | 87.19 | -19.5% |
-| Mean CPU (% of one core) | 2.798 | 1.406 | 0.695 | -50.6% |
-| Mean interrupt wakeups/s | 9.23 | 168.23 | 45.64 | -72.9% |
-| Median wakeups in seconds without page requests | 8.50 | 71.00 | 10.00 | -85.9% |
-| Wakeups in the four refresh seconds | 60 | 4379 | 1572 | -64.1% |
+| Metric | NSH | MyGo before | MyGo after | vs. previous | vs. NSH |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Median physical footprint (MiB) | 55.78 | 61.72 | 60.57 | -1.9% | +8.6% |
+| Peak footprint since launch (MiB) | 63.27 | 87.91 | 70.86 | -19.4% | +12.0% |
+| Mean CPU (% of one core) | 2.424 | 0.744 | 0.666 | -10.6% | -72.5% |
+| Mean interrupt wakeups/s | 9.48 | 57.38 | 23.58 | -58.9% | +148.8% |
+| Median wakeups in seconds without page requests | 9.00 | 9.50 | 8.00 | -15.8% | -11.1% |
+| Wakeups in the four refresh seconds | 55 | 2156 | 619 | -71.3% | +1025.5% |
 
-In the optimized client, 1,572 of 2,191 wakeups (71.7%) occurred in the four seconds that included catalog requests. The full-run average remained 4.95 times NSH. The median of the other 44 seconds describes quiet periods only. The counts include all process activity in those intervals.
+The four one-second intervals containing catalog reads accounted for 2,156 of 2,755 wakeups in the previous build, compared with 619 of 1,132 in the new one. These counts include every interrupt wakeup in those intervals. The quiet median excludes them. The 48-second mean includes them. The scheduler and macOS graphics stack can still wake the process in seconds without page reads, including during initial buffer release. The median of those seconds does not represent the overall rate.
 
-## Where the overhead went
+## Tray over 24 seconds
 
-- The original MyGo client requested a window frame on each status tick. Frame logs showed about one presentation per second. That kept resetting the two-second idle timer in the MyGo Metal renderer. At 1960 × 1496 pixels, a single four-byte surface takes 11.2 MiB. In separate macOS `footprint` samples, IOSurface went from about 34 to 11 MiB and IOAccelerator graphics from 14 to 3.4 MiB. The Go heap still held about 14 MiB after collection.
-- Suppressing the frame alone in a diagnostic build brought footprint down to about 59 MiB but still produced about 70 interrupt wakeups/s. Instrumenting the Go scheduler in a temporary build showed bursts of short `sysmon` sleeps around native main-thread callbacks. These diagnostic builds were excluded from the tables.
-- The macOS client now sends a bounded snapshot to AppKit for the clock, transfer rates, connection count and chart. Stable ticks skip the Go main-thread callback and window presentation. Layout changes, navigation, stream interruptions and actions still go through the foreground model. While the window is open, two decoded source images stay available for the next frame after Metal releases its textures.
-- Each refresh still reads every page. A matching request header and an identical response body allow reuse of the validated page. Snapshot IDs alone cannot detect new Delay Probe results. In a separate window test, changing the selected Node from 72 to 999 ms with the same snapshot ID updated both its card and the header on the next refresh. Workloads that change many pages will get less reuse.
+Each process started on Proxies and closed the window 0.5 seconds after the selected card appeared. Sampling began two seconds later, with menu bar speeds disabled. The fixture sent one traffic event per second, and all three clients made zero Node page requests during the sample. This test isolates tray idle after a single visit to Proxies. The navigation test below closes the window after visiting all six pages.
+
+| Metric | NSH | MyGo before | MyGo after | vs. previous | vs. NSH |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Median physical footprint (MiB) | 34.80 | 44.64 | 39.92 | -10.6% | +14.7% |
+| Mean CPU (% of one core) | 0.155 | 0.042 | 0.027 | -36.4% | -82.7% |
+| Mean interrupt wakeups/s | 1.37 | 5.21 | 0.71 | -86.4% | -48.5% |
+
+## What changed
+
+- Each Node refresh covers all pages. The macOS worker now waits on the local socket directly for each short request. This reduces scheduler activity during a burst of reads. It still checks the socket owner, caps frames, enforces a deadline and interrupts pending work on cancellation. Changes to Delay Probe results are detected even when the snapshot ID stays the same.
+- Node and rule pages decode into bounded regions of the new catalog after the first page supplies its size. The previous catalog stays read-only during a refresh. Unchanged pages still require the expected request ID and a matching response body. With the same snapshot ID, changing the selected Node latency from 72 to 999 ms in a separate fixture run updated the card and header on the next refresh.
+- When the catalog arrives early, the app can decode the selected scene and flags before the window is ready. It uses the result only if the appearance matches. Window creation does not wait for a late response. Reopening starts a new subscription and an independent catalog read while the window opens. The macOS login item query runs off the UI thread.
+- On macOS a native reader keeps the latest traffic and connection readings while the window is hidden and the menu bar shows no speeds. It checks request identity, sequence and freshness. Lifecycle events, partial frames and unexpected changes go through the ordinary stream decoder. Enabling speeds keeps per-event delivery. Reopening requests a fresh snapshot.
+- Only the macOS foreground package and MyGo API wrappers disable compiler inlining. The renderer, runtime and JSON decoder retain their normal optimizations. The signed executable changed from 11,161,280 to 11,146,912 bytes. NSH was 37,540,384 bytes.
 
 ## Launch, navigation and tray
 
-Each timing and memory value is the median of six fresh process launches with warm system caches. A complete warmup for each app was discarded and launch order alternated by round. NSH and MyGo after are paired runs. MyGo before uses the original six runs on the same machine. Changes compare MyGo after with MyGo before at 10,000 Nodes. The 32-Node run skipped the steady sampling intervals.
+Each timing and memory value is the median of six fresh process launches with warm system caches. A complete warmup for each app was discarded and launch order alternated by round. NSH and MyGo after are paired runs. MyGo before uses the six earlier runs of that revision on the same machine. Both 48-second and 24-second tests above were rerun for all three builds. Both change columns refer to the 10,000-Node workload. The 32-Node run skipped the steady sampling intervals.
 
-| Metric | Unit | NSH 10k | MyGo before 10k | MyGo after 10k | Change | NSH 32 | MyGo after 32 |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Desktop executable | MiB | 35.80 | 10.90 | 10.64 | -2.4% | 35.80 | 10.64 |
-| Application bundle | MiB | 37.06 | 12.02 | 11.76 | -2.2% | 37.06 | 11.76 |
-| First IPC request | ms | 85.8 | 9.8 | 9.3 | -5.1% | 84.1 | 9.1 |
-| Last Node page sent | ms | 154.9 | 48.0 | 43.6 | -9.1% | 90.9 | 9.9 |
-| Window on screen | ms | 159.1 | 210.9 | 192.3 | -8.8% | 164.8 | 183.7 |
-| Selected card on screen | ms | 240.4 | 224.8 | 204.2 | -9.2% | 226.9 | 194.2 |
-| CPU through first card | ms | 323.9 | 196.0 | 197.4 | +0.7% | 225.7 | 162.7 |
-| Last rule page sent | ms | 87.7 | 50.9 | 51.0 | +0.3% | 87.0 | 51.5 |
-| Rules | ms | 124.3 | 83.4 | 90.9 | +9.1% | 139.9 | 96.8 |
-| Profiles | ms | 44.8 | 41.4 | 53.5 | +29.3% | 40.6 | 52.6 |
-| Connections | ms | 85.5 | 69.4 | 56.3 | -18.9% | 84.7 | 44.0 |
-| Logs | ms | 62.6 | 60.0 | 53.6 | -10.6% | 55.6 | 52.7 |
-| Settings | ms | 63.4 | 106.9 | 98.7 | -7.7% | 53.0 | 98.5 |
-| Reopen Proxies | ms | 146.5 | 109.4 | 135.0 | +23.5% | 60.2 | 113.1 |
-| CPU through Settings | ms | 974.1 | 598.4 | 566.8 | -5.3% | 720.9 | 448.1 |
-| Proxies CPU | % | 2.119 | 1.195 | 0.781 | -34.6% | — | — |
-| Proxies interrupt wakeups | /s | 9.24 | 84.93 | 39.04 | -54.0% | — | — |
-| Tray CPU | % | 0.180 | 0.052 | 0.051 | -3.8% | — | — |
-| Tray interrupt wakeups | /s | 2.00 | 5.50 | 5.75 | +4.5% | — | — |
-| Proxies RSS after 0.5 s | MiB | 131.87 | 119.54 | 115.96 | -3.0% | 110.43 | 107.91 |
-| Proxies footprint after 0.5 s | MiB | 59.71 | 90.54 | 86.52 | -4.4% | 40.38 | 78.60 |
-| Steady Proxies RSS | MiB | 130.93 | 120.45 | 109.57 | -9.0% | — | — |
-| Steady Proxies footprint | MiB | 53.63 | 97.43 | 59.54 | -38.9% | — | — |
-| Rules footprint | MiB | 69.28 | 107.88 | 102.03 | -5.4% | 60.45 | 101.93 |
-| Profiles footprint | MiB | 69.52 | 108.78 | 102.71 | -5.6% | 59.31 | 102.55 |
-| Connections footprint | MiB | 74.29 | 109.99 | 104.11 | -5.3% | 62.04 | 103.17 |
-| Logs footprint | MiB | 77.39 | 111.14 | 104.73 | -5.8% | 64.32 | 104.21 |
-| Settings footprint | MiB | 79.39 | 112.03 | 105.91 | -5.5% | 65.66 | 104.92 |
-| Peak footprint before reopen | MiB | 80.09 | 112.11 | 105.96 | -5.5% | 66.85 | 105.12 |
-| Tray RSS | MiB | 164.38 | 121.72 | 121.44 | -0.2% | — | — |
-| Tray footprint | MiB | 45.52 | 53.17 | 49.01 | -7.8% | — | — |
+| Metric | Unit | NSH 10k | MyGo before 10k | MyGo after 10k | vs. previous | vs. NSH | NSH 32 | MyGo after 32 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Desktop executable | MiB | 35.80 | 10.64 | 10.63 | -0.1% | -70.3% | 35.80 | 10.63 |
+| Application bundle | MiB | 37.06 | 11.76 | 11.75 | -0.1% | -68.3% | 37.06 | 11.75 |
+| First IPC request | ms | 85.2 | 9.3 | 9.4 | +1.4% | -89.0% | 92.1 | 9.3 |
+| Last Node page sent | ms | 153.2 | 43.6 | 42.4 | -2.8% | -72.3% | 99.2 | 10.2 |
+| Window on screen | ms | 162.6 | 192.3 | 203.7 | +5.9% | +25.2% | 170.8 | 181.6 |
+| Selected card on screen | ms | 245.8 | 204.2 | 216.3 | +5.9% | -12.0% | 232.1 | 194.4 |
+| CPU through first card | ms | 327.4 | 197.4 | 195.7 | -0.8% | -40.2% | 233.3 | 165.3 |
+| Last rule page sent | ms | 89.0 | 51.0 | 50.9 | -0.3% | -42.9% | 84.2 | 41.1 |
+| Rules | ms | 126.4 | 90.9 | 86.6 | -4.8% | -31.5% | 134.5 | 88.5 |
+| Profiles | ms | 39.0 | 53.5 | 64.8 | +21.2% | +66.2% | 45.7 | 73.6 |
+| Connections | ms | 87.5 | 56.3 | 65.4 | +16.2% | -25.2% | 79.4 | 49.8 |
+| Logs | ms | 61.6 | 53.6 | 66.4 | +23.8% | +7.8% | 50.5 | 46.3 |
+| Settings | ms | 49.5 | 98.7 | 61.6 | -37.7% | +24.4% | 60.6 | 61.9 |
+| Reopen Proxies | ms | 139.0 | 135.0 | 133.4 | -1.2% | -4.0% | 47.7 | 128.4 |
+| CPU through Settings | ms | 987.1 | 566.8 | 526.2 | -7.2% | -46.7% | 719.6 | 444.2 |
+| Proxies CPU | % | 1.938 | 0.781 | 0.550 | -29.5% | -71.6% | — | — |
+| Proxies interrupt wakeups | /s | 9.16 | 39.04 | 21.06 | -46.1% | +130.0% | — | — |
+| Tray CPU | % | 0.183 | 0.051 | 0.050 | -1.0% | -72.7% | — | — |
+| Tray interrupt wakeups | /s | 1.83 | 5.75 | 1.75 | -69.6% | -4.5% | — | — |
+| Proxies RSS after 0.5 s | MiB | 132.09 | 115.96 | 109.55 | -5.5% | -17.1% | 110.81 | 102.05 |
+| Proxies footprint after 0.5 s | MiB | 60.09 | 86.52 | 70.94 | -18.0% | +18.1% | 40.83 | 63.75 |
+| Steady Proxies RSS | MiB | 131.02 | 109.57 | 104.41 | -4.7% | -20.3% | — | — |
+| Steady Proxies footprint | MiB | 54.58 | 59.54 | 60.06 | +0.9% | +10.0% | — | — |
+| Rules footprint | MiB | 71.13 | 102.03 | 96.86 | -5.1% | +36.2% | 60.38 | 105.60 |
+| Profiles footprint | MiB | 71.10 | 102.71 | 98.84 | -3.8% | +39.0% | 59.21 | 109.00 |
+| Connections footprint | MiB | 75.21 | 104.11 | 100.05 | -3.9% | +33.0% | 62.42 | 110.00 |
+| Logs footprint | MiB | 78.39 | 104.73 | 100.37 | -4.2% | +28.0% | 64.55 | 110.16 |
+| Settings footprint | MiB | 80.79 | 105.91 | 101.46 | -4.2% | +25.6% | 66.85 | 110.71 |
+| Peak footprint before reopen | MiB | 81.26 | 105.96 | 101.57 | -4.1% | +25.0% | 67.19 | 110.96 |
+| Tray RSS | MiB | 164.68 | 121.44 | 115.52 | -4.9% | -29.9% | — | — |
+| Tray footprint | MiB | 46.28 | 49.01 | 47.58 | -2.9% | +2.8% | — | — |
 
-The short Proxies sample includes the one-time release of idle graphics buffers and Go heap cleanup. Rapid navigation keeps the renderer active, so the full navigation peak remains higher than NSH. Tray wakeups did not improve. Window appearance and the first usable selected card are separate milestones. The medians for Rules, Profiles and reopening Proxies increased compared with the previous MyGo run.
+Window appearance and the first usable card are separate milestones. The six-second interval includes release of idle renderer resources and ends before the first periodic catalog read. See the full timeline above for steady operation across multiple reads.
+
+At 10,000 Nodes, MyGo showed its first card before NSH even though the window appeared later. It used less CPU and RSS while carrying a higher physical footprint through the page sequence. The launch, Profiles, Connections and Logs medians increased relative to the earlier MyGo measurements. Settings took less time after moving the login check to a worker. With 32 Nodes, a quick reopen took 128.4 ms in MyGo and 47.7 ms in NSH.
+
+## Back-to-back MyGo check
+
+To check how much of the difference depends on the run, both MyGo builds also ran back to back with 10,000 Nodes, one discarded warmup each and six rounds in alternating order. This test used the same observer with zero steady sampling time. It reopened the window after 250 ms. These medians describe rapid navigation. They are independent of the six-second results above.
+
+| Metric (ms) | MyGo before | MyGo after | Change |
+| --- | ---: | ---: | ---: |
+| Window on screen | 218.8 | 202.1 | -7.6% |
+| Selected card on screen | 229.8 | 214.0 | -6.9% |
+| Rules | 86.3 | 91.3 | +5.8% |
+| Profiles | 76.2 | 46.9 | -38.4% |
+| Connections | 55.4 | 55.1 | -0.5% |
+| Logs | 69.1 | 65.7 | -4.8% |
+| Settings | 110.6 | 51.6 | -53.4% |
+| Reopen Proxies | 108.4 | 121.0 | +11.6% |
+| CPU through Settings | 493.3 | 486.6 | -1.4% |
+
+Settings improved in both comparisons. The direction changed for the first card, Profiles, Rules and reopening. These timings are sensitive to the workload and launch conditions. During rapid navigation the median footprint 0.5 seconds after the first card fell from 86.70 to 70.66 MiB, but the peak through Settings rose from 113.73 to 117.85 MiB.
 
 ## Variability
 
@@ -70,17 +101,21 @@ These ranges cover all six samples including outliers. Page timings include wind
 
 | 10,000 Nodes | NSH range | MyGo before range | MyGo after range |
 | --- | ---: | ---: | ---: |
-| Window on screen (ms) | 142.5–178.5 | 201.7–237.9 | 180.0–220.5 |
-| Selected card on screen (ms) | 235.4–262.1 | 215.6–251.3 | 190.5–235.4 |
-| Rules (ms) | 109.6–134.9 | 75.4–113.9 | 84.0–108.7 |
-| Reopen Proxies (ms) | 142.6–159.3 | 82.1–150.6 | 117.4–171.8 |
-| Proxies CPU (%) | 1.886–2.256 | 1.026–1.508 | 0.596–0.829 |
-| Proxies interrupt wakeups (/s) | 8.82–9.48 | 82.29–103.56 | 26.23–49.10 |
-| Tray CPU (%) | 0.167–0.195 | 0.031–0.437 | 0.042–0.073 |
-| Tray interrupt wakeups (/s) | 1.67–2.16 | 5.00–8.33 | 4.83–7.33 |
-| Steady Proxies footprint (MiB) | 52.00–53.78 | 96.58–100.74 | 58.99–60.53 |
-| Peak footprint before reopen (MiB) | 78.56–80.56 | 111.10–119.55 | 105.30–107.57 |
-| Tray footprint (MiB) | 44.58–47.77 | 47.22–54.30 | 45.22–55.71 |
+| Window on screen (ms) | 140.3–172.3 | 180.0–220.5 | 186.5–223.8 |
+| Selected card on screen (ms) | 235.1–257.9 | 190.5–235.4 | 199.4–242.2 |
+| Rules (ms) | 121.5–142.6 | 84.0–108.7 | 77.0–106.5 |
+| Profiles (ms) | 34.9–46.2 | 18.4–80.7 | 41.9–77.6 |
+| Connections (ms) | 76.2–102.4 | 40.1–67.4 | 50.9–92.5 |
+| Logs (ms) | 45.2–76.4 | 36.0–91.7 | 58.9–90.5 |
+| Settings (ms) | 39.5–62.9 | 63.8–143.4 | 37.0–72.1 |
+| Reopen Proxies (ms) | 132.4–155.2 | 117.4–171.8 | 117.4–154.9 |
+| Proxies CPU (%) | 1.584–2.148 | 0.596–0.829 | 0.511–0.654 |
+| Proxies interrupt wakeups (/s) | 8.98–9.65 | 26.23–49.10 | 13.82–30.97 |
+| Tray CPU (%) | 0.158–0.226 | 0.042–0.073 | 0.042–0.084 |
+| Tray interrupt wakeups (/s) | 1.66–2.33 | 4.83–7.33 | 1.16–2.00 |
+| Steady Proxies footprint (MiB) | 53.66–55.21 | 58.99–60.53 | 59.47–60.82 |
+| Peak footprint before reopen (MiB) | 80.42–82.38 | 105.30–107.57 | 101.05–104.41 |
+| Tray footprint (MiB) | 45.77–47.96 | 45.22–55.71 | 44.32–49.35 |
 
 ## Repeated window use
 
@@ -88,16 +123,16 @@ A separate run kept each process alive for 24 visits to Proxies with 10,000 Node
 
 | Close count | NSH RSS (MiB) | MyGo RSS (MiB) | NSH footprint (MiB) | MyGo footprint (MiB) |
 | --- | ---: | ---: | ---: | ---: |
-| 1 | 127.69 | 108.47 | 32.86 | 44.27 |
-| 4 | 177.39 | 118.38 | 39.97 | 52.02 |
-| 8 | 218.25 | 120.30 | 47.21 | 55.63 |
-| 12 | 243.73 | 121.31 | 46.86 | 57.39 |
-| 16 | 262.16 | 124.02 | 46.58 | 57.24 |
-| 20 | 271.45 | 124.47 | 46.27 | 61.03 |
-| 24 | 283.91 | 131.91 | 46.38 | 64.55 |
-| 24 + 8 s | 283.50 | 131.58 | 45.92 | 64.38 |
+| 1 | 129.27 | 102.86 | 32.21 | 39.19 |
+| 4 | 177.91 | 114.72 | 40.44 | 47.14 |
+| 8 | 220.88 | 120.28 | 45.10 | 48.50 |
+| 12 | 244.50 | 129.22 | 44.33 | 49.43 |
+| 16 | 265.77 | 129.66 | 45.02 | 51.22 |
+| 20 | 274.95 | 130.19 | 44.89 | 63.93 |
+| 24 | 284.33 | 130.50 | 45.32 | 64.14 |
+| 24 + 8 s | 283.92 | 130.17 | 44.97 | 52.68 |
 
-Repeated window use still left a higher physical footprint in MyGo, even though its RSS ended lower. In a separate instrumented run, Go heap allocation after a forced collection was 2.50 MiB after the first close and 2.57 MiB after the 24th. Both samples had seven goroutines. Live Go objects alone do not account for the extra footprint. The cause of the remaining difference is unresolved. This short run cannot establish long-term stability or a leak.
+In the new MyGo run the footprint dropped from 64.14 MiB at the last checkpoint to 52.68 MiB after eight more seconds. The previous run ended at 64.38 MiB. NSH ended at 44.97 MiB. The two memory measures account for shared pages and graphics differently. A short sequence of window cycles cannot establish long-term stability or a leak.
 
 ## What was measured
 
@@ -124,6 +159,7 @@ python3 -B mygo/bench/compare.py --runs 6 --seconds 6 --nodes 10000
 python3 -B mygo/bench/compare.py --runs 6 --seconds 0 --nodes 32 --screenshots
 python3 -B mygo/bench/compare.py --cycles 24 --nodes 10000
 python3 -B mygo/bench/compare.py --timeline 48 --nodes 10000
+python3 -B mygo/bench/compare.py --timeline 24 --nodes 10000 --tray
 ```
 
-The observer writes each sample, medians and run options to `target/mygo/comparison-10000.json` and `target/mygo/comparison-32.json`. The window test writes `target/mygo/window-cycles-10000.json`. The timeline writes `target/mygo/timeline-10000.json` with one sample per second for the two current bundles. To collect the earlier MyGo series, build `fdc4961` in a separate directory and use its bundle as the MyGo input to the current observer. Save each result before the next run. The screenshot run also saves one PNG for each page and client in that directory. No installed CLI, network capture, login item modification or installer run is required.
+The observer writes timing samples and medians to `target/mygo/comparison-10000.json` and `target/mygo/comparison-32.json`. It writes window cycles, Proxies and tray timelines to `window-cycles-10000.json`, `timeline-10000.json` and `tray-10000.json` in the same directory. To include the previous revision, build `fce6fe8` separately and append `--previous /path/to/previous/Ratash.app` to each timeline command. The screenshot run saves one PNG per page and client. The fixture requires no installed CLI, network capture, login item changes or installer run.
