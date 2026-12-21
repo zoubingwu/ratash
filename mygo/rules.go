@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Mirror the Rule String preview in src/rule.rs. The Supervisor still
+// Mirror the Rule String preview in internal/config/rules.go. The Supervisor still
 // parses, validates and applies the complete, unmodified Rule String.
 func target(value string) string {
 	if len(value) > 16<<10 {

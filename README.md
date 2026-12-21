@@ -14,7 +14,7 @@ You can also install the latest release from Terminal. The script selects the pa
 curl -fsSL https://github.com/zoubingwu/ratash/releases/latest/download/install.sh | sh
 ```
 
-To build a local preview from a checkout, use a current stable Rust toolchain, Xcode Command Line Tools, and `jq`. Open the resulting `.pkg` in `dist`. Local preview packages are ad-hoc signed and have no Apple notarization.
+To build a local preview from a checkout, use Go 1.27.3 or later, Python 3, Xcode Command Line Tools and `jq`. Open the resulting `.pkg` in `dist`. Local preview packages are ad-hoc signed and have no Apple notarization.
 
 ```sh
 ./scripts/package-local-macos.sh
@@ -22,9 +22,9 @@ To build a local preview from a checkout, use a current stable Rust toolchain, X
 
 ## Linux preview
 
-Download the unsigned `linux-gnu.tar.gz` for x86-64 or ARM64 from [GitHub Releases](https://github.com/zoubingwu/ratash/releases/latest). You need systemd and GTK 4.14 or later.
+Download the unsigned `linux-gnu.tar.gz` for x86-64 or ARM64 from [GitHub Releases](https://github.com/zoubingwu/ratash/releases/latest). You need systemd and GTK 3. The tray uses Ayatana AppIndicator 3 or AppIndicator 3.
 
-To build from source, use stable Rust, GTK 4.14+ development files, Clang, curl and jq. On Ubuntu 24.04 the development packages include `libgtk-4-dev`, `clang` and `libclang-dev`.
+To build from source, use Go 1.27.3 or later, Python 3, curl and jq on a matching Linux host.
 
 ```sh
 ./scripts/package-desktop.sh
@@ -38,7 +38,7 @@ To update manually, close the app and run the new archive's installer. To uninst
 
 Download the `x86_64-pc-windows-msvc.zip` from [GitHub Releases](https://github.com/zoubingwu/ratash/releases/latest) and extract it into an empty folder.
 
-To build from source on x64 Windows, use stable Rust (MSVC), Visual Studio C++ Build Tools, the Windows SDK and PowerShell 7. Run `./scripts/package-windows.ps1` to create the ZIP in `dist`.
+To build from source on x64 Windows, use Go 1.27.3 or later, Python 3 and PowerShell 7. Run `./scripts/package-windows.ps1` to create the ZIP in `dist`.
 
 This unsigned preview requires an administrator account and the default `C:\Program Files` directory. In an elevated PowerShell window under your desktop account, run `.\install.ps1` from the extracted folder. Open Ratash from the Start menu and choose **Connect**.
 
@@ -79,7 +79,7 @@ ratash stop
 
 Installed copies check GitHub Releases shortly after launch and every six hours while open. Choose **Settings → Check for Updates** to check now. Downloads happen in the background. When ready, choose **Restart to Update** from the sidebar, Settings or the tray menu.
 
-A compatible signed interface update takes effect on the next launch and leaves the connection running. A full update asks for administrator access and briefly interrupts an active connection. Ratash attempts to reconnect only if it stopped your active connection. Linux requires a graphical polkit agent and `pkexec` for full updates.
+Ratash verifies the signed installer manifest before applying an update. Updating the app, CLI and service together requires administrator access and briefly interrupts an active connection. Ratash attempts to reconnect only if it stopped your active connection. Linux requires a graphical polkit agent and `pkexec` for full updates.
 
 If your version has no update button, install a current release once to enable automatic checks.
 
