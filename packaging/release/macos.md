@@ -35,7 +35,7 @@ Keep five additional environments restricted to `main` with no secrets. Set each
 
 Each release includes complete installers plus a signed NSH UI package. The build number is `major * 1000000 + minor * 1000 + patch`. Minor and patch must stay below 1000. Keep the fingerprint inputs in `scripts/desktop-build.py` aligned with changes to native packaging. A version bump alone must not change the fingerprint.
 
-The app reads the latest stable release from the GitHub API. A matching `ratash-ui-<fingerprint>.json` selects the signed package. NSH resolves its signature at the sibling `latest.json.sig`, even for a custom manifest filename. Keep the separate version-only `latest.json` for existing shell installers. The desktop falls back to the full archive for an incompatible native host. Signature verification errors stop the update.
+The app reads `releases/latest/download/latest.json` and fetches `desktop.json` from the specific newer tag for installer sizes, SHA-256 hashes and the native fingerprint. A matching fingerprint selects the signed `ratash-ui-<fingerprint>.json` package. NSH resolves its signature at the sibling `latest.json.sig`, even for a custom manifest filename. Keep the separate version-only `latest.json` for existing shell installers. The desktop falls back to the full archive for an incompatible native host. Signature verification errors stop the update.
 
 Keep the root private key offline. Renew the release certificate before its expiration with `nsh certify` for `io.ratash.desktop` and replace `NSH_RELEASE_CERT`. A replacement manifest key or trust root requires a full release.
 

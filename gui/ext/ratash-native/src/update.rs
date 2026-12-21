@@ -14,7 +14,7 @@ use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-const LATEST: &str = "https://api.github.com/repos/zoubingwu/ratash/releases/latest";
+const LATEST: &str = "https://github.com/zoubingwu/ratash/releases/latest/download/latest.json";
 const RELEASES: &str = "https://github.com/zoubingwu/ratash/releases/download";
 const INVALID: &str = "The release information is incomplete or invalid.";
 const NETWORK: &str = "Could not reach GitHub Releases. Try again later.";
@@ -32,18 +32,22 @@ const DESKTOP: &str = "/usr/local/lib/ratash/desktop/Ratash";
 const DESKTOP: &str = r"C:\Program Files\Ratash\desktop\Ratash.exe";
 
 #[derive(Deserialize)]
+struct Latest {
+    version: String,
+}
+
+#[derive(Deserialize)]
 struct Release {
-    tag_name: String,
-    draft: bool,
-    prerelease: bool,
-    assets: Vec<Asset>,
+    version: String,
+    native: String,
+    installers: Vec<Asset>,
 }
 
 #[derive(Deserialize)]
 struct Asset {
     name: String,
     size: u64,
-    digest: Option<String>,
+    sha256: String,
 }
 
 #[derive(JsObject, Clone)]
@@ -77,47 +81,42 @@ fn target() -> Result<&'static str, String> {
     }
 }
 
-fn select(
-    bytes: &[u8],
-    current: &Version,
-    suffix: &str,
-    native: Option<&str>,
-) -> Result<Option<Update>, String> {
-    let release: Release = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
-    let version =
-        Version::parse(release.tag_name.strip_prefix('v').ok_or(INVALID)?).map_err(|_| INVALID)?;
-    if release.draft || release.prerelease || !version.pre.is_empty() || !version.build.is_empty() {
+fn latest_version(bytes: &[u8]) -> Result<Version, String> {
+    let latest: Latest = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
+    let version = Version::parse(&latest.version).map_err(|_| INVALID)?;
+    if !version.pre.is_empty() || !version.build.is_empty() {
         return Err(INVALID.into());
     }
-    if version <= *current {
-        return Ok(None);
+    Ok(version)
+}
+
+fn select(
+    bytes: &[u8],
+    version: &Version,
+    suffix: &str,
+    native: Option<&str>,
+) -> Result<Update, String> {
+    let release: Release = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
+    if release.version != version.to_string() {
+        return Err(INVALID.into());
     }
-    let package_url = native.and_then(|id| {
-        let manifest = format!("ratash-ui-{id}.json");
-        release
-            .assets
-            .iter()
-            .any(|asset| asset.name == manifest)
-            .then(|| format!("{RELEASES}/v{version}/{manifest}"))
-    });
+    let package_url = native
+        .filter(|id| *id == release.native)
+        .map(|id| format!("{RELEASES}/v{version}/ratash-ui-{id}.json"));
     let name = format!("ratash-{version}-{suffix}");
     let asset = release
-        .assets
+        .installers
         .into_iter()
         .find(|a| a.name == name)
         .ok_or(INVALID)?;
-    let hash = asset
-        .digest
-        .as_deref()
-        .and_then(|s| s.strip_prefix("sha256:"))
-        .ok_or(INVALID)?;
+    let hash = asset.sha256;
     if hash.len() != 64
         || !hash.bytes().all(|b| b.is_ascii_hexdigit())
         || !(1..=MAX_PACKAGE).contains(&asset.size)
     {
         return Err(INVALID.into());
     }
-    Ok(Some(Update {
+    Ok(Update {
         info: UpdateInfo {
             version: version.to_string(),
             package_url,
@@ -126,7 +125,7 @@ fn select(
         size: asset.size,
         hash: hash.to_ascii_lowercase(),
         staged: None,
-    }))
+    })
 }
 
 fn run<T>(task: impl Future<Output = Result<T, String>>) -> Result<T, String> {
@@ -135,7 +134,7 @@ fn run<T>(task: impl Future<Output = Result<T, String>>) -> Result<T, String> {
 }
 
 async fn fetch(url: &str, seconds: u64) -> Result<reqwest::Response, String> {
-    reqwest::Client::builder()
+    let response = reqwest::Client::builder()
         .https_only(true)
         .user_agent(format!("Ratash/{}", ratash::constants::APP_VERSION))
         .connect_timeout(Duration::from_secs(10))
@@ -145,8 +144,42 @@ async fn fetch(url: &str, seconds: u64) -> Result<reqwest::Response, String> {
         .get(url)
         .send()
         .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(|_| NETWORK.into())
+        .map_err(|error| {
+            if error.is_timeout() {
+                "GitHub Releases timed out. Try again later."
+            } else {
+                NETWORK
+            }
+        })?;
+    let status = response.status();
+    if status.is_success() {
+        return Ok(response);
+    }
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS
+        || (status == reqwest::StatusCode::FORBIDDEN
+            && response
+                .headers()
+                .get("x-ratelimit-remaining")
+                .is_some_and(|v| v == "0"))
+    {
+        return Err("GitHub rate limit reached. Try again later.".into());
+    }
+    Err(format!(
+        "GitHub Releases returned HTTP {}.",
+        status.as_u16()
+    ))
+}
+
+async fn metadata(url: &str) -> Result<Vec<u8>, String> {
+    let mut response = fetch(url, 15).await?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| NETWORK)? {
+        if bytes.len() + chunk.len() > 1024 * 1024 {
+            return Err(INVALID.into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 fn require_installed() -> Result<(), String> {
@@ -165,15 +198,13 @@ pub fn check(current: &str) -> Result<Option<UpdateInfo>, String> {
         .max(Version::parse(ratash::constants::APP_VERSION).map_err(|_| INVALID)?);
     let suffix = target()?;
     *slot = run(async {
-        let mut response = fetch(LATEST, 15).await?;
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| NETWORK)? {
-            if bytes.len() + chunk.len() > 1024 * 1024 {
-                return Err(INVALID.into());
-            }
-            bytes.extend_from_slice(&chunk);
+        let version = latest_version(&metadata(LATEST).await?)?;
+        if version <= current {
+            return Ok(None);
         }
-        select(&bytes, &current, suffix, option_env!("RATASH_NATIVE_ID"))
+        let url = format!("{RELEASES}/v{version}/desktop.json");
+        let bytes = metadata(&url).await?;
+        select(&bytes, &version, suffix, option_env!("RATASH_NATIVE_ID")).map(Some)
     })?;
     Ok(slot.as_ref().map(|u| u.info.clone()))
 }
@@ -332,4 +363,37 @@ pub fn install(reconnect: bool) -> Result<(), String> {
     // After the desktop exits the helper owns the download and its cleanup.
     *slot = None;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_manifest_pins_the_version_platform_and_native_host() {
+        let version = latest_version(br#"{"version":"0.2.3"}"#).unwrap();
+        let manifest = serde_json::json!({
+            "version": "0.2.3",
+            "native": "abcd",
+            "installers": [{
+                "name": "ratash-0.2.3-aarch64-apple-darwin.pkg",
+                "size": 3,
+                "sha256": "a".repeat(64),
+            }]
+        });
+        let bytes = serde_json::to_vec(&manifest).unwrap();
+        let suffix = "aarch64-apple-darwin.pkg";
+        let ui = select(&bytes, &version, suffix, Some("abcd")).unwrap();
+        assert_eq!(
+            ui.info.package_url.unwrap(),
+            format!("{RELEASES}/v0.2.3/ratash-ui-abcd.json")
+        );
+        let full = select(&bytes, &version, suffix, Some("other")).unwrap();
+        assert!(full.info.package_url.is_none());
+        assert_eq!(full.size, 3);
+        assert_eq!(full.hash, "a".repeat(64));
+        assert!(select(&bytes, &Version::new(0, 2, 4), suffix, None).is_err());
+        assert!(select(&bytes, &version, "different.pkg", None).is_err());
+        assert!(latest_version(br#"{"version":"0.2.3-beta"}"#).is_err());
+    }
 }

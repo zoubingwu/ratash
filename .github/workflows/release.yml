@@ -335,6 +335,12 @@ jobs:
             --arg digest "$(sha256sum "dist/$stem.nshpkg" | cut -d' ' -f1)" \
             '.id == "io.ratash.desktop" and .package.version == $version and
              .package.build == $build and .package.sha256 == $digest' "dist/$stem.json"
+          for checksum in dist/ratash-*.sha256; do
+            package=${checksum%.sha256}
+            jq -n --arg name "${package##*/}" --argjson size "$(wc -c <"$package")" \
+              --arg sha256 "$(cut -d' ' -f1 "$checksum")" '{name: $name, size: $size, sha256: $sha256}'
+          done | jq -es --arg version "$VERSION" --arg native "$native" \
+            'select(length == 4) | {version: $version, native: $native, installers: .}' >dist/desktop.json
       - name: Attach installer and release contracts
         run: |
           cp install.sh fixtures/release/product-contract-v1.json packaging/macos/package-contract-v1.json dist/
