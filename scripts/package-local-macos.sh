@@ -83,7 +83,9 @@ geodata_directory="$work_dir/geodata"
 
 (
     CDPATH= cd -- "$project_root"
-    CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=14.0 go build -mod=readonly -trimpath -buildvcs=false \
+    export CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=14.0
+    export CGO_CFLAGS='-O2 -g -mmacosx-version-min=14.0' CGO_LDFLAGS='-O2 -g -mmacosx-version-min=14.0'
+    go build -mod=readonly -trimpath -buildvcs=false \
         -ldflags='-s -w -buildid=' -tags=local_unsigned -o "$work_dir/ratash" ./cmd/ratash
 )
 

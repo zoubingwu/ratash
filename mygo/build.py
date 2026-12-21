@@ -71,7 +71,9 @@ def build(target, work):
     if system == "darwin":
         env.update(CGO_ENABLED="1", MACOSX_DEPLOYMENT_TARGET="14.0")
         for option in ("CGO_CFLAGS", "CGO_LDFLAGS"):
-            env[option] = env.get(option, "-O2 -g") + " -mmacosx-version-min=14.0"
+            flags_for_mac = env.get(option, "-O2 -g")
+            if "-mmacosx-version-min=14.0" not in flags_for_mac.split():
+                env[option] = flags_for_mac + " -mmacosx-version-min=14.0"
     # Keep the UI renderer, system libraries and codecs fully optimized.
     # The macOS shell and its MyGo API wrappers are smaller out of line.
     shell_flags = ["-gcflags=-l", "-gcflags=github.com/egoist/mygo=-l"] if system == "darwin" else []
