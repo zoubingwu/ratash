@@ -286,7 +286,9 @@ export function desktop(port: RatashModule) {
           connectError.set("");
           retry();
         });
-      } else {
+      } else if (action.kind !== "addRule" && action.kind !== "replaceRule" && action.kind !== "removeRule") {
+        // Successful rule changes advance the generation. Let that status
+        // reload the list so new rows never appear under the old generation.
         refresh();
       }
       return true;
