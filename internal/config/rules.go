@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 type Rule struct {
@@ -22,7 +23,7 @@ var ErrTarget = errors.New("policy target is unavailable")
 func ParseRule(index int, text string) (Rule, error) {
 	kind, tail, ok := strings.Cut(text, ",")
 	r := Rule{Index: index, Text: text, Kind: strings.TrimSpace(kind), Params: []string{}, Validation: "valid"}
-	if !ok || len(text) > 16384 || strings.ContainsAny(text, "\r\n\x00") {
+	if !ok || len(text) > 16<<10 || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
 		return Rule{}, ErrRule
 	}
 	var payload string
@@ -38,13 +39,13 @@ func ParseRule(index int, text string) (Rule, error) {
 		tail, ok = strings.CutPrefix(strings.TrimSpace(tail[end:]), ",")
 	case "DOMAIN-REGEX", "PROCESS-NAME-REGEX", "PROCESS-PATH-REGEX":
 		end := strings.LastIndexByte(tail, ',')
-		for end > 0 {
-			part := strings.TrimSpace(tail[end+1:])
+		for limit := len(tail); end > 0; {
+			part := strings.TrimSpace(tail[end+1 : limit])
 			before := strings.LastIndexByte(tail[:end], ',')
 			if before < 0 || part != "src" && part != "no-resolve" {
 				break
 			}
-			end = before
+			limit, end = end, before
 		}
 		if end < 0 {
 			return Rule{}, ErrRule
@@ -65,9 +66,9 @@ func ParseRule(index int, text string) (Rule, error) {
 	fields := strings.Split(tail, ",")
 	for i := range fields {
 		fields[i] = strings.TrimSpace(fields[i])
-		if fields[i] == "" {
-			return Rule{}, ErrRule
-		}
+	}
+	if fields[0] == "" {
+		return Rule{}, ErrRule
 	}
 	r.Target = fields[0]
 	r.Params = fields[1:]
@@ -108,6 +109,9 @@ type Mutation struct {
 
 func (m Mutation) Apply(rules []string) ([]string, *int, string) {
 	find := func(text string) (int, string) {
+		if len(text) > 16<<10 {
+			return -1, "usage"
+		}
 		i := slices.Index(rules, text)
 		if i < 0 {
 			return -1, "rule_not_found"
@@ -121,17 +125,11 @@ func (m Mutation) Apply(rules []string) ([]string, *int, string) {
 		if _, err := ParseRule(0, m.Rule); err != nil {
 			return nil, nil, "usage"
 		}
-		if (m.Action != "replaced" || m.Old != m.Rule) && slices.Contains(rules, m.Rule) {
-			return nil, nil, "rule_already_exists"
-		}
 	}
 	var i int
 	var code string
 	switch m.Action {
 	case "added":
-		if len(rules) >= 20000 {
-			return nil, nil, "usage"
-		}
 		switch m.Position {
 		case "prepend":
 		case "append":
@@ -147,11 +145,23 @@ func (m Mutation) Apply(rules []string) ([]string, *int, string) {
 		default:
 			return nil, nil, "usage"
 		}
+		if slices.Contains(rules, m.Rule) {
+			return nil, nil, "rule_already_exists"
+		}
+		if len(rules) >= 20000 {
+			return nil, nil, "usage"
+		}
 		rules = slices.Insert(rules, i, m.Rule)
 	case "replaced":
 		i, code = find(m.Old)
 		if code != "" {
 			return nil, nil, code
+		}
+		if m.Old == m.Rule {
+			return rules, &i, ""
+		}
+		if slices.Contains(rules, m.Rule) {
+			return nil, nil, "rule_already_exists"
 		}
 		rules[i] = m.Rule
 	case "removed":

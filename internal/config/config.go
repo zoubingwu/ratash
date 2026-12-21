@@ -38,8 +38,12 @@ var ErrInvalid = errors.New("unsupported or invalid Profile configuration")
 var ErrPath = errors.New("invalid provider path")
 
 type field struct {
-	Kind   string
-	Fields map[string]field
+	Kind, Discriminator string
+	Fields, Common      map[string]field
+	Item, Value         *field
+	Required            []string
+	Variants            map[string]map[string]field
+	VariantRequired     map[string][]string `yaml:"variant-required"`
 }
 
 var policy = sync.OnceValue(func() map[string]field {
@@ -61,7 +65,8 @@ func parse(data []byte) (doc, error) {
 	if d.Decode(&tree) != nil || d.Decode(&yaml.Node{}) != io.EOF {
 		return nil, ErrInvalid
 	}
-	if !checkTree(&tree, 0) {
+	budget := 64 << 20
+	if !checkTree(&tree, 0, &budget) {
 		return nil, ErrInvalid
 	}
 	var m doc
@@ -70,15 +75,20 @@ func parse(data []byte) (doc, error) {
 	}
 	return m, nil
 }
-func checkTree(n *yaml.Node, depth int) bool {
-	if depth > 64 {
+func checkTree(n *yaml.Node, depth int, budget *int) bool {
+	// Measure expanded aliases before decoding or marshaling their contents.
+	if n.Kind == yaml.AliasNode {
+		n = n.Alias
+	}
+	*budget -= 1 + len(n.Value)
+	if depth > 64 || *budget < 0 {
 		return false
 	}
 	for i, x := range n.Content {
 		if n.Kind == yaml.MappingNode && i%2 == 0 && x.ShortTag() != "!!str" && x.ShortTag() != "!!merge" {
 			return false
 		}
-		if !checkTree(x, depth+1) {
+		if !checkTree(x, depth+1, budget) {
 			return false
 		}
 	}
@@ -97,15 +107,82 @@ func strip(m doc, fields map[string]field) error {
 		if k != strings.ToLower(k) {
 			return ErrInvalid
 		}
-		if f.Kind == "mapping" {
-			child, ok := v.(doc)
-			if !ok {
-				return ErrInvalid
-			}
-			if err := strip(child, f.Fields); err != nil {
+		if err := f.validate(v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Apply the pinned schema only at fields consumed by the Wrapper. Unknown
+// Mihomo options pass through unchanged to the bundled Core validator.
+func (f field) validate(v any) error {
+	switch f.Kind {
+	case "string":
+		if _, ok := v.(string); !ok {
+			return ErrInvalid
+		}
+	case "sequence":
+		items, ok := v.([]any)
+		if !ok {
+			return ErrInvalid
+		}
+		for _, item := range items {
+			if err := f.Item.validate(item); err != nil {
 				return err
 			}
 		}
+	case "named-map":
+		m, ok := v.(doc)
+		if !ok {
+			return ErrInvalid
+		}
+		for name, item := range m {
+			if name == "" {
+				return ErrInvalid
+			}
+			if err := f.Value.validate(item); err != nil {
+				return err
+			}
+		}
+	case "mapping", "discriminated":
+		m, ok := v.(doc)
+		if !ok {
+			return ErrInvalid
+		}
+		for _, key := range f.Required {
+			if _, ok := m[key]; !ok {
+				return ErrInvalid
+			}
+		}
+		if f.Kind == "mapping" {
+			return strip(m, f.Fields)
+		}
+		kind := value(m, f.Discriminator)
+		variant, ok := f.Variants[kind]
+		if !ok {
+			return ErrInvalid
+		}
+		for _, key := range f.VariantRequired[kind] {
+			if _, ok := m[key]; !ok {
+				return ErrInvalid
+			}
+		}
+		for k := range m {
+			for _, other := range f.Variants {
+				if _, reserved := other[strings.ToLower(k)]; reserved {
+					if _, allowed := variant[k]; !allowed {
+						return ErrInvalid
+					}
+				}
+			}
+		}
+		if err := strip(m, f.Common); err != nil {
+			return err
+		}
+		return strip(m, variant)
+	default:
+		return ErrInvalid
 	}
 	return nil
 }
@@ -185,17 +262,7 @@ func providers(m doc, kind string, c *Config) (doc, error) {
 			}
 			item["path"] = fmt.Sprintf("providers/%s/%x.yaml", kind, sha256.Sum256([]byte(kind+"\x00"+name+"\x00"+address)))
 		case "inline":
-			delete(item, "path")
-			if item["payload"] == nil {
-				return nil, ErrInvalid
-			}
-			if kind == "proxy" {
-				if _, err := records(item["payload"]); err != nil {
-					return nil, err
-				}
-			} else if _, err := list(item["payload"]); err != nil {
-				return nil, err
-			}
+			// The pinned schema has already validated the payload.
 		default:
 			return nil, ErrInvalid
 		}
@@ -272,6 +339,9 @@ func (c *Config) validate(m doc) error {
 			if e != nil {
 				return e
 			}
+			if slices.Contains(rule.Params, "") {
+				return ErrRule
+			}
 			if rule.Kind == "SUB-RULE" {
 				if sub[rule.Target] == nil {
 					return ErrTarget
@@ -297,10 +367,31 @@ func (c *Config) validate(m doc) error {
 	return check(c.Rules)
 }
 
+func controllerField() string {
+	if runtime.GOOS == "windows" {
+		return "external-controller-pipe"
+	}
+	return "external-controller-unix"
+}
+
 func Compile(raw []byte, rules []string, ep Endpoint) (*Config, error) {
+	if len(raw) > 16<<20 {
+		return nil, ErrInvalid
+	}
+	return compile(raw, rules, ep)
+}
+
+func compile(raw []byte, rules []string, ep Endpoint) (*Config, error) {
+	pipe := runtime.GOOS == "windows" && strings.HasPrefix(ep.Path, `\\.\pipe\ratash-core-`)
+	if (!pipe && !filepath.IsAbs(ep.Path)) || ep.Secret == "" || strings.ContainsRune(ep.Path, 0) {
+		return nil, ErrInvalid
+	}
 	m, e := parse(raw)
 	if e != nil {
 		return nil, e
+	}
+	if rawRules, present := m["rules"]; present && rawRules == nil {
+		return nil, ErrInvalid
 	}
 	profileRules, e := list(m["rules"])
 	if e != nil {
@@ -309,24 +400,17 @@ func Compile(raw []byte, rules []string, ep Endpoint) (*Config, error) {
 	if rules == nil {
 		rules = profileRules
 	}
-	if len(rules) > 20000 || ep.Path == "" || ep.Secret == "" {
+	if len(rules) > 20000 {
 		return nil, ErrInvalid
 	}
 	if e = strip(m, policy()); e != nil {
 		return nil, e
 	}
-	if ntp, ok := m["ntp"].(doc); ok {
-		delete(ntp, "write-to-system")
-	}
 	c := &Config{Rules: rules}
 	if e = c.validate(m); e != nil {
 		return nil, e
 	}
-	controller := "external-controller-unix"
-	if runtime.GOOS == "windows" {
-		controller = "external-controller-pipe"
-	}
-	m[controller] = ep.Path
+	m[controllerField()] = ep.Path
 	m["secret"] = ep.Secret
 	m["mode"] = "rule"
 	m["rules"] = rules
@@ -357,7 +441,7 @@ func Compile(raw []byte, rules []string, ep Endpoint) (*Config, error) {
 // Verify independently recompiles the received bytes using the service-owned
 // controller and secret. Only this canonical representation may reach the Core.
 func Verify(raw []byte, ep Endpoint) (*Config, error) {
-	c, e := Compile(raw, nil, ep)
+	c, e := compile(raw, nil, ep)
 	if e != nil || !bytes.Equal(c.YAML, raw) {
 		return nil, ErrInvalid
 	}
@@ -408,6 +492,16 @@ func geoNeeds(m doc) Needs {
 	}
 	for _, k := range []string{"rules", "sub-rules", "rule-providers", "dns", "sniffer", "tun", "hosts"} {
 		scan(m[k])
+	}
+	dns, _ := m["dns"].(doc)
+	if fallback, _ := dns["fallback"].([]any); len(fallback) > 0 {
+		filter, _ := dns["fallback-filter"].(doc)
+		if enabled, set := filter["geoip"].(bool); !set || enabled {
+			ip()
+		}
+		if sites, _ := filter["geosite"].([]any); len(sites) > 0 {
+			n.Site = true
+		}
 	}
 	providers, _ := m["rule-providers"].(doc)
 	for _, v := range providers {
