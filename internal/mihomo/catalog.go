@@ -223,3 +223,26 @@ func availability(alive bool) string {
 	}
 	return "unavailable"
 }
+
+// SetSelected updates a private projection after a successful controller PUT.
+func (v *Catalog) SetSelected(g *Group, n Node) {
+	g.Selected = &Identity{*n.ID, n.Name}
+	for i := range g.Members {
+		m := &g.Members[i]
+		m.Selected = m.ID != nil && *m.ID == *n.ID
+	}
+	v.Snapshot++
+}
+
+// Selected returns a copy with only the affected member list replaced.
+func (v *Catalog) Selected(group string, n Node) *Catalog {
+	next := *v
+	next.Groups = slices.Clone(v.Groups)
+	if v.Primary != nil {
+		next.Primary = next.Group(v.Primary.ID)
+	}
+	g := next.Group(group)
+	g.Members = slices.Clone(g.Members)
+	next.SetSelected(g, n)
+	return &next
+}

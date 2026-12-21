@@ -7,5 +7,5 @@ import (
 )
 
 func dial(ctx context.Context, path string) (net.Conn, error) {
-	return winio.DialPipeContext(ctx, path)
+	return winio.DialPipeAccess(ctx, path, 0x12019b)
 }
