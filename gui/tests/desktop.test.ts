@@ -67,6 +67,9 @@ test("The grid adapts to the window and uses the same selection for arrows and c
   await app.waitUntil(() => !app.shows("id:nodes"));
   await app.keyboard.press("Meta+1");
   await app.waitUntil(() => !!app.accessibility("id:node-6")?.selected);
+  await app.press("id:node-8");
+  await app.waitUntil(() => !!app.accessibility("id:node-8")?.selected);
+  expect(app.enabled("id:node-1")).toBe(true);
   await app.press("id:group");
   await app.chooseMenuItem("Automatic");
   await app.waitUntil(() => !app.enabled("id:node-1"));

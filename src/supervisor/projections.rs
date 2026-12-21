@@ -198,7 +198,21 @@ pub(super) fn selection_by_selector(
             Some((name, Availability::Unavailable)) => {
                 Err(SelectionError::NodeUnavailable(name.clone()))
             }
-            None => Err(SelectionError::NodeMissing(selector.to_owned())),
+            None => {
+                let target = group
+                    .members
+                    .iter()
+                    .find_map(|member| match member {
+                        crate::core::ProxyMember::Group { name }
+                            if NodeRecordId::for_url_test(name) == record_id =>
+                        {
+                            Some(name)
+                        }
+                        _ => None,
+                    })
+                    .ok_or_else(|| SelectionError::NodeMissing(selector.to_owned()))?;
+                view.resolve_exact_selection(group_name, target)
+            }
         };
     }
     view.resolve_exact_selection(group_name, selector)
@@ -358,7 +372,14 @@ pub(super) fn proxy_group_summary(
 
 pub(super) fn proxy_row(row: crate::core::NodeRowV1) -> ProxyNodeRow {
     let (id, member_kind, source, candidate_ids) = match row.member {
-        NodeRowMemberV1::Group => (None, ProxyMemberKind::Group, None, Vec::new()),
+        NodeRowMemberV1::Group => {
+            let id = row
+                .proxy_type
+                .as_deref()
+                .filter(|kind| kind.eq_ignore_ascii_case("URLTest"))
+                .map(|_| NodeRecordId::for_url_test(&row.name));
+            (id, ProxyMemberKind::Group, None, Vec::new())
+        }
         NodeRowMemberV1::Node { record_id, source } => {
             let source = match source {
                 NodeSource::Core { .. } => ProxyNodeSource::Core,

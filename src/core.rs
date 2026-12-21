@@ -563,7 +563,20 @@ impl ProxyView {
                     candidates.extend(candidate_ids.iter().cloned());
                     unresolved = Some(*reason);
                 }
-                ProxyMember::Group { .. } => saw_nested_group = true,
+                ProxyMember::Group { name } => {
+                    if let Some(target) = self
+                        .groups
+                        .iter()
+                        .find(|g| g.name == *name && g.proxy_type.eq_ignore_ascii_case("URLTest"))
+                    {
+                        if target.availability == Availability::Unavailable {
+                            return Err(SelectionError::NodeUnavailable(name.clone()));
+                        }
+                        candidates.insert(NodeRecordId::for_url_test(name));
+                    } else {
+                        saw_nested_group = true;
+                    }
+                }
             }
         }
 

@@ -283,6 +283,11 @@ impl NodeRecordId {
     }
 
     #[must_use]
+    pub fn for_url_test(group_name: &str) -> Self {
+        Self(source_aware_node_id("url-test", &[group_name]))
+    }
+
+    #[must_use]
     pub fn for_provider(provider_name: &str, proxy_name: &str) -> Self {
         Self(source_aware_node_id(
             "provider",

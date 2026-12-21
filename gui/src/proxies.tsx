@@ -9,6 +9,9 @@ import { Button, centered, colors, ellipsis, Empty, figures, Hint, Message, row,
 
 const orders = ["Default", "Latency", "Name"] as const;
 
+// URLTest groups carry a selection ID in their parent selector.
+const opensGroup = (node?: Node) => !!node?.group && !node.id;
+
 function Summary(props: { node?: Node | null; online: boolean; height: number; locate?: () => void }) {
   const name = computed(() => props.node?.name ?? "");
   const title = computed(() => place(name()).title);
@@ -250,7 +253,7 @@ export function Proxies(props: WithModel) {
   async function choose(node?: Node) {
     const parent = current();
     if (!node || !parent || busy()) return;
-    if (node.group) {
+    if (opensGroup(node)) {
       const next = data.head()?.groups.find((g) => g.name === node.name);
       if (!offline() && next) showGroup(next.id);
     } else if (node.id && parent.selectable && !node.issue && !isSelected(node)) {
@@ -509,7 +512,7 @@ export function Proxies(props: WithModel) {
                     />
                   }
                   disabled={
-                    !node() || !!problem() || (node()?.group ? offline() : !current()?.selectable) || busy()
+                    !node() || !!problem() || (opensGroup(node()) ? offline() : !current()?.selectable) || busy()
                   }
                   onPress={() => choose(node())}
                   style={{
@@ -565,7 +568,7 @@ export function Proxies(props: WithModel) {
                       <Icon name="check" size={12} weight={3.1} color="#1178f8" />
                     </View>
                   ) : (
-                    node()?.group && <Icon name="next" size={14} color={colors().muted} />
+                    opensGroup(node()) && <Icon name="next" size={14} color={colors().muted} />
                   )}
                 </View>
                 {latency() && (

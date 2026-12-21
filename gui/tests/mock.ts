@@ -121,6 +121,7 @@ export function fixture(
   // Exercise a third visible page even on a small virtual Mac display.
   const nodePageSize = options.scale ? 16 : 96;
   if (!options.scale) {
+    nodes[8] = { ...nodes[8], name: "Automatic", kind: "URLTest", group: true, delay: null, canTest: false };
     nodes[9] = { ...nodes[9], name: "DIRECT", kind: "Direct", delay: null, tested: null, canTest: false };
     nodes[10] = { ...nodes[10], issue: "Unavailable", failed: true, delay: null };
   }

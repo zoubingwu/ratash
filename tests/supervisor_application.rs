@@ -2496,6 +2496,57 @@ fn duplicate_profile_names_return_typed_candidates() {
 }
 
 #[test]
+fn url_test_is_selectable_in_its_parent_without_becoming_a_probe_target() {
+    let harness = Harness::new("url-test-selection");
+    let mut view = fixture_proxy_view();
+    view.groups[0].members.push(ProxyMember::Group {
+        name: "Auto".to_owned(),
+    });
+    view.groups.push(ProxyGroup {
+        id: ProxyGroupId::for_name("Auto"),
+        name: "Auto".to_owned(),
+        proxy_type: "URLTest".to_owned(),
+        availability: Availability::Available,
+        selectable: false,
+        core_internal: false,
+        selected_name: Some("node-a".to_owned()),
+        members: view.groups[0].members[..1].to_vec(),
+    });
+    harness.core.state.lock().unwrap().view = view;
+    harness.queue_profile("Primary", "node-a");
+    let supervisor = harness.open();
+    add_profile(&supervisor, "https://example.test/primary.yaml");
+    let list = || {
+        let ApplicationOutput::Proxies(list) = supervisor
+            .execute(ApplicationOperation::ProxyList {
+                group: "Main".into(),
+            })
+            .unwrap()
+        else {
+            panic!("expected proxies")
+        };
+        list
+    };
+    let rows = list();
+    let auto = &rows.nodes[1];
+    assert_eq!(
+        auto.probe_status,
+        ratash::application::LatencyProbeStatus::NotSampled
+    );
+    let id = auto.id.as_ref().unwrap().as_str();
+    supervisor
+        .execute(ApplicationOperation::ProxySelect {
+            expected_generation: None,
+            group: "Main".into(),
+            node: id.into(),
+        })
+        .unwrap();
+    let updated = list();
+    assert!(updated.nodes[1].selected);
+    assert_eq!(updated.group.selected_node.unwrap().id, id);
+}
+
+#[test]
 fn proxy_selection_persists_after_core_success_and_compensates_on_failure() {
     let harness = Harness::new("proxy-selection");
     harness.core.state.lock().expect("the Core lock").view = two_node_proxy_view();
