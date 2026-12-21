@@ -264,12 +264,14 @@ func (s *Store) load(id string) (*State, error) {
 			return nil, ErrCorrupt
 		}
 	}
-	if p := st.Active(); p == nil || p.Snapshot != t.Snapshot || p.Revision != t.Revision {
+	if p := st.Active(); p == nil || p.ID != st.ActiveID || p.Snapshot != t.Snapshot || p.Revision != t.Revision {
 		return nil, ErrCorrupt
 	}
 	b, e = s.get("objects", t.Rules, 32<<20)
 	var doc struct{ Rules []string }
-	if e != nil || yaml.Unmarshal(b, &doc) != nil || doc.Rules == nil || len(doc.Rules) > 20000 {
+	decoder := yaml.NewDecoder(bytes.NewReader(b))
+	decoder.KnownFields(true)
+	if e != nil || decoder.Decode(&doc) != nil || decoder.Decode(&struct{}{}) != io.EOF || doc.Rules == nil || len(doc.Rules) > 20000 {
 		return nil, ErrCorrupt
 	}
 	st.Rules = doc.Rules
@@ -277,8 +279,7 @@ func (s *Store) load(id string) (*State, error) {
 	return &st, e
 }
 
-// Load always follows the committed pointer. Discard a leftover intent only
-// after the caller has converged the runtime to this state.
+// Load follows the committed pointer, even when a candidate was prepared.
 func (s *Store) Load() (*State, error) {
 	m, e := s.pointer()
 	if e != nil {
@@ -289,6 +290,28 @@ func (s *Store) Load() (*State, error) {
 		return &State{Schema: 1, Profiles: []Profile{}, Rules: []string{}}, nil
 	}
 	return s.load(s.current)
+}
+
+// Recover accounts for an interrupted generation before replacing the old
+// session. A prepared candidate is never implicitly promoted on restart.
+func (s *Store) Recover(generation uint64) (uint64, error) {
+	b, err := read(filepath.Join(s.dir, "prepared.json"), 1024)
+	if os.IsNotExist(err) {
+		return generation, nil
+	}
+	var j journal
+	if err != nil || decode(b, &j) != nil || !valid(j.Candidate) {
+		return 0, ErrCorrupt
+	}
+	if s.current != j.Candidate && ((j.Previous == nil && s.current != "") || (j.Previous != nil && *j.Previous != s.current)) {
+		return 0, ErrCorrupt
+	}
+	raw, err := s.get("transactions", j.Candidate, 4096)
+	var t bundle
+	if err != nil || decode(raw, &t) != nil || t.Schema != 1 {
+		return 0, ErrCorrupt
+	}
+	return max(generation, t.Generation), s.Clear()
 }
 func (s *Store) Clear() error {
 	e := os.Remove(filepath.Join(s.dir, "prepared.json"))
@@ -364,7 +387,7 @@ func (s *Store) Commit(id string) error {
 }
 func (s *Store) Prune() {
 	m, e := s.pointer()
-	if e != nil || m.Current == "" {
+	if e != nil {
 		return
 	}
 	if _, e = os.Lstat(filepath.Join(s.dir, "prepared.json")); !os.IsNotExist(e) {
@@ -372,7 +395,7 @@ func (s *Store) Prune() {
 	}
 	keep := map[string]bool{}
 	for _, id := range []*string{&m.Current, m.Previous} {
-		if id == nil {
+		if id == nil || *id == "" {
 			continue
 		}
 		b, e := s.get("transactions", *id, 4096)

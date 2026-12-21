@@ -2,8 +2,9 @@ package mihomo
 
 import (
 	"context"
-	"github.com/Microsoft/go-winio"
 	"net"
+
+	"github.com/Microsoft/go-winio"
 )
 
 func dial(ctx context.Context, path string) (net.Conn, error) {

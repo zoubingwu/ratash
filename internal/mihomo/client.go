@@ -30,6 +30,7 @@ func New(path, secret string) *Client {
 	tr := &http.Transport{DialContext: conn, MaxIdleConnsPerHost: 32, MaxConnsPerHost: 40, IdleConnTimeout: 30 * time.Second, MaxResponseHeaderBytes: 64 << 10, DisableCompression: true}
 	return &Client{secret, &http.Client{Transport: tr, Timeout: 7 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, websocket.Dialer{NetDialContext: conn, HandshakeTimeout: 5 * time.Second}}
 }
+
 func (c *Client) Close() { c.http.CloseIdleConnections() }
 func (c *Client) request(ctx context.Context, path string, body []byte, output any) error {
 	if c.token == "" {
@@ -68,6 +69,7 @@ func (c *Client) request(ctx context.Context, path string, body []byte, output a
 	}
 	return nil
 }
+
 func (c *Client) Ready(ctx context.Context) error {
 	var v struct {
 		Meta    bool
@@ -81,7 +83,8 @@ func (c *Client) Ready(ctx context.Context) error {
 	}
 	return nil
 }
-func (c *Client) Catalog(ctx context.Context, order []string, generation uint64) (*Catalog, error) {
+
+func (c *Client) Catalog(ctx context.Context, order []string, generation uint64, previous *Catalog) (*Catalog, error) {
 	var p proxies
 	var ext providers
 	if err := c.request(ctx, "/proxies", nil, &p); err != nil {
@@ -90,8 +93,9 @@ func (c *Client) Catalog(ctx context.Context, order []string, generation uint64)
 	if err := c.request(ctx, "/providers/proxies", nil, &ext); err != nil && !errors.Is(err, ErrUnavailable) {
 		return nil, err
 	}
-	return project(p, ext, order, generation)
+	return project(p, ext, order, generation, previous)
 }
+
 func (c *Client) Select(ctx context.Context, group, name string) error {
 	if group == "" || name == "" {
 		return errInvalid
@@ -99,6 +103,7 @@ func (c *Client) Select(ctx context.Context, group, name string) error {
 	body, _ := json.Marshal(map[string]string{"name": name})
 	return c.request(ctx, "/proxies/"+url.PathEscape(group)+"/", body, nil)
 }
+
 func (c *Client) Probe(ctx context.Context, n Node) (uint64, error) {
 	path := "/proxies/" + url.PathEscape(n.Name) + "/delay"
 	if n.Source != nil && n.Source.Kind == "provider" {
@@ -163,6 +168,7 @@ type Connection struct {
 	Up      uint64   `json:"upload_bytes"`
 	Down    uint64   `json:"download_bytes"`
 }
+
 type Connections struct {
 	Count                      int
 	UploadTotal, DownloadTotal uint64
@@ -176,6 +182,7 @@ func bounded(s string) string {
 	}
 	return s
 }
+
 func optional(s string) *string {
 	if s == "" {
 		return nil
@@ -183,6 +190,7 @@ func optional(s string) *string {
 	s = bounded(s)
 	return &s
 }
+
 func DecodeConnections(frame []byte) (Connections, error) {
 	var snap struct {
 		UploadTotal, DownloadTotal uint64

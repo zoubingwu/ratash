@@ -15,16 +15,19 @@ type Identity struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
+
 type Source struct {
 	Kind     string `json:"kind"`
 	Provider string `json:"provider_name,omitempty"`
 }
+
 type Reading struct {
 	Delay     *uint64 `json:"delay_ms"`
 	Time      *int64  `json:"sampled_at_unix_ms"`
 	Freshness string  `json:"freshness"`
 	Status    string  `json:"probe_status"`
 }
+
 type Node struct {
 	ID           *string  `json:"id"`
 	Name         string   `json:"name"`
@@ -36,6 +39,7 @@ type Node struct {
 	Selected     bool     `json:"selected"`
 	Reading
 }
+
 type Group struct {
 	Identity
 	Type       string    `json:"proxy_type"`
@@ -43,6 +47,7 @@ type Group struct {
 	Selected   *Identity `json:"selected_node"`
 	Members    []Node    `json:"-"`
 }
+
 type Catalog struct {
 	Snapshot uint64
 	Groups   []Group
@@ -65,6 +70,7 @@ func (v *Catalog) Group(selector string) *Group {
 	}
 	return nil
 }
+
 func (g *Group) Resolve(selector string) (Node, []string) {
 	var match Node
 	if g == nil {
@@ -103,6 +109,7 @@ func NodeID(source string, parts ...string) string {
 	}
 	return fmt.Sprintf("node_v1_%x", sha256.Sum256(buf))
 }
+
 func GroupID(name string) string {
 	return fmt.Sprintf("group_v1_%x", sha256.Sum256([]byte("ratash-proxy-group-v1\x00"+name)))
 }
@@ -112,16 +119,28 @@ type proxy struct {
 	All                       []string
 	Alive                     bool
 }
+
 type proxies struct{ Proxies map[string]proxy }
 type providers struct {
 	Providers map[string]struct{ Proxies []proxy }
 }
 
-func project(raw proxies, prov providers, order []string, generation uint64) (*Catalog, error) {
+func project(raw proxies, prov providers, order []string, generation uint64, previous *Catalog) (*Catalog, error) {
 	if raw.Proxies == nil {
 		return nil, errInvalid
 	}
-	v := &Catalog{Nodes: make(map[string]Node), Groups: []Group{}}
+	// Hash structural data only. Probe readings never invalidate a catalog.
+	h := sha256.New()
+	enc := json.NewEncoder(h)
+	_ = enc.Encode(generation)
+	_ = enc.Encode(order)
+	_ = enc.Encode(raw)
+	_ = enc.Encode(prov)
+	snapshot := binary.BigEndian.Uint64(h.Sum(nil))
+	if previous != nil && snapshot == previous.Snapshot {
+		return previous, nil
+	}
+	v := &Catalog{Snapshot: snapshot, Nodes: make(map[string]Node), Groups: []Group{}}
 	core := map[string]string{}
 	external := map[string][]string{}
 	var extra []string
@@ -206,14 +225,6 @@ func project(raw proxies, prov providers, order []string, generation uint64) (*C
 			break
 		}
 	}
-	// Hash structural data only. Probe readings never invalidate a catalog.
-	h := sha256.New()
-	enc := json.NewEncoder(h)
-	_ = enc.Encode(generation)
-	_ = enc.Encode(order)
-	_ = enc.Encode(raw)
-	_ = enc.Encode(prov)
-	v.Snapshot = binary.BigEndian.Uint64(h.Sum(nil))
 	return v, nil
 }
 
@@ -244,5 +255,18 @@ func (v *Catalog) Selected(group string, n Node) *Catalog {
 	g := next.Group(group)
 	g.Members = slices.Clone(g.Members)
 	next.SetSelected(g, n)
+	return &next
+}
+
+// Clone detaches all mutable selection flags before a restoration retry.
+func (v *Catalog) Clone() *Catalog {
+	next := *v
+	next.Groups = slices.Clone(v.Groups)
+	for i := range next.Groups {
+		next.Groups[i].Members = slices.Clone(next.Groups[i].Members)
+	}
+	if v.Primary != nil {
+		next.Primary = next.Group(v.Primary.ID)
+	}
 	return &next
 }

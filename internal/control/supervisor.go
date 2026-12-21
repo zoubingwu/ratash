@@ -1,0 +1,480 @@
+// Package control owns the Supervisor, application operations and live views.
+package control
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/zoubingwu/ratash/internal/config"
+	"github.com/zoubingwu/ratash/internal/mihomo"
+	"github.com/zoubingwu/ratash/internal/state"
+)
+
+// Runtime is the only port allowed to change the Managed Core.
+type Runtime interface {
+	Endpoint() config.Endpoint
+	Validate(context.Context, *config.Config, string) error
+	Apply(context.Context, *config.Config, string, uint64) error
+	Stop(context.Context) error
+	Close() error
+	Status(context.Context) (uint64, error)
+	PID() int
+	Restart() (bool, int, int64)
+}
+
+var ErrPermission = errors.New("TUN capability is unavailable for the Managed Core")
+var ErrUnsupported = errors.New("TUN is unsupported on this platform")
+
+type InstanceIdentity struct {
+	Started              int64
+	PID                  int
+	Profile              *string
+	Endpoint             string
+	Generation, Instance uint64
+}
+
+func (s *Supervisor) Identity() InstanceIdentity {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := InstanceIdentity{Started: s.started.UnixMilli(), PID: s.pid, Endpoint: s.controller, Generation: s.st.Generation, Instance: s.instance}
+	if p := s.st.Active(); p != nil {
+		id.Profile = &p.ID
+	}
+	return id
+}
+
+func (s *Supervisor) IdentityChanged() <-chan struct{} { return s.identityChanged }
+
+type Supervisor struct {
+	activating         bool
+	nextActivation     chan bool
+	diagnostics        []Diagnostic
+	diagnosticSequence uint64
+	controller         string
+	identityChanged    chan struct{}
+	ctx                context.Context
+	cancel             context.CancelFunc
+	workers            sync.WaitGroup
+	maintenance        sync.Once
+	started            time.Time
+	root               string
+	store              *state.Store
+	open               func(context.Context) (Runtime, error)
+
+	// tx serializes candidate producers. Network and disk work never hold mu.
+	tx              sync.Mutex
+	generationFloor uint64
+	runtime         Runtime
+	core            *mihomo.Client
+	applied         *config.Config
+	stopWorkers     context.CancelFunc
+
+	mu              sync.Mutex
+	st              *state.State
+	profileVersion  uint64
+	refreshes       map[string]bool
+	refreshWake     chan struct{}
+	apply           object
+	health          map[string]bool
+	pid             int
+	instance        uint64
+	restart         object
+	restore         int
+	view            *mihomo.Catalog
+	probes          probeQueue
+	probeGeneration uint64
+	subscribers     map[*subscription]bool
+	telemetry       telemetry
+	logs            logBuffer
+}
+
+func Open(parent context.Context, root string, open func(context.Context) (Runtime, error)) (*Supervisor, error) {
+	store, e := state.Open(filepath.Join(root, "state"))
+	if e != nil {
+		return nil, e
+	}
+	st, e := store.Load()
+	if e != nil {
+		return nil, e
+	}
+	ctx, cancel := context.WithCancel(parent)
+	s := &Supervisor{ctx: ctx, cancel: cancel, started: time.Now(), root: root, store: store, open: open, st: st, profileVersion: 1, refreshes: map[string]bool{}, refreshWake: make(chan struct{}, 1), health: map[string]bool{}, subscribers: map[*subscription]bool{}}
+
+	s.identityChanged = make(chan struct{}, 1)
+	s.generationFloor, e = store.Recover(st.Generation)
+	if e != nil {
+		cancel()
+		return nil, e
+	}
+	if p := st.Active(); p != nil {
+		raw, err := store.Snapshot(p)
+		if err != nil || !config.MatchesSaved(raw, st.Rules, st.Config) {
+			cancel()
+			return nil, state.ErrCorrupt
+		}
+		if err := s.connect(ctx); err != nil {
+			cancel()
+			return nil, err
+		}
+		c, err := s.compile(ctx, p, st.Rules)
+		if err != nil {
+			s.Close()
+			return nil, err
+		}
+		// A new owner session and endpoint always require a new Runtime Generation.
+		if _, failure := s.transact(ctx, st.Clone(), c); failure != nil {
+			s.Close()
+			return nil, failure
+		}
+	}
+	s.workers.Go(s.refreshLoop)
+	return s, nil
+}
+
+func (s *Supervisor) Close() error {
+	s.cancel()
+	s.workers.Wait()
+	s.tx.Lock()
+	defer s.tx.Unlock()
+	if s.runtime == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err := s.runtime.Stop(ctx)
+	s.core.Close()
+	return errors.Join(err, s.runtime.Close())
+}
+
+func (s *Supervisor) connect(ctx context.Context) error {
+	if s.runtime != nil {
+		return nil
+	}
+	r, e := s.open(ctx)
+	if e != nil {
+		return e
+	}
+	ep := r.Endpoint()
+	s.runtime = r
+	s.core = mihomo.New(ep.Path, ep.Secret)
+	return nil
+}
+
+func (s *Supervisor) workspace(p *state.Profile) string {
+	return filepath.Join(s.root, "runtime", "profiles", "profile-"+p.ID)
+}
+
+func (s *Supervisor) compile(ctx context.Context, p *state.Profile, rules []string) (*config.Config, error) {
+	raw, e := s.store.Snapshot(p)
+	if e != nil {
+		return nil, e
+	}
+	c, e := config.Compile(raw, rules, s.runtime.Endpoint())
+	if e != nil {
+		return nil, e
+	}
+	home := s.workspace(p)
+	if e = os.MkdirAll(home, 0700); e != nil {
+		return nil, e
+	}
+	for dir := home; dir != s.root; dir = filepath.Dir(dir) {
+		info, err := os.Lstat(dir)
+		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || dir == filepath.Dir(dir) {
+			return nil, config.ErrPath
+		}
+	}
+	if e = s.runtime.Validate(ctx, c, home); e != nil {
+		return nil, e
+	}
+	return c, nil
+}
+
+func (s *Supervisor) launch(ctx context.Context, c *config.Config, st *state.State) error {
+	s.core.Close()
+	if e := s.runtime.Apply(ctx, c, s.workspace(st.Active()), st.Generation); e != nil {
+		return e
+	}
+	id, e := s.runtime.Status(ctx)
+	if e != nil || id == 0 {
+		return mihomo.ErrUnavailable
+	}
+	if e = s.core.Ready(ctx); e != nil {
+		return e
+	}
+	s.setInstance(id)
+	return nil
+}
+
+func (s *Supervisor) setInstance(id uint64) {
+	pending, attempts, ms := s.runtime.Restart()
+	pid := s.runtime.PID()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.controller = s.runtime.Endpoint().Path
+	if s.instance != id || s.pid != pid {
+		wake(s.identityChanged)
+	}
+	s.pid, s.instance = pid, id
+	s.restart = restartStatus(pending, attempts, ms)
+}
+
+func (s *Supervisor) persist(next *state.State) error {
+	id, e := s.store.Prepare(next)
+	if e != nil {
+		return e
+	}
+	e = s.store.Commit(id)
+	// Once the pointer moved, cleanup failure cannot undo the transaction.
+	if s.store.Clear() == nil {
+		s.store.Prune()
+	}
+	return e
+}
+
+func (s *Supervisor) metadata(next *state.State) *failure {
+	if s.persist(next) != nil {
+		return internalError()
+	}
+	s.mu.Lock()
+	s.st = next
+	s.profileVersion++
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *Supervisor) current() *state.State { s.mu.Lock(); defer s.mu.Unlock(); return s.st }
+
+func recovery(status string, generation uint64) object {
+	return object{"status": status, "restored_generation": optional(generation), "message": nil}
+}
+
+func applyResult(status string, candidate, committed uint64, r object) object {
+	return object{"status": status, "candidate_generation": optional(candidate), "committed_generation": optional(committed), "recovery": r}
+}
+
+func (s *Supervisor) phase(phase string, candidate, committed uint64, r object) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if phase == "succeeded" || phase == "failed" {
+		wake(s.identityChanged)
+	}
+	s.apply = object{"phase": phase, "candidate_generation": optional(candidate), "committed_generation": optional(committed), "recovery": r}
+	s.notify()
+}
+
+// transact has one durable decision point. An interruption on either side
+// of the rename is resolved exclusively by the committed pointer on Open.
+func (s *Supervisor) transact(ctx context.Context, next *state.State, c *config.Config) (object, *failure) {
+	old := s.current()
+	last := max(old.Generation, s.generationFloor)
+	if last == ^uint64(0) {
+		return nil, internalError()
+	}
+	next.Config = c.YAML
+	next.Generation = last + 1
+	none := recovery("not_required", 0)
+	id, e := s.store.Prepare(next)
+	if e != nil {
+		return nil, internalError()
+	}
+	s.phase("applying", next.Generation, old.Generation, none)
+	s.pause()
+	stage := "apply"
+	e = s.launch(ctx, c, next)
+	if e == nil {
+		stage = "commit"
+		e = s.store.Commit(id)
+	}
+	if e != nil {
+		s.phase("recovering", next.Generation, old.Generation, recovery("pending", 0))
+		restore, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+		defer cancel()
+		var err error
+		if s.applied != nil {
+			err = s.launch(restore, s.applied, old)
+		} else {
+			err = s.runtime.Stop(restore)
+			s.setInstance(0)
+		}
+		r := recovery("succeeded", old.Generation)
+		if err == nil {
+			_ = s.store.Clear()
+			if s.applied != nil {
+				s.resume(true)
+			}
+		} else {
+			r = recovery("failed", 0)
+			s.mu.Lock()
+			s.instance = 0
+			s.setHealth("runtime_recovery", true)
+			s.mu.Unlock()
+		}
+		s.phase("failed", next.Generation, old.Generation, r)
+		code, message, retry := "external_operation_failed", "Could not apply the Effective Configuration", true
+		switch {
+		case errors.Is(e, ErrPermission):
+			code, message, retry = "tun_permission_denied", ErrPermission.Error(), false
+		case errors.Is(e, ErrUnsupported):
+			code, message, retry = "tun_unsupported", ErrUnsupported.Error(), false
+		}
+		return nil, &failure{code, message, retry, object{"stage": stage, "candidate_generation": next.Generation, "committed_generation": optional(old.Generation), "recovery": r}}
+	}
+	s.mu.Lock()
+	s.st = next
+	s.profileVersion++
+	s.setHealth("runtime_recovery", false)
+	s.mu.Unlock()
+	s.applied = c
+	s.resume(s.probeGeneration == 0 || old.ActiveID != next.ActiveID || old.Active() == nil || old.Active().Revision != next.Active().Revision)
+	s.phase("succeeded", next.Generation, next.Generation, none)
+	if s.store.Clear() == nil {
+		s.store.Prune()
+	}
+	return applyResult("applied", next.Generation, next.Generation, none), nil
+}
+
+func (s *Supervisor) pause() {
+	if s.stopWorkers != nil {
+		s.stopWorkers()
+		s.stopWorkers = nil
+	}
+	s.mu.Lock()
+	s.instance = 0
+	s.pid = 0
+	s.telemetry = telemetry{}
+	s.view = nil
+	s.mu.Unlock()
+}
+
+func (s *Supervisor) resume(newProfile bool) {
+	ctx, cancel := context.WithCancel(s.ctx)
+	s.stopWorkers = cancel
+	s.mu.Lock()
+	s.restore = 0
+	if newProfile {
+		s.probeGeneration++
+		s.probes = probeQueue{}
+	} else {
+		// An interrupted HTTP request cannot complete in the replacement Core.
+		// Requeue only those probes, preserving the last finished samples.
+		s.probes.requeue()
+	}
+	s.probes.wake = make(chan struct{}, 1)
+	s.mu.Unlock()
+	s.refreshCatalog(ctx)
+	s.maintenance.Do(func() { s.workers.Go(s.maintain) })
+	for _, kind := range []string{"connections", "traffic", "logs"} {
+		s.workers.Go(func() { s.observe(ctx, kind) })
+	}
+	s.workers.Go(func() { s.probeLoop(ctx) })
+}
+
+func (s *Supervisor) maintain() {
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-tick.C:
+		}
+		if !s.tx.TryLock() {
+			continue
+		}
+		if s.runtime != nil && s.applied != nil {
+			ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+			latest, e := s.runtime.Status(ctx)
+			s.drainLogs()
+			if e != nil {
+				latest = 0
+			}
+			s.mu.Lock()
+			changed := latest != s.instance
+			s.mu.Unlock()
+			if changed {
+				s.pause()
+			}
+			s.setInstance(latest)
+			if latest != 0 {
+				if changed {
+					s.resume(true)
+				} else {
+					s.refreshCatalog(ctx)
+				}
+			}
+			cancel()
+		}
+		s.tx.Unlock()
+	}
+}
+
+func (s *Supervisor) refreshCatalog(ctx context.Context) {
+	st := s.current()
+	s.mu.Lock()
+	prior := s.view
+	s.mu.Unlock()
+	view, e := s.core.Catalog(ctx, s.applied.Order, st.Generation, prior)
+	if e != nil {
+		return
+	}
+	s.mu.Lock()
+	attempt := s.restore
+	s.mu.Unlock()
+	if prior == view {
+		if attempt >= 10 {
+			return
+		}
+		view = view.Clone()
+	}
+	pending := false
+	if attempt < 10 {
+		for _, sel := range st.Active().Selections {
+			g := view.Group(sel.Group)
+			if g == nil || !g.Selectable {
+				pending = true
+				continue
+			}
+			if g.Selected != nil && g.Selected.ID == sel.ID {
+				continue
+			}
+			n, _ := g.Resolve(sel.ID)
+			if n.ID == nil || n.Availability != "available" || s.core.Select(ctx, g.Name, n.Name) != nil {
+				pending = true
+				continue
+			}
+			view.SetSelected(g, n)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if pending {
+		s.restore++
+	} else {
+		s.restore = 10
+	}
+	if pending && s.restore >= 10 {
+		s.setHealth("selection_restoration", true)
+	} else if attempt < 10 {
+		s.setHealth("selection_restoration", false)
+	}
+	s.catalog(view)
+}
+
+func (s *Supervisor) catalog(v *mihomo.Catalog) {
+	if s.view != nil && s.view.Snapshot == v.Snapshot {
+		return
+	}
+	s.view = v
+	s.resetProbes()
+	for x := range s.subscribers {
+		if x.changes != nil {
+			clear(x.changes)
+			x.changed = true
+		}
+	}
+	s.notify()
+}

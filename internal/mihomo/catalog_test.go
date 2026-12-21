@@ -21,7 +21,7 @@ func TestPinnedProxyProjection(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	view, e := project(p, ext, []string{"Manual", "Automatic"}, 7)
+	view, e := project(p, ext, []string{"Manual", "Automatic"}, 7, nil)
 	if e != nil {
 		t.Fatal(e)
 	}

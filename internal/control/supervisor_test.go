@@ -1,0 +1,300 @@
+//go:build linux || darwin
+
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/zoubingwu/ratash/internal/config"
+	"github.com/zoubingwu/ratash/internal/ipc"
+	"github.com/zoubingwu/ratash/internal/mihomo"
+)
+
+type fixtureRuntime struct {
+	ep          config.Endpoint
+	instance    uint64
+	generations []uint64
+	reject      atomic.Bool
+	mu          sync.Mutex
+	selects     atomic.Int32
+}
+
+func (f *fixtureRuntime) Endpoint() config.Endpoint { return f.ep }
+func (f *fixtureRuntime) Validate(_ context.Context, c *config.Config, _ string) error {
+	_, e := config.Verify(c.YAML, f.ep)
+	return e
+}
+
+func (f *fixtureRuntime) Apply(_ context.Context, _ *config.Config, _ string, gen uint64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.generations = append(f.generations, gen)
+	if f.reject.Swap(false) {
+		return errors.New("injected apply failure")
+	}
+	f.instance++
+	return nil
+}
+
+func (f *fixtureRuntime) Stop(context.Context) error             { return nil }
+func (f *fixtureRuntime) Close() error                           { return nil }
+func (f *fixtureRuntime) Status(context.Context) (uint64, error) { return f.instance, nil }
+func (f *fixtureRuntime) PID() int                               { return 42 }
+func (f *fixtureRuntime) Restart() (bool, int, int64)            { return false, 0, 0 }
+
+func (f *fixtureRuntime) history() []uint64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.generations)
+}
+
+func fixture(t *testing.T) (*fixtureRuntime, string) {
+	t.Helper()
+	root, e := os.MkdirTemp("/tmp", "ratash-go-*")
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { os.RemoveAll(root) })
+	path := filepath.Join(root, "controller.sock")
+	f := &fixtureRuntime{ep: config.Endpoint{Path: path, Secret: "fixture"}}
+	listener, e := net.Listen("unix", path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer fixture" {
+			w.WriteHeader(401)
+			return
+		}
+		path := r.URL.Path
+		if websocket.IsWebSocketUpgrade(r) {
+			upgrader := websocket.Upgrader{}
+			conn, err := upgrader.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			if path == "/logs" {
+				path = "/log"
+			}
+			data, e := os.ReadFile("../../fixtures/mihomo/v1.19.28" + path + ".json")
+			if e != nil {
+				t.Error(e)
+				return
+			}
+			if conn.WriteMessage(websocket.TextMessage, data) == nil {
+				_, _, _ = conn.ReadMessage()
+			}
+			return
+		}
+		if r.Method == "PUT" && path == "/proxies/Manual/" {
+			f.selects.Add(1)
+			w.WriteHeader(204)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch path {
+		case "/proxies", "/version", "/providers/proxies":
+			if path == "/providers/proxies" {
+				path = "/providers"
+			}
+			b, err := os.ReadFile("../../fixtures/mihomo/v1.19.28" + path + ".json")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			w.Write(b)
+		default:
+			io.WriteString(w, `{"delay":23}`)
+		}
+	})}
+	go server.Serve(listener)
+	t.Cleanup(func() { server.Close() })
+	return f, root
+}
+
+func TestSupervisorTransactionsAndDesktopStream(t *testing.T) {
+	f, root := fixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "proxy-groups:\n  - {name: Manual, type: select, proxies: [DIRECT]}\nrules:\n  - MATCH,Manual\n")
+	}))
+	defer src.Close()
+	factory := func(context.Context) (Runtime, error) { return f, nil }
+	app, e := Open(ctx, root, factory)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer func() {
+		if app != nil {
+			app.Close()
+		}
+	}()
+	socket := filepath.Join(root, "supervisor.sock")
+	listener, e := ipc.Listen(socket)
+	if e != nil {
+		t.Fatal(e)
+	}
+	serve, stop := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- ipc.Serve(serve, listener, app.Handle) }()
+	defer stop()
+	request := func(op string, args object, code string) object {
+		t.Helper()
+		m, err := ipc.Call(ctx, socket, op, args)
+		if err != nil {
+			t.Fatal(op, err)
+		}
+		if fail, ok := m["error"].(object); ok {
+			if fail["code"] != code {
+				t.Fatalf("%s: %v", op, fail)
+			}
+			return fail
+		}
+		if code != "" {
+			t.Fatalf("%s unexpectedly succeeded", op)
+		}
+		return m["data"].(object)["data"].(object)
+	}
+	if request("get_status", nil, "")["core"].(object)["lifecycle"] != "unconfigured" {
+		t.Fatal("non-empty Supervisor")
+	}
+	first := request("profile_add", object{"subscription_url": src.URL + "/One.yaml?key=private"}, "")["profile"].(object)
+	if strings.Contains(first["subscription_url"].(string), "private") || first["active"] != true {
+		t.Fatal("incorrect Profile summary")
+	}
+	second := request("profile_add", object{"subscription_url": src.URL + "/Two.yaml"}, "")["profile"].(object)
+	if second["active"] != false || len(f.history()) != 1 {
+		t.Fatal("inactive Profile changed Core")
+	}
+	request("profile_refresh", object{"profile": second["id"]}, "")
+	request("profile_remove", object{"profile": first["id"]}, "profile_active")
+	request("proxy_select", object{"expected_generation": 1, "group": "Manual", "node": "shared"}, "node_ambiguous")
+	request("proxy_select", object{"expected_generation": 1, "group": "Manual", "node": "core-a"}, "")
+	if f.selects.Load() != 1 {
+		t.Fatal("selection lost")
+	}
+	f.reject.Store(true)
+	rule := object{"rule": "DOMAIN,example.com,DIRECT", "placement": object{"position": "prepend"}, "expected_generation": 1}
+	failure := request("rule_add", rule, "external_operation_failed")
+	if failure["details"].(object)["recovery"].(object)["status"] != "succeeded" || !slices.Equal(f.history(), []uint64{1, 2, 1}) {
+		t.Fatal(failure, f.history())
+	}
+	if len(app.current().Rules) != 1 || f.selects.Load() != 2 {
+		t.Fatal("failed to restore selection or rule set")
+	}
+	request("rule_add", rule, "")
+	request("rule_add", rule, "operation_unavailable")
+	request("delay_probe", object{"expected_generation": 1}, "operation_unavailable")
+	request("profile_use", object{"profile": second["id"]}, "")
+	request("profile_refresh", object{"profile": second["id"]}, "")
+	request("profile_use", object{"profile": first["id"]}, "")
+	if len(app.current().Rules) != 2 || f.selects.Load() < 4 {
+		t.Fatal("switch lost edits or selection")
+	}
+	page := request("proxy_list_page", object{"group": "Manual", "groups_offset": 0, "nodes_offset": 0}, "")
+	if len(page["nodes"].([]any)) != 5 {
+		t.Fatal(page)
+	}
+	var gotDelta bool
+	errDone := errors.New("received increment")
+	err := ipc.Follow(ctx, socket, "subscribe_proxies", nil, func(frame object) error {
+		item := frame["item"].(object)
+		if item["kind"] == "snapshot" {
+			if len(item["snapshot"].(object)["connections"].([]any)) != 0 {
+				t.Fatal("detail in summary")
+			}
+			request("delay_probe", object{"node": "core-a", "expected_generation": app.current().Generation}, "")
+			return nil
+		}
+		event := item["event"].(object)
+		if _, ok := event["connections"]; ok {
+			t.Fatal("summary carried connections")
+		}
+		delta, ok := event["proxy_update"].(object)
+		if !ok {
+			return nil
+		}
+		if delta["snapshot_id"] != page["snapshot_id"] {
+			t.Fatal("unstable snapshot")
+		}
+		for _, v := range delta["nodes"].([]any) {
+			row := v.(object)
+			if row["name"] != nil || row["source"] != nil {
+				t.Fatal("catalog leaked into incremental event")
+			}
+			if row["id"] == mihomo.NodeID("core", "core-a") && row["delay_ms"] == json.Number("23") {
+				gotDelta = true
+				return errDone
+			}
+		}
+		return nil
+	})
+	if err != errDone || !gotDelta {
+		t.Fatal("missing delta", err)
+	}
+	stop()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Close(); err != nil {
+		t.Fatal(err)
+	}
+	app = nil
+	app, e = Open(ctx, root, factory)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if app.current().Generation != 6 || len(app.current().Rules) != 2 || app.current().ActiveID != first["id"] {
+		t.Fatal("reopen lost the committed pointer")
+	}
+}
+
+func TestV1UpgradeRebindsTheController(t *testing.T) {
+	f, root := fixture(t)
+	b, e := os.ReadFile("../state/testdata/v1.json")
+	if e != nil {
+		t.Fatal(e)
+	}
+	var files map[string]string
+	if e = json.Unmarshal(b, &files); e != nil {
+		t.Fatal(e)
+	}
+	for name, value := range files {
+		dest := filepath.Join(root, "state", name)
+		if e = os.MkdirAll(filepath.Dir(dest), 0700); e != nil {
+			t.Fatal(e)
+		}
+		if e = os.WriteFile(dest, []byte(value), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	app, e := Open(t.Context(), root, func(context.Context) (Runtime, error) { return f, nil })
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer app.Close()
+	st := app.current()
+	if st.Generation != 9 || len(st.Profiles) != 2 || len(st.Rules) != 2 || st.Active().Name != "Primary" || f.selects.Load() != 1 {
+		t.Fatal("V1 state failed to migrate")
+	}
+	if !strings.Contains(string(st.Config), f.ep.Path) || strings.Contains(string(st.Config), "fixture-session") {
+		t.Fatal("reused old endpoint")
+	}
+}
