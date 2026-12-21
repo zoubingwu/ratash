@@ -1,0 +1,155 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func testDesktop() *desktop {
+	d := &desktop{viewState: newView(), link: "live", saved: true, prefs: defaults(), art: loadArt()}
+	d.status.at = 1
+	d.status.Profile.Value = identity{"work", "Work"}
+	d.status.Generation.Value = 7
+	return d
+}
+
+func TestFirstProfileRequiresConsent(t *testing.T) {
+	d := testDesktop()
+	d.status, d.link, d.saved = status{}, "offline", false
+	view := ui.NewTester(d.view, 796, 550)
+	if control, ok := view.Access("Connect Ratash"); !ok || !control.Disabled {
+		t.Fatal("connect enabled without a Profile")
+	}
+	if err := view.Click("Add subscription"); err != nil {
+		t.Fatal(err)
+	}
+	if control, ok := view.Access("Add and connect"); !ok || !control.Disabled {
+		t.Fatal("empty subscription enabled")
+	}
+	view.Type("file:///profile")
+	if err := view.Click("Add and connect"); err != nil {
+		t.Fatal(err)
+	}
+	if !view.HasText("Enter a valid HTTP or HTTPS subscription URL.") || d.pending.op != "" {
+		t.Fatal("invalid URL left the editor")
+	}
+	view.Key(0, ui.KeyEscape)
+	if d.sheet != nil {
+		t.Fatal("editor remained open after Escape")
+	}
+}
+
+func TestVirtualGridAndOfflineSelection(t *testing.T) {
+	d := testDesktop()
+	c := &catalog{owner: d.status.key(), group: group{ID: "primary", Name: "Primary", Selectable: true}, nodes: make([]node, 10000)}
+	for i := range c.nodes {
+		name := fmt.Sprintf("Tokyo %04d", i)
+		c.nodes[i] = node{ID: name, Name: name, Member: "node", Availability: "available", Kind: "Trojan"}
+	}
+	c.selected = &c.nodes[0]
+	d.status, d.link = status{}, "stopped"
+	d.setCatalog(c)
+	view := ui.NewTester(d.view, 980, 748)
+	if !view.HasText("Tokyo 0000") || view.HasText("Tokyo 9999") || len(view.Texts()) > 400 {
+		t.Fatal("expected only visible nodes at launch")
+	}
+	view.SetSize(796, 550)
+	view.Key(0, ui.KeyEnd)
+	if !view.HasText("Tokyo 9999") {
+		t.Fatalf("missing last node after End at %d", d.cursor)
+	}
+	view.Key(0, ui.KeyEnter)
+	if d.draft == nil || d.draft.node.ID != "Tokyo 9999" || c.selected.ID != "Tokyo 0000" {
+		t.Fatal("keyboard changed the confirmed selection")
+	}
+	view.Key(0, ui.KeyHome)
+	view.SetSize(1120, 660)
+	view.Key(0, ui.KeyDown)
+	view.Key(0, ui.KeyRight)
+	view.Key(0, ui.KeyEnter)
+	if d.draft == nil || d.draft.node.ID != "Tokyo 0006" {
+		t.Fatal("arrows ignored the resized grid")
+	}
+	if err := view.Click("Tokyo 0001"); err != nil {
+		t.Fatal(err)
+	}
+	if d.draft == nil || d.draft.node.ID != "Tokyo 0001" || d.draft.scope != c.owner {
+		t.Fatal("pointer did not replace the pending selection")
+	}
+	d.onConnect = d.draft
+	d.clearWindow()
+	if d.catalog != nil || d.draft != nil || d.onConnect != nil || len(d.indices) != 0 {
+		t.Fatal("a closed window retained a draft")
+	}
+}
+
+func TestFilteredRulePositionAndGeneration(t *testing.T) {
+	d := testDesktop()
+	d.tab = rules
+	d.rules = make([]rule, 20000)
+	for i := range d.rules {
+		value := fmt.Sprintf("site-%d.example", i)
+		text := "DOMAIN," + value + ",Primary"
+		d.rules[i] = rule{Index: i, Text: text, Kind: "DOMAIN", Value: value, Target: "Primary", Validation: "valid", search: strings.ToLower(text)}
+	}
+	d.filter(true)
+	view := ui.NewTester(d.view, 980, 748)
+	if err := view.Click("Search rules"); err != nil {
+		t.Fatal(err)
+	}
+	view.Type("SITE-19999")
+	if len(d.matches) != 1 || !view.HasText("site-19999.example") {
+		t.Fatalf("unexpected matches: %d", len(d.matches))
+	}
+	if err := view.Click("Insert before"); err != nil {
+		t.Fatal(err)
+	}
+	if d.sheet == nil || d.sheet.position != "20000" {
+		t.Fatal("filtered position lost its original anchor")
+	}
+	view.Type("AND,((DOMAIN,a.example),(DST-PORT,443)),DIRECT")
+	if !view.HasText("DIRECT") {
+		t.Fatalf("missing target in preview: %v", view.Texts())
+	}
+	d.status.Generation.Value++
+	view.Frame()
+	if !view.HasText("The configuration changed. Close this editor and reopen the rule.") {
+		t.Fatal("stale rule editor remained active")
+	}
+}
+
+func TestStatusDeltaAndRecovery(t *testing.T) {
+	var stream subscription
+	var f streamFrame
+	f.Item.Kind, f.Item.Sequence, f.Item.Timestamp = "snapshot", 1, 1
+	f.Item.Snapshot = json.RawMessage(`{"supervisor":{"lifecycle":"ready","started_at_unix_ms":1},"core":{"lifecycle":"ready"},"tun":{"effective":true},"active_profile":{"id":"p"},"runtime_generation":3,"selected_node":{"id":"n"},"connections":[{"host":"before","destination_ip":"192.0.2.1"}]}`)
+	first, err := stream.merge(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Item.Kind, f.Item.Sequence = "event", 2
+	f.Item.Event = json.RawMessage(`{"selected_node":null,"connections":[{"host":null,"destination_ip":"192.0.2.2"}]}`)
+	next, err := stream.merge(f)
+	if err != nil || next.key() != first.key() || next.Node.Value.ID != "" || next.Connections[0].project().destination != "192.0.2.2" {
+		t.Fatal("failed to distinguish omitted and null fields", err)
+	}
+	if _, err := stream.merge(f); err == nil {
+		t.Fatal("replayed a sequence")
+	}
+	d := testDesktop()
+	d.receive(update{status: first})
+	d.receive(update{err: errContact})
+	if d.link != "stale" || !d.status.online() {
+		t.Fatal("an interruption cleared the last confirmed view")
+	}
+	d.onConnect = &choice{scope: first.key(), node: node{ID: "pending"}}
+	next.Generation.Value++
+	d.receive(update{status: next})
+	if d.message == "" || d.onConnect != nil {
+		t.Fatal("accepted a draft for the wrong generation")
+	}
+}

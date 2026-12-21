@@ -1,0 +1,85 @@
+//go:build ratash_contract && (darwin || linux)
+
+package main
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// Exercise the repository's actual Rust codecs. The fixture has no lifecycle
+// adapter, Profile source, Core, privileged service or installed CLI.
+func TestRustContract(t *testing.T) {
+	path, err := filepath.Abs("../target/mygo/contract")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.MkdirTemp("/tmp", "ratash-ipc-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(root)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path)
+	cmd.Dir, cmd.Stderr = root, os.Stderr
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		in.Close()
+		if err := cmd.Wait(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if line, err := bufio.NewReader(out).ReadString('\n'); err != nil || line != "ready\n" {
+		t.Fatal("IPC fixture did not start", err)
+	}
+
+	cl := client{root: root}
+	for _, full := range []bool{false, true} {
+		read, stop := context.WithCancel(ctx)
+		var first update
+		var delay time.Duration
+		err = cl.stream(read, full, func(u update) { first = u; stop() }, &delay)
+		stop()
+		if first.status.Core.Lifecycle != "unconfigured" || first.status.Tun.Reason.Value != "no_active_profile" {
+			t.Fatalf("subscription full=%v: %v, %v", full, err, first.err)
+		}
+	}
+	tail, err := cl.logs(ctx, nil)
+	if err != nil || len(tail.Records) != 1 || tail.Records[0].Message != "fixture" {
+		t.Fatal("unexpected log tail", tail, err)
+	}
+	unavailable := func(op string, err error) {
+		t.Helper()
+		var f *failure
+		if !errors.As(err, &f) || f.Code != "operation_unavailable" || f.Message != "The lifecycle service is not connected" {
+			t.Fatalf("%s did not reach the fixture application: %#v", op, err)
+		}
+	}
+	_, err = cl.nodes(ctx, scope{}, "")
+	unavailable("proxy", err)
+	for _, kind := range []string{"profile", "rule"} {
+		_, err = cl.list(ctx, kind)
+		unavailable(kind, err)
+	}
+	for _, op := range []string{"profile_add", "profile_refresh", "profile_use", "profile_remove", "proxy_select", "delay_probe", "rule_add", "rule_replace", "rule_remove"} {
+		a := action{op: op, generation: 7, profile: "Work", url: "https://subscriptions.example/path", node: "Tokyo", group: "Primary", rule: "DOMAIN,example.org,DIRECT", before: "MATCH,Primary", old: "MATCH,Primary"}
+		unavailable(op, cl.run(ctx, a))
+	}
+}
