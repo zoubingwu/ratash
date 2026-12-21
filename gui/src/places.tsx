@@ -1,4 +1,4 @@
-import { Canvas, colorScheme, computed, Image, Text, View } from "nsh";
+import { colorScheme, computed, Image, Text, View } from "nsh";
 import { Icon } from "./icons";
 import { centered, colors } from "./ui";
 import flags from "../assets/flags.webp";
@@ -130,13 +130,19 @@ export function Region(props: { location: ReturnType<typeof place>; group: boole
       }}
     >
       {props.location.tile >= 0 && !props.group ? (
-        <Canvas
-          style={{ width: props.size, height: props.size }}
-          draw={(cx) => {
-            const i = props.location.tile;
-            cx.drawImage(flags, (i % 7) * 90, Math.floor(i / 7) * 90, 90, 90, 0, 0, props.size, props.size);
-          }}
-        />
+        <View style={{ width: props.size, height: props.size, overflow: "hidden" }}>
+          <Image
+            src={flags}
+            fadeDuration={0}
+            style={{
+              position: "absolute",
+              width: props.size * 7,
+              height: props.size * 5,
+              left: -(props.location.tile % 7) * props.size,
+              top: -Math.floor(props.location.tile / 7) * props.size,
+            }}
+          />
+        </View>
       ) : props.location.emoji ? (
         <Text style={{ fontSize: 19 }}>{props.location.emoji}</Text>
       ) : (

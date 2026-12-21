@@ -26,6 +26,8 @@ use update::UpdateInfo;
 
 #[native_module("ratash-native")]
 fn native(registry: &mut Registry) {
+    // Keep room for the flag atlas and a few decoded panoramas during transitions.
+    nsh_core::image::budget().set_limit(16 << 20);
     registry.module::<Ratash>();
 }
 
