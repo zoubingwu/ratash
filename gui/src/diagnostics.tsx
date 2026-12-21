@@ -78,7 +78,7 @@ export function Connections(props: WithModel) {
   });
   return (
     <View style={{ flex: 1 }}>
-      <Header model={model} title="Connections" badge={String(model.status()?.count ?? 0)}>
+      <Header title="Connections" badge={String(model.status()?.count ?? 0)}>
         <Search {...search} width={246} placeholder="Search destination, rule, chain" />
       </Header>
       {(!model.status()?.connectionsLive || !!error()) && (
@@ -249,7 +249,7 @@ export function Logs(props: WithModel) {
   }
   return (
     <View style={{ flex: 1 }}>
-      <Header model={model} title="Logs">
+      <Header title="Logs">
         <Search {...search} width={182} placeholder="Search logs" />
         <Button label={level()} icon="down" id="level" onPress={chooseLevel} />
         <Button

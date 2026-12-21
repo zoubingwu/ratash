@@ -78,12 +78,6 @@ export function installDesktop(model: Model) {
     {
       label: "View",
       submenu: [
-        {
-          label: "Toggle Sidebar",
-          shortcut: platform.os === "macos" ? "ctrl+mod+s" : "ctrl+shift+s",
-          onSelect: () => model.sidebar.update((show) => !show),
-        },
-        separator,
         ...pages
           .slice(0, 5)
           .map((page, i) => ({ label: page, shortcut: "mod+" + (i + 1), onSelect: () => show(page) })),

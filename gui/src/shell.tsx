@@ -4,7 +4,7 @@ import type { RatashModule } from "ratash-native";
 import { canToggle, installDesktop, stateLabel, toggle } from "./desktop";
 import { Icon, type Glyph } from "./icons";
 import { bytes, desktop, pages, type Model, type Page, type WithModel } from "./model";
-import { Button, centered, colors, Empty, figures, Hint, Mark, Message, row, Toggle } from "./ui";
+import { Button, colors, Empty, figures, Mark, Message, row, Toggle } from "./ui";
 import { Proxies } from "./proxies";
 import { AddProfile, Profiles, Welcome } from "./profiles";
 import { Rules } from "./rules";
@@ -132,44 +132,23 @@ function Activity(props: WithModel) {
   );
 }
 
-function SidebarToggle(props: WithModel) {
-  const { model } = props;
-  return (
-    <View
-      testID="sidebar"
-      role="button"
-      focusable
-      accessibilityLabel={model.sidebar() ? "Hide sidebar" : "Show sidebar"}
-      tooltip={<Hint text={model.sidebar() ? "Hide sidebar" : "Show sidebar"} />}
-      style={{ width: 32, height: 32, ...centered, borderRadius: 16 }}
-      hoverStyle={{ backgroundColor: colors().hover }}
-      focusVisibleStyle={{ outlineWidth: 2, outlineColor: colors().blue }}
-      onPress={() => model.sidebar.update((show) => !show)}
-    >
-      <Icon name="sidebar" size={19} color={colors().secondary} />
-    </View>
-  );
-}
-
-function Identity(props: { compact?: boolean }) {
+function Identity() {
   return (
     <View style={{ ...row, gap: 9 }}>
-      <Mark size={props.compact ? 28 : 36} />
-      <Text
-        style={{ fontSize: props.compact ? 16 : 20, letterSpacing: -0.6, fontWeight: 680, color: colors().ink }}
-      >
+      <Mark size={36} />
+      <Text style={{ fontSize: 20, letterSpacing: -0.6, fontWeight: 680, color: colors().ink }}>
         Ratash
       </Text>
     </View>
   );
 }
 
-function Connection(props: WithModel & { compact?: boolean }) {
+function Connection(props: WithModel) {
   const { model } = props;
   const connected = computed(() => model.online() && model.pending()?.kind !== "stop");
   return (
     <View style={{ ...row, gap: 10, height: 40 }}>
-      <View style={props.compact ? { ...row, flexDirection: "row-reverse", gap: 12 } : { flex: 1, gap: 2 }}>
+      <View style={{ flex: 1, gap: 2 }}>
         <Text style={{ fontSize: 13.5, fontWeight: 620, color: colors().ink }}>{stateLabel(model)}</Text>
         {connected() && (
           <Text testID="elapsed" style={{ ...figures, fontSize: 12, color: colors().muted }}>
@@ -184,30 +163,6 @@ function Connection(props: WithModel & { compact?: boolean }) {
         disabled={!canToggle(model)}
         change={() => toggle(model)}
       />
-    </View>
-  );
-}
-
-function Topbar(props: WithModel) {
-  return (
-    <View
-      desktop={{ windowDrag: true }}
-      style={{
-        ...row,
-        gap: 14,
-        height: 48,
-        paddingLeft: platform.os === "macos" ? 88 : 18,
-        paddingRight: 22,
-        backgroundColor: colors().sidebar,
-        backgroundImage: colors().chrome,
-        borderBottomColor: colors().hairline,
-        borderBottomWidth: 1,
-      }}
-    >
-      <SidebarToggle model={props.model} />
-      <Identity compact />
-      <View style={{ flex: 1 }} />
-      <Connection compact model={props.model} />
     </View>
   );
 }
@@ -228,10 +183,10 @@ function Sidebar(props: WithModel) {
         borderRightColor: colors().hairline,
       }}
     >
-      <View desktop={{ windowDrag: true }} style={{ ...row, height: 48, justifyContent: "flex-end" }}>
-        <SidebarToggle model={model} />
-      </View>
-      <View desktop={{ windowDrag: true }} style={{ marginHorizontal: 9, marginTop: 6, marginBottom: 14 }}>
+      <View
+        desktop={{ windowDrag: true }}
+        style={{ marginHorizontal: 9, paddingTop: platform.os === "macos" ? 54 : 18, marginBottom: 14 }}
+      >
         <Identity />
       </View>
       <View
@@ -317,7 +272,6 @@ function Content(props: WithModel) {
   });
   return (
     <View style={{ flex: 1, minWidth: 0, backgroundColor: colors().background }}>
-      {!model.sidebar() && <Topbar model={model} />}
       {!!model.error() && (
         <View style={{ paddingHorizontal: 24, paddingTop: 14 }}>
           <Message text={model.error()} dismiss={() => model.error.set("")} />
@@ -358,7 +312,7 @@ export function launch(port: RatashModule) {
       >
         {() => (
           <View style={{ flex: 1, flexDirection: "row", backgroundColor: colors().background }}>
-            {model.sidebar() && <Sidebar model={model} />}
+            <Sidebar model={model} />
             <Content model={model} />
           </View>
         )}

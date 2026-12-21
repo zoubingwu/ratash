@@ -168,7 +168,7 @@ export function Rules(props: WithModel) {
   }
   return (
     <View style={{ flex: 1 }}>
-      <Header model={model} title="Rules" badge={String(data.length())}>
+      <Header title="Rules" badge={String(data.length())}>
         <Search {...search} placeholder="Search rules" />
         <Button
           icon="plus"

@@ -11,7 +11,6 @@ import {
 } from "nsh";
 import { Dialog, Input, Switch, Tooltip } from "nsh/base";
 import { Icon, type Glyph } from "./icons";
-import type { WithModel } from "./model";
 import logo from "../assets/ratash.svg";
 
 const light = {
@@ -256,11 +255,11 @@ export function Search(props: {
   );
 }
 
-export function Header(props: WithModel & { title: string; badge?: string; children?: JSX.Element }) {
+export function Header(props: { title: string; badge?: string; children?: JSX.Element }) {
   return (
     <View
       desktop={{ windowDrag: true }}
-      style={{ ...row, paddingHorizontal: 22, gap: 9, height: props.model.sidebar() ? 70 : 58 }}
+      style={{ ...row, paddingHorizontal: 22, gap: 9, height: 70 }}
     >
       <Text role="header" style={{ fontSize: 24, letterSpacing: -0.65, fontWeight: 670, color: colors().ink }}>
         {props.title}

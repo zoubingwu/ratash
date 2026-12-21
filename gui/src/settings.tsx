@@ -114,7 +114,7 @@ export function Settings(props: WithModel) {
   void checkLogin();
   return (
     <View style={{ flex: 1 }}>
-      <Header model={model} title="Settings" />
+      <Header title="Settings" />
       <Scroll style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 22, paddingBottom: 24 }}>
         <View style={{ ...surface(), paddingHorizontal: 16, paddingVertical: 4 }}>
           <Appearance model={model} />

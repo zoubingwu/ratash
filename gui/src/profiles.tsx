@@ -78,7 +78,7 @@ export function Welcome(props: ProfileViewProps) {
   const model = props.model;
   return (
     <View style={{ flex: 1 }} desktop={{ windowDrag: true }}>
-      {model.page() === "Profiles" && <Header model={model} title="Profiles" />}
+      {model.page() === "Profiles" && <Header title="Profiles" />}
       <Empty
         title={model.needsSetup() ? "Add your first subscription" : "Disconnected"}
         detail={model.needsSetup()
@@ -138,7 +138,7 @@ export function Profiles(props: ProfileViewProps) {
   }
   return (
     <View style={{ flex: 1 }}>
-      <Header model={model} title="Profiles" badge={String(profiles().length)}>
+      <Header title="Profiles" badge={String(profiles().length)}>
         <Button
           primary
           icon="plus"

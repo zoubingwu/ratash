@@ -30,11 +30,10 @@ test("The first profile requires connection consent and a valid URL", async () =
   await app.press("id:nav-Profiles");
   await app.waitFor("Connect to manage your saved profiles.");
   await app.waitFor("id:add-profile");
+  await app.setViewport(796, 550);
   await app.press("id:nav-Settings");
-  await app.press("id:sidebar");
   await app.press("id:connection");
   await app.waitFor("Connected");
-  await app.press("id:sidebar");
   await app.press("id:nav-Proxies");
   await app.waitUntil(() => !!app.accessibility("id:node-4")?.selected);
 });

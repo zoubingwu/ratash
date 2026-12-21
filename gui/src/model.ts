@@ -49,7 +49,6 @@ export function dateTime(ms?: number | null) {
 export function desktop(port: RatashModule) {
   const page = signal<Page>("Proxies");
   const visible = signal(true);
-  const sidebar = signal(true);
   const appearance = signal<Appearance>("system");
   const showTraffic = signal(true);
   const favorites = signal<Favorite[]>([]);
@@ -274,7 +273,6 @@ export function desktop(port: RatashModule) {
     update,
     page,
     visible,
-    sidebar,
     appearance,
     showTraffic,
     favorites,
