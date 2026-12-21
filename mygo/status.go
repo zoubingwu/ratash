@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -63,6 +64,7 @@ type status struct {
 		Testing int `json:"in_flight_count"`
 	} `json:"probe_queue"`
 	Streams struct{ Traffic, Connections, Logs string } `json:"stream_health"`
+	Changes *proxyUpdate                                `json:"proxy_update"`
 	at      int64
 }
 
@@ -135,6 +137,7 @@ func (f flow) project() connection {
 
 type streamFrame struct {
 	header
+	Error  *failure
 	Stream string
 	Item   struct {
 		Kind            string
@@ -165,30 +168,40 @@ func (w *subscription) merge(f streamFrame) (status, error) {
 	if item.Timestamp <= 0 || len(data) == 0 || data[0] != '{' {
 		return status{}, errReply
 	}
-	if json.Unmarshal(data, &w.current) != nil || w.current.Supervisor.Lifecycle == "" || w.current.Core.Lifecycle == "" || len(w.current.Connections) > 256 {
+	// A proxy update is a one-shot event, never part of the next merge.
+	w.current.Changes = nil
+	if json.Unmarshal(data, &w.current) != nil || w.current.Supervisor.Lifecycle == "" || w.current.Core.Lifecycle == "" || len(w.current.Connections) > 256 || !w.current.Changes.valid() {
 		return status{}, errReply
 	}
 	w.seq = item.Sequence
 	w.current.at = item.Timestamp
 	// JSON reuses slice backing arrays on the next delta.
 	s := w.current
+	w.current.Changes = nil
 	s.Supervisor.Health = slices.Clone(s.Supervisor.Health)
 	return s, nil
 }
 
 type update struct {
-	early   *earlyRead
-	status  status
-	rows    []connection
-	err     error
-	stopped bool
+	early         *earlyRead
+	status        status
+	initial, push bool
+	changes       *proxyUpdate
+	rows          []connection
+	err           error
+	stopped       bool
 }
 
-func (cl *client) stream(ctx context.Context, full bool, emit func(update) bool, delay *time.Duration) error {
-	op := "subscribe_summary"
-	if full {
-		op = "subscribe_status"
-	}
+const (
+	summaryFeed = "subscribe_summary"
+	fullFeed    = "subscribe_status"
+	proxyFeed   = "subscribe_proxies"
+)
+
+var errLegacyFeed = errors.New("The Supervisor does not support proxy updates.")
+
+func (cl *client) stream(ctx context.Context, op string, emit func(update) bool, delay *time.Duration) error {
+	full := op == fullFeed
 	const limit = 5 * time.Second
 	p, err := cl.open(ctx, op, nil, limit)
 	if err != nil {
@@ -197,10 +210,18 @@ func (cl *client) stream(ctx context.Context, full bool, emit func(update) bool,
 	defer p.close()
 	var buf []byte
 	var w subscription
+	initial := true
 	for {
 		var frame streamFrame
 		if err := p.read(&buf, &frame); err != nil {
 			return err
+		}
+		// A V1 server predating subscribe_proxies rejects the unknown
+		// operation before decoding the request ID. Never downgrade on a
+		// broken stream, timeout, sequence gap or capacity error.
+		if op == proxyFeed && w.current.at == 0 && frame.Version == 1 && frame.ID == 0 &&
+			frame.Error != nil && frame.Error.Code == "protocol_mismatch" {
+			return errLegacyFeed
 		}
 		if frame.header != p.header {
 			return errReply
@@ -220,6 +241,9 @@ func (cl *client) stream(ctx context.Context, full bool, emit func(update) bool,
 		}
 		*delay = 500 * time.Millisecond
 		if age := time.Since(time.UnixMilli(s.at)); age > limit {
+			if op == proxyFeed {
+				return errContact
+			}
 			emit(update{err: fmt.Errorf("Status delayed by %.0fs", age.Seconds())})
 			continue
 		}
@@ -231,20 +255,26 @@ func (cl *client) stream(ctx context.Context, full bool, emit func(update) bool,
 			}
 		}
 		s.Connections = nil
+		changes := s.Changes
+		s.Changes = nil
 		// A speedless tray can coalesce telemetry until a structural
 		// change. Restoring the window starts a fresh subscription.
-		if emit(update{status: s, rows: rows}) && !full {
+		if emit(update{status: s, rows: rows, initial: initial, push: op == proxyFeed, changes: changes}) && !full {
 			if err := p.waitForChange(ctx, &w, limit); err != nil {
 				return err
 			}
 		}
+		initial = false
 	}
 }
 
-func (cl *client) watch(ctx context.Context, full bool, emit func(update) bool) {
+func (cl *client) watch(ctx context.Context, op string, emit func(update) bool) {
 	delay := 500 * time.Millisecond
 	for ctx.Err() == nil {
-		err := cl.stream(ctx, full, emit, &delay)
+		err := cl.stream(ctx, op, emit, &delay)
+		if err == errLegacyFeed && ctx.Err() == nil {
+			err = cl.stream(ctx, summaryFeed, emit, &delay)
+		}
 		if ctx.Err() != nil {
 			return
 		}

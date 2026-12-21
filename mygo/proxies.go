@@ -237,6 +237,7 @@ func (d *desktop) nodeGrid(c *ui.Context) {
 		return
 	}
 	rows := (len(d.indices) + g.cols - 1) / g.cols
+	d.gridCols = g.cols
 	d.list.RowHeight = g.height + g.gap
 	ui.List(c.Key("nodes"), &d.list, rows, func(i int) {
 		ui.Row(c).AlignItems(ui.Start).Padding(2, 5, 0).Height(g.height + g.gap).Gap(g.gap).Children(func() {

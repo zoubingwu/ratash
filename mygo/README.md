@@ -1,6 +1,6 @@
 # Ratash for MyGo
 
-This is an independent native desktop client for the existing Ratash Supervisor. It uses Go and MyGo for the foreground process. The released desktop, installer, CLI, Supervisor, privileged service and Mihomo remain unchanged.
+This is an independent native desktop client for the Ratash Supervisor. It uses Go and MyGo for the foreground process. The released desktop, installer, CLI, privileged service and Mihomo remain unchanged.
 
 ## Build and run
 
@@ -24,6 +24,8 @@ The macOS build uses cgo for a small AppKit view that draws the sidebar readings
 
 A running Supervisor supplies data over the same V1 IPC interface as the released desktop. Lifecycle operations and Geo data refresh use the installed Ratash CLI. Connecting, disconnecting or adding the first subscription can affect system traffic. Use the isolated fixtures below for development.
 
+With a Supervisor built from this revision, Proxies subscribes before loading the first page. Delay Probe results, progress and freshness changes arrive on the existing status connection. A new catalog, a change of Probe Generation, a stream gap or an explicit reload requires another baseline. Leaving Proxies, minimizing or closing the window releases the subscription. Older V1 Supervisors that reject the new operation retain periodic page reads until upgraded.
+
 The app opens on Proxies. Use the arrow keys and Enter to choose a Node, Home and End to jump, or select the current Node in the header to locate it. The group menu includes favorites. Use Command or Control with 1 through 5 for the main pages, F to search a searchable list, R to reload, comma for Settings and W to close the window.
 
 The macOS bundle has a separate identifier, `io.ratash.desktop.mygo`. When its own settings file is absent the client reads the original `desktop.v1` preferences if available. Subsequent preference changes go to `desktop.mygo.json` in the Ratash state directory. Profiles, selections and rules still belong to the shared Supervisor. The client never writes the Native Shell preference store.
@@ -32,7 +34,7 @@ NSH UI packages contain runtime-specific bytecode. MyGo cannot apply them. The f
 
 ## Verification
 
-The MyGo interaction tests run without a desktop session. The optional Unix contract test uses a separate Rust process built from the root library. It exercises the actual server codecs with an unconfigured application service that rejects mutations. It opens a private temporary socket and starts no Core.
+The MyGo interaction tests run without a desktop session. The optional Unix contract test uses a separate Rust process built from the root library. It exercises the actual server codecs with an unconfigured application service that rejects mutations. It publishes a synthetic Delay Probe result and checks all three status feeds for isolation and ordering. It opens a private temporary socket and starts no Core.
 
 ```sh
 mkdir -p target/mygo

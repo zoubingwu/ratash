@@ -70,6 +70,10 @@ func (d *desktop) run(a action, done func()) {
 				d.watch()
 			case "rule_add", "rule_replace", "rule_remove":
 				// Wait for status to publish the new Runtime Generation.
+			case "delay_probe":
+				if d.connected() && !d.pushNodes {
+					d.reload()
+				}
 			default:
 				if d.connected() {
 					d.reload()
@@ -167,6 +171,8 @@ func (d *desktop) probe(id string) {
 	if !d.status.online() || d.catalog == nil || d.busy() || d.loadError != "" {
 		return
 	}
-	d.pollUntil = time.Now().Add(12 * time.Second)
+	if !d.pushNodes {
+		d.pollUntil = time.Now().Add(12 * time.Second)
+	}
 	d.run(action{op: "delay_probe", generation: d.catalog.owner.generation, node: id}, nil)
 }

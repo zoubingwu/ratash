@@ -160,8 +160,9 @@ type testMeter struct {
 	samples history
 }
 
-func (m *testMeter) show(bool, bool, bool)              {}
-func (m *testMeter) post(_ status, _ int64, h *history) { m.samples = *h }
+func (m *testMeter) show(bool, bool, bool)                  {}
+func (m *testMeter) place(int, ui.Rect, ui.Color, ui.Color) {}
+func (m *testMeter) post(_ status, _ int64, h *history)     { m.samples = *h }
 
 func TestSidebarReadingsYieldToPollingAndStatusChanges(t *testing.T) {
 	d := testDesktop()
@@ -177,7 +178,7 @@ func TestSidebarReadingsYieldToPollingAndStatusChanges(t *testing.T) {
 	for i := 1; i <= 50; i++ {
 		s.at++
 		s.Count, s.Traffic.Down = i, uint64(i)
-		if !d.meter.publish(t.Context(), s) {
+		if !d.meter.publish(t.Context(), s, nil) {
 			t.Fatal("ordinary tick requested a full window frame")
 		}
 	}
@@ -186,18 +187,18 @@ func TestSidebarReadingsYieldToPollingAndStatusChanges(t *testing.T) {
 	}
 	changed := s
 	changed.Generation.Value++
-	if d.meter.publish(t.Context(), changed) {
+	if d.meter.publish(t.Context(), changed, nil) {
 		t.Fatal("new generation bypassed the foreground")
 	}
 	d.nextRead = time.Now().Add(-time.Second)
 	d.prepareMeter()
-	if d.status.Count != 50 || d.history != m.samples || d.meter.publish(t.Context(), s) {
+	if d.status.Count != 50 || d.history != m.samples || d.meter.publish(t.Context(), s, nil) {
 		t.Fatal("the next catalog poll did not see the latest reading")
 	}
 	d.nextRead = time.Now().Add(time.Minute)
 	d.prepareMeter()
 	d.clearWindow()
-	if d.meter.publish(t.Context(), s) || d.history != (history{}) {
+	if d.meter.publish(t.Context(), s, nil) || d.history != (history{}) {
 		t.Fatal("a closed window kept its meter")
 	}
 }

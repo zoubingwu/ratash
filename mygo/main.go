@@ -120,7 +120,7 @@ func (d *desktop) openWindow() {
 		d.hidden, d.minimized = true, false
 		d.trayOnly.Store(!d.prefs.MenuBar || !d.prefs.Speed)
 		d.clearWindow()
-		if d.tab == connections {
+		if d.tab == connections || d.tab == proxies {
 			d.watch()
 		}
 		// Drop the virtual lists and renderer allocations before tray idle.
@@ -132,7 +132,7 @@ func (d *desktop) openWindow() {
 		d.trayOnly.Store(!d.prefs.MenuBar || !d.prefs.Speed)
 		d.cancelRead()
 		d.history = history{}
-		if d.tab == connections {
+		if d.tab == connections || d.tab == proxies {
 			d.watch()
 		}
 	})
@@ -213,7 +213,7 @@ func (d *desktop) show(t tab) {
 		d.trayOnly.Store(false)
 	}
 	if t != d.tab {
-		if reopen && t != connections && d.tab != connections {
+		if reopen && t != connections && d.tab != connections && t != proxies && d.tab != proxies {
 			d.watch()
 		}
 		d.navigate(t)

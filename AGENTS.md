@@ -24,7 +24,7 @@
 - Ratash is a Rust control-plane wrapper around Mihomo. Mihomo remains the data plane for proxy traffic, rule matching, connections, logs, traffic telemetry, and network delay measurement.
 - Target macOS 14 or later on Apple Silicon, Linux, and Windows. Publish macOS installers for Apple Silicon only. TUN Capture and Rule Routing Mode are the only supported modes. Never manage system proxy settings.
 - Keep the CLI, Supervisor, and privileged service in the root Cargo package and its single `ratash` executable. Build `Ratash.app` separately using Native Shell, AppKit, TSX, and a small Rust foreground module.
-- Use stable Rust, Tokio, and Clap. Keep the root package compatible with Rust 1.88. Isolate the desktop toolchain and its dependencies in `gui/`.
+- Use stable Rust, Tokio, and Clap. Keep the root package compatible with Rust 1.88. Isolate the Native Shell toolchain in `gui/` and the independent Go module in `mygo/`.
 - Keep the first package organized around `cli`, `ipc`, `application`, `domain`, `persistence`, `profile`, `config`, `core`, `scheduler`, and `telemetry` modules. Split crates only after a concrete boundary appears.
 - Keep Tauri, WebView, and browser frontend dependencies outside the project.
 
@@ -45,6 +45,7 @@
 
 ## Current Source Layout
 
+- `mygo/` is the independent Go and MyGo desktop. `status.go` owns the V1 stream and legacy fallback. `proxy_updates.go` merges Node readings into the paginated catalog owned by the visible Proxies view. `mygo/build.py` builds separate bundles under `target/mygo/`. Release packaging still targets Native Shell.
 - `gui/App.tsx` is the Native Shell entry. `gui/src/shell.tsx` owns the window and navigation, `desktop.ts` owns the menu bar and shortcuts, and `model.ts` owns subscription lifetimes, stale state, and foreground intents.
 - `gui/src/proxies.tsx` presents Nodes in an adaptive, virtualized grid with shared pointer and keyboard selection. `places.tsx` maps display names to local artwork in `gui/assets/` without changing Node identities. `list.ts` windows Nodes and Routing Rules. `profiles.tsx`, `rules.tsx`, `diagnostics.tsx`, and `settings.tsx` own their views.
 - `gui/ext/ratash-native/` is a separate Cargo workspace. It bridges typed operations to the installed CLI and user IPC. `catalog.rs` filters bounded native catalogs and returns pages to JS. `status.rs` owns interruptible summary and connection subscriptions.
@@ -65,7 +66,7 @@
 - `src/contract.rs` owns the versioned JSON V1 envelope and explicit status DTO projection.
 - `src/ipc.rs` owns the versioned local wire protocol, bounded JSON framing, private Unix socket boundary, and per-subscriber status and log backpressure state.
 - `src/ipc_runtime.rs` is the public facade for the live user-local IPC runtime.
-- `src/ipc_runtime/client.rs` owns cancellable deadline-bounded request and streaming clients; `client_error.rs` owns safe client error translation; `server.rs` owns same-user authorization and the stoppable bounded Unix socket server; `stream.rs` owns bounded status and Core Log fan-out; `wire.rs` and `wire/status.rs` own private application DTO projections.
+- `src/ipc_runtime/client.rs` owns cancellable deadline-bounded request and streaming clients. `client_error.rs` owns safe client error translation. `server.rs` owns same-user authorization and the stoppable bounded Unix socket server. `stream.rs` owns bounded status and Core Log fan-out. Only `subscribe_proxies` adds Node changes to summary events. `wire.rs` and `wire/status.rs` own private application DTO projections.
 - `src/frontend_ipc.rs` adapts status and Core Log streams for foreground clients with a count-and-byte-bounded delivery queue that preserves dropped and gap signals.
 - `src/cancellation.rs` owns the shared operation cancellation token and interrupt-registration boundary used to wake blocking foreground work.
 - `src/lifecycle.rs` owns state-root discovery, process identities, recoverable directory leases, instance records, and verified stale-socket cleanup. On macOS, check the kernel on each lookup and cache only the V1 start-time formatting keyed by PID and microsecond creation time.
@@ -130,6 +131,7 @@
 - Rule mutations use complete, case-sensitive Rule Strings and the shared configuration transaction path.
 - Delay Probes cover the deduplicated Node set of the Active Profile only. Manual probes advance existing deadlines and individual requests get priority for up to one worker batch. Keep the last sample until a replacement arrives. Manual and scheduled Profile Refresh share the same bounded reservations through completion.
 - Desktop Node selections, Rule Mutations, and Delay Probes carry the displayed Runtime Generation. Check it under the Supervisor state lock before acting. The status summary subscription omits connection records before they enter subscriber queues.
+- V1 `subscribe_proxies` starts with a summary snapshot. Subscribe before requesting `proxy_list_page`. Each optional `item.event.proxy_update` carries the opaque 64-bit `snapshot_id`, the `probe_generation` and a `nodes` array keyed by Node record ID. Each entry replaces all four observation fields, including null delays. Never retain the event in the next status patch. Reload the baseline on a different snapshot or Probe Generation, a sequence gap or a new subscription. `mygo/bench/contract.rs` and `mygo/contract_test.go` exercise this boundary across languages.
 - A deliberate disconnect may retain the last Proxy Group in the open window for offline selection. A draft can be applied only after an explicit connect and a fresh status confirming the same Active Profile and Runtime Generation. Closing the window drops the catalog and any unsubmitted draft.
 - Expose Core proxies through a versioned projection with source-aware Node identities and explicit missing, ambiguous, and provider-unavailable states.
 - Keep queues, channels, buffers, histories, stream subscribers, task concurrency, and retry policies bounded.

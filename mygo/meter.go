@@ -48,7 +48,7 @@ func rate(s status, down bool) string {
 func (s status) sameLayout(t status) bool {
 	sameWidth := s.Count == t.Count || s.Count < 1000 && t.Count < 1000 && (s.Count >= 100) == (t.Count >= 100)
 	return sameWidth && s.sameTray(t) && s.Profile == t.Profile && s.Runtime == t.Runtime &&
-		s.Probes == t.Probes && s.Streams == t.Streams &&
+		s.Probes.Count == t.Probes.Count && (s.Probes.Testing > 0) == (t.Probes.Testing > 0) && s.Streams == t.Streams &&
 		slices.Equal(s.Supervisor.Health, t.Supervisor.Health)
 }
 
@@ -71,14 +71,29 @@ type sidebarMeter struct {
 	latest          status
 	samples         history
 	timer           *time.Timer
+	visible         map[string]bool
+	pending         pendingReadings
 }
 
-func (m *sidebarMeter) publish(ctx context.Context, s status) bool {
+func (m *sidebarMeter) publish(ctx context.Context, s status, batch *proxyUpdate) bool {
 	m.Lock()
 	defer m.Unlock()
 	if !m.active || ctx.Err() != nil || !m.latest.sameLayout(s) ||
 		!m.until.IsZero() && !time.Now().Before(m.until) {
 		return false
+	}
+	if batch != nil {
+		if len(m.visible) == 0 || batch.Snapshot != m.pending.snapshot {
+			return false
+		}
+		for _, r := range batch.Nodes {
+			if m.visible[r.ID] {
+				return false
+			}
+		}
+		if !m.pending.add(batch) {
+			return false
+		}
 	}
 	if m.traffic && s.liveTraffic() && m.latest.at != s.at {
 		m.samples.push(s.Traffic)
@@ -95,6 +110,11 @@ func (d *desktop) pauseMeter() {
 	defer m.Unlock()
 	if m.active {
 		d.status, d.history = m.latest, m.samples
+		if d.catalog != nil && m.pending.matches(d.catalog) {
+			m.pending.apply(d.catalog)
+		}
+		clear(m.visible)
+		m.pending = pendingReadings{}
 		m.active = false
 		m.latest, m.samples = status{}, history{}
 	}
@@ -125,7 +145,25 @@ func (d *desktop) prepareMeter() {
 	m.latest, m.samples, m.since = d.status, d.history, d.since
 	m.active, m.traffic, m.timer = true, d.prefs.Traffic, d.elapsedTimer
 	m.until = time.Time{}
-	if d.tab == proxies || d.tab == profiles || d.tab == rules && d.rules == nil {
+	if d.tab == proxies && d.pushNodes && d.catalog != nil && d.read == nil && d.loadError == "" && d.order != "Latency" {
+		// Keep background delivery independent from the mutable grid. Only
+		// changed visible rows and the selected banner need a window frame.
+		first, last := d.list.Visible()
+		if d.gridCols != 0 && last >= first {
+			if m.visible == nil {
+				m.visible = make(map[string]bool)
+			}
+			if n := d.picked(); n != nil {
+				m.visible[n.ID] = true
+			}
+			end := min(len(d.indices), (last+1)*d.gridCols)
+			for i := first * d.gridCols; i < end; i++ {
+				m.visible[d.catalog.nodes[d.indices[i]].ID] = true
+			}
+			m.pending = pendingReadings{snapshot: d.catalog.snapshot, generation: d.catalog.probeGeneration}
+		}
+	}
+	if d.tab == proxies && (!d.pushNodes || d.loadError != "") || d.tab == profiles || d.tab == rules && d.rules == nil {
 		m.until = d.nextRead
 		m.active = !m.until.IsZero()
 	}

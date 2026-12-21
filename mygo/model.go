@@ -32,27 +32,29 @@ type choice struct {
 }
 
 type viewState struct {
-	list             ui.ListState
-	query, loadError string
-	find             bool
-	read             context.CancelFunc
-	nextRead         time.Time
-	order, groupID   string
-	favoritesOnly    bool
-	indices          []int
-	cursor           int
-	profiles         []profile
-	rules            []rule
-	matches          []int
-	flows            []connection
-	entries          []logLine
-	paused           bool
-	level            int
-	gap              string
-	cursorLog        *uint64
-	dropped          uint64
-	copied           string
-	copyUntil        time.Time
+	list                     ui.ListState
+	query, loadError         string
+	find                     bool
+	read                     context.CancelFunc
+	pendingNodes             pendingReadings
+	awaitingNodes, pushNodes bool
+	nextRead                 time.Time
+	order, groupID           string
+	favoritesOnly            bool
+	indices                  []int
+	cursor, gridCols         int
+	profiles                 []profile
+	rules                    []rule
+	matches                  []int
+	flows                    []connection
+	entries                  []logLine
+	paused                   bool
+	level                    int
+	gap                      string
+	cursorLog                *uint64
+	dropped                  uint64
+	copied                   string
+	copyUntil                time.Time
 }
 
 type desktop struct {
@@ -155,12 +157,12 @@ func (d *desktop) navigate(next tab) {
 	if next == d.tab || d.sheet != nil {
 		return
 	}
-	full := next == connections || d.tab == connections
+	resubscribe := next == connections || d.tab == connections || next == proxies || d.tab == proxies
 	d.pauseMeter()
 	d.cancelRead()
 	d.tab, d.message, d.viewState = next, "", newView()
 	d.trimLater()
-	if full {
+	if resubscribe {
 		d.watch()
 	}
 	if d.tab == proxies && d.catalog != nil {
@@ -174,6 +176,7 @@ func (d *desktop) navigate(next tab) {
 }
 
 func (d *desktop) cancelRead() {
+	d.pendingNodes = pendingReadings{}
 	if d.read != nil {
 		d.read()
 		d.read = nil
@@ -199,20 +202,27 @@ func (d *desktop) watch() {
 	}
 	ctx, cancel := context.WithCancel(d.ctx)
 	d.watchCancel = cancel
-	full := d.visible() && d.tab == connections
+	op := summaryFeed
+	d.awaitingNodes = d.visible() && d.tab == proxies
+	if d.awaitingNodes {
+		d.cancelRead()
+		op = proxyFeed
+	} else if d.visible() && d.tab == connections {
+		op = fullFeed
+	}
 	// Start the first catalog concurrently with native application startup.
 	// Later reads run only for a visible window. Synchronous delivery bounds
 	// the stream to one pending status even while a native menu is open.
 	var last status
 	dark := d.prefs.Appearance == "dark"
-	go d.client.watch(ctx, full, func(u update) bool {
+	go d.client.watch(ctx, op, func(u update) bool {
 		// Telemetry alone cannot change a speedless tray. Reopening takes
 		// a new snapshot so the first visible reading is current.
 		if d.trayOnly.Load() && u.err == nil && last.at != 0 && last.sameTray(u.status) {
 			return true
 		}
 		last = u.status
-		if u.err == nil && !full && d.meter.publish(ctx, u.status) {
+		if u.err == nil && !u.initial && op != fullFeed && d.meter.publish(ctx, u.status, u.changes) {
 			return false
 		}
 		select {
@@ -276,6 +286,10 @@ type earlyRead struct {
 func (d *desktop) receive(u update) {
 	d.pauseMeter()
 	if u.err != nil {
+		if d.tab == proxies && (d.pushNodes || d.awaitingNodes) {
+			d.cancelRead()
+			d.awaitingNodes = true
+		}
 		if d.onConnect != nil {
 			d.onConnect = nil
 			d.message = "Could not confirm the connection. Check the selected node before continuing."
@@ -356,11 +370,17 @@ func (d *desktop) receive(u update) {
 	case logs:
 		d.load()
 	case proxies:
-		if u.early != nil {
+		if u.initial {
+			d.cancelRead()
+			d.awaitingNodes, d.pushNodes = false, u.push
 			d.loadFrom(u.early)
-		} else if prev.Node.Value.ID != s.Node.Value.ID {
+		} else if u.early != nil {
+			d.loadFrom(u.early)
+		} else if prev.key() != s.key() || prev.Node.Value.ID != s.Node.Value.ID {
 			d.reload()
-		} else if !d.busy() && time.Now().After(d.nextRead) {
+		} else if d.pushNodes && u.changes != nil {
+			d.updateNodes(u.changes)
+		} else if !d.busy() && !d.nextRead.IsZero() && time.Now().After(d.nextRead) {
 			d.load()
 		}
 	case profiles, rules:
@@ -408,6 +428,12 @@ func (d *desktop) usePreview(images sceneImages) {
 }
 
 func (d *desktop) scheduleNodes(cat *catalog) {
+	if d.pushNodes {
+		// No timer and no page digests while the stream owns updates.
+		d.nextRead = time.Time{}
+		cat.pages = nil
+		return
+	}
 	d.nextRead = time.Now().Add(10 * time.Second)
 	if d.status.Probes.Testing > 0 || time.Now().Before(d.pollUntil) || slices.ContainsFunc(cat.nodes[:min(96, len(cat.nodes))], node.testing) {
 		d.nextRead = time.Now().Add(1600 * time.Millisecond)
@@ -417,9 +443,12 @@ func (d *desktop) scheduleNodes(cat *catalog) {
 func (d *desktop) load() { d.loadFrom(nil) }
 
 func (d *desktop) loadFrom(early *earlyRead) {
-	if d.client == nil || !d.visible() || !d.status.configured() || d.read != nil ||
+	if d.client == nil || !d.visible() || !d.status.configured() || d.read != nil || d.awaitingNodes ||
 		d.tab == settings || d.tab == connections || d.tab == logs && d.paused {
 		return
+	}
+	if d.pushNodes {
+		d.pauseMeter()
 	}
 	ctx, cancel := context.WithCancel(d.ctx)
 	d.read = cancel
@@ -441,6 +470,9 @@ func (d *desktop) loadFrom(early *earlyRead) {
 	}
 	key, id, t, cursor := d.status.key(), d.groupID, d.tab, d.cursorLog
 	previous := d.catalog
+	if d.pushNodes {
+		previous = nil
+	}
 	go func() {
 		var cat *catalog
 		var images sceneImages
@@ -470,8 +502,13 @@ func (d *desktop) loadFrom(early *earlyRead) {
 			if d.quitting || ctx.Err() != nil {
 				return
 			}
+			pending := d.pendingNodes
 			d.cancelRead()
 			if key != d.status.key() || t != d.tab {
+				return
+			}
+			if cat != nil && !pending.matches(cat) {
+				d.load()
 				return
 			}
 			if err == nil && cat != nil && cat == d.catalog && d.loadError == "" {
@@ -491,6 +528,7 @@ func (d *desktop) loadFrom(early *earlyRead) {
 			d.loadError = ""
 			switch t {
 			case proxies:
+				pending.apply(cat)
 				d.usePreview(images)
 				d.setCatalog(cat)
 			case profiles:
@@ -574,6 +612,7 @@ func (d *desktop) sortNodes(reset bool) {
 	if d.catalog == nil {
 		return
 	}
+	d.pauseMeter()
 	var fav map[string]bool
 	if d.favoritesOnly {
 		fav = make(map[string]bool)

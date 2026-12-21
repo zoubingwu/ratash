@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -51,16 +52,10 @@ func TestRustContract(t *testing.T) {
 	}
 
 	cl := client{root: root}
-	for _, full := range []bool{false, true} {
-		read, stop := context.WithCancel(ctx)
-		var first update
-		var delay time.Duration
-		err = cl.stream(read, full, func(u update) bool { first = u; stop(); return false }, &delay)
-		stop()
-		if first.status.Core.Lifecycle != "unconfigured" || first.status.Tun.Reason.Value != "no_active_profile" {
-			t.Fatalf("subscription full=%v: %v, %v", full, err, first.err)
-		}
-	}
+	checkProxyStream(t, ctx, &cl, func() error {
+		_, err := in.Write([]byte("probe\n"))
+		return err
+	})
 	tail, err := cl.logs(ctx, nil)
 	if err != nil || len(tail.Records) != 1 || tail.Records[0].Message != "fixture" {
 		t.Fatal("unexpected log tail", tail, err)
@@ -81,5 +76,54 @@ func TestRustContract(t *testing.T) {
 	for _, op := range []string{"profile_add", "profile_refresh", "profile_use", "profile_remove", "proxy_select", "delay_probe", "rule_add", "rule_replace", "rule_remove"} {
 		a := action{op: op, generation: 7, profile: "Work", url: "https://subscriptions.example/path", node: "Tokyo", group: "Primary", rule: "DOMAIN,example.org,DIRECT", before: "MATCH,Primary", old: "MATCH,Primary"}
 		unavailable(op, cl.run(ctx, a))
+	}
+}
+
+func checkProxyStream(t *testing.T, ctx context.Context, cl *client, publish func() error) {
+	t.Helper()
+	var legacy []*packet
+	var buf []byte
+	for _, feed := range []string{summaryFeed, fullFeed} {
+		p, err := cl.open(ctx, feed, nil, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.close()
+		var f streamFrame
+		if err := p.read(&buf, &f); err != nil || f.header != p.header || f.Item.Kind != "snapshot" {
+			t.Fatalf("%s snapshot: %v", feed, err)
+		}
+		legacy = append(legacy, p)
+	}
+	read, stop := context.WithCancel(ctx)
+	defer stop()
+	var delay time.Duration
+	var frames []update
+	err := cl.stream(read, proxyFeed, func(u update) bool {
+		frames = append(frames, u)
+		if len(frames) == 1 {
+			if err := publish(); err != nil {
+				t.Fatal(err)
+			}
+		} else if len(frames) == 3 {
+			stop()
+		}
+		return false
+	}, &delay)
+	if len(frames) != 3 || !frames[0].initial || !frames[0].push || frames[0].changes != nil ||
+		frames[0].status.Core.Lifecycle != "unconfigured" || frames[0].status.Tun.Reason.Value != "no_active_profile" ||
+		frames[1].initial || frames[2].changes != nil {
+		t.Fatalf("expected a baseline, a single update and a clean next event, got %d frames: %v", len(frames), err)
+	}
+	p := frames[1].changes
+	if p == nil || p.Snapshot != ^uint64(0) || p.Generation != 7 || len(p.Nodes) != 1 ||
+		p.Nodes[0].Probe != "succeeded" || p.Nodes[0].Delay == nil || *p.Nodes[0].Delay != 999 {
+		t.Fatalf("unexpected Node update: %+v", p)
+	}
+	for _, p := range legacy {
+		var f streamFrame
+		if err := p.read(&buf, &f); err != nil || f.Item.Sequence != 2 || bytes.Contains(f.Item.Event, []byte("proxy_update")) {
+			t.Fatal("a legacy subscriber received the wrong projection", err)
+		}
 	}
 }

@@ -66,12 +66,14 @@ func (n node) canTest() bool { return n.ID != "" && n.Probe != "not_sampled" }
 func (n node) opensGroup() bool { return n.ID == "" && n.Member == "group" }
 
 type catalog struct {
-	owner    scope
-	group    group
-	groups   []group
-	nodes    []node
-	selected *node
-	pages    []nodePage
+	owner                     scope
+	snapshot, probeGeneration uint64
+	group                     group
+	groups                    []group
+	nodes                     []node
+	rowsByID                  []uint16
+	selected                  *node
+	pages                     []nodePage
 }
 
 type nodePage struct {
@@ -212,7 +214,7 @@ func (cl *client) refreshNodes(ctx context.Context, key scope, id string, previo
 	}
 	first := &pages[0]
 	c := &catalog{
-		owner: key, group: first.Group, pages: pages,
+		owner: key, snapshot: first.Snapshot, group: first.Group, pages: pages,
 		groups: make([]group, 0, first.GroupsTotal), nodes: nodes,
 	}
 	for i := range pages {
