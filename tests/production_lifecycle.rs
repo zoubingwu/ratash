@@ -6,7 +6,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -16,6 +16,7 @@ use ratash::core::{
     RuntimeBundle, StopCoreResult,
 };
 use ratash::core_service_ipc::{CoreServiceServer, CoreServiceServerConfig};
+use ratash::ipc_runtime::{IpcClient, StatusStreamUpdate};
 use ratash::lifecycle::{InstanceRecord, StatePaths};
 
 const CORE_SERVICE_SOCKET_ENV: &str = "RATASH_CORE_SERVICE_SOCKET";
@@ -60,6 +61,7 @@ struct RuntimeSnapshot {
 struct RuntimeState {
     snapshot: RuntimeSnapshot,
     owner: Option<OwnerSessionProof>,
+    log_gate: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
 }
 
 struct LifecycleRuntime {
@@ -156,6 +158,11 @@ impl CoreRuntime for LifecycleRuntime {
         _limit: usize,
     ) -> Result<ForwardedCoreLogBatch, CoreRuntimeError> {
         self.require_owner(owner)?;
+        let gate = self.state.lock().unwrap().log_gate.take();
+        if let Some((started, release)) = gate {
+            started.send(()).unwrap();
+            let _ = release.recv_timeout(Duration::from_secs(8));
+        }
         Ok(ForwardedCoreLogBatch {
             records: Vec::new(),
             next_sequence: None,
@@ -285,10 +292,31 @@ fn production_binary_lifecycle_is_ready_idempotent_persistent_and_replaces_exact
     let mut supervisor_guard = SupervisorDropGuard::new(commands.clone());
     let paths = StatePaths::for_root(&state_root);
 
+    let (started, reading_logs) = mpsc::channel();
+    let (release, blocked) = mpsc::channel();
+    runtime.state.lock().unwrap().log_gate = Some((started, blocked));
     let start = success_json(commands.run(&["start", "--json"]));
     assert_eq!(start["data"]["action"], "start");
     assert_eq!(start["data"]["changed"], true);
     assert_ready(&start["data"]["status"]);
+    // A stalled Core Log request must not starve the desktop status subscription.
+    let timeout = Duration::from_secs(4);
+    reading_logs.recv_timeout(timeout).unwrap();
+    let client = IpcClient::with_timeouts(&paths.ipc_socket, timeout, timeout);
+    let mut summary = client.subscribe_summary(1, &Default::default()).unwrap();
+    assert!(matches!(
+        summary.next_item().unwrap().unwrap().item,
+        StatusStreamUpdate::Snapshot { .. }
+    ));
+    assert!(matches!(
+        summary.next_item().unwrap().unwrap().item,
+        StatusStreamUpdate::Delta { .. }
+    ));
+    release
+        .send(())
+        .expect("the log request should still be blocked");
+    drop(summary);
+
     let first_record = live_instance(&paths);
     let persistence_inode = fs::metadata(&paths.persistence)
         .expect("the persistence directory should exist")

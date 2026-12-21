@@ -24,7 +24,7 @@ export function stateLabel(model: Model) {
   const action = model.pending()?.kind;
   if (action === "stop") return "Disconnecting…";
   if (action === "start" || action === "restart" || model.link() === "connecting") return "Connecting…";
-  if (model.link() === "stale") return "Reconnecting…";
+  if (model.link() === "stale") return "Syncing status…";
   if (model.online()) return "Connected";
   if (model.live() && (model.status()?.applying || model.status()?.core === "Starting")) return "Connecting…";
   return "Disconnected";
@@ -107,6 +107,9 @@ export function installDesktop(model: Model) {
     .then((value) => {
       if (!value) return;
       const prefs = JSON.parse(value);
+      if (!model.lastInterruption() && typeof prefs.lastInterruption === "string") {
+        model.lastInterruption.set(prefs.lastInterruption.slice(0, 100));
+      }
       model.speed.set(prefs.speed === true);
       model.showTraffic.set(prefs.traffic !== false);
       if (prefs.appearance === "light" || prefs.appearance === "dark") model.appearance.set(prefs.appearance);
@@ -143,6 +146,7 @@ export function installDesktop(model: Model) {
   });
   effect(() => {
     const prefs = {
+      lastInterruption: model.lastInterruption(),
       speed: model.speed(),
       recent: model.recent(),
       traffic: model.showTraffic(),

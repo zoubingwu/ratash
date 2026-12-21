@@ -879,17 +879,24 @@ fn run_owned_supervisor(
         Arc::new(SystemClock),
     )
     .map_err(|_| startup_internal("The Supervisor background runtime could not start"))?;
-    let mut observer = SupervisorObserver::start(
-        ObserverDependencies {
-            supervisor: Arc::clone(&supervisor),
-            core_runtime: Arc::clone(&core_runtime),
-            owner: owner.clone(),
-            broker,
-            ownership: Arc::clone(&ownership),
-        },
-        observer_waker,
-    )
-    .map_err(|_| startup_internal("The Supervisor observer could not start"))?;
+    let dependencies = ObserverDependencies {
+        supervisor: Arc::clone(&supervisor),
+        core_runtime: Arc::clone(&core_runtime),
+        owner: owner.clone(),
+        broker,
+        ownership: Arc::clone(&ownership),
+    };
+    let logs = dependencies.clone();
+    let mut log_observer =
+        SupervisorObserver::start("ratash-logs", RuntimeWaker::default(), move |shutdown| {
+            log_loop(logs, shutdown);
+        })
+        .map_err(|_| startup_internal("The log observer could not start"))?;
+    let mut observer =
+        SupervisorObserver::start("ratash-status", observer_waker, move |shutdown| {
+            status_loop(dependencies, shutdown);
+        })
+        .map_err(|_| startup_internal("The status observer could not start"))?;
 
     {
         let guard = ownership
@@ -922,7 +929,12 @@ fn run_owned_supervisor(
 
     run_shutdown_sequence(
         || background.shutdown_until(shutdown_deadline),
-        || observer.shutdown_until(shutdown_deadline),
+        || {
+            log_observer.shutdown.request();
+            observer
+                .shutdown_until(shutdown_deadline)
+                .and(log_observer.shutdown_until(shutdown_deadline))
+        },
         || {
             let remaining = remaining_shutdown_budget(shutdown_deadline)?;
             let drain_result = run_after_mutation_drain(drain.as_ref(), remaining, || {
@@ -1369,6 +1381,7 @@ impl WakeSignal {
     }
 }
 
+#[derive(Clone)]
 struct ObserverDependencies {
     supervisor: Arc<Supervisor>,
     core_runtime: Arc<dyn CoreRuntime>,
@@ -1383,15 +1396,19 @@ struct SupervisorObserver {
 }
 
 impl SupervisorObserver {
-    fn start(dependencies: ObserverDependencies, waker: RuntimeWaker) -> io::Result<Self> {
+    fn start(
+        name: &str,
+        waker: RuntimeWaker,
+        run: impl FnOnce(Arc<WakeSignal>) + Send + 'static,
+    ) -> io::Result<Self> {
         let shutdown = Arc::new(WakeSignal {
             waker,
             ..WakeSignal::default()
         });
         let worker_shutdown = Arc::clone(&shutdown);
         let thread = thread::Builder::new()
-            .name("ratash-observer".to_owned())
-            .spawn(move || observer_loop(dependencies, worker_shutdown))?;
+            .name(name.to_owned())
+            .spawn(move || run(worker_shutdown))?;
         Ok(Self {
             shutdown,
             thread: Some(thread),
@@ -1442,16 +1459,43 @@ fn wait_until_thread_finished<T>(thread: &JoinHandle<T>, deadline: Instant) -> b
     true
 }
 
-fn observer_loop(dependencies: ObserverDependencies, shutdown: Arc<WakeSignal>) {
+fn status_loop(dependencies: ObserverDependencies, shutdown: Arc<WakeSignal>) {
     let mut status_sequence = 0_u64;
     let mut previous_status = None;
+    loop {
+        // A write during sampling must also trigger a fresh observation.
+        let checkpoint = shutdown.waker.checkpoint();
+        if shutdown.is_requested() {
+            break;
+        }
+        if let Ok((sampled_at, status)) = dependencies.supervisor.sampled_status() {
+            let published = status_sequence.checked_add(1).filter(|&next| {
+                previous_status.as_ref() != Some(&status)
+                    && dependencies
+                        .broker
+                        .publish_status(next, sampled_at, status.clone())
+                        .is_ok()
+            });
+            let core_status = dependencies.core_runtime.status(&dependencies.owner).ok();
+            let _ = update_instance_record(&dependencies.ownership, &status, core_status);
+            if let Some(next) = published {
+                status_sequence = next;
+                previous_status = Some(status);
+            }
+        }
+        shutdown
+            .waker
+            .wait(checkpoint, Some(STATUS_SAMPLE_INTERVAL));
+    }
+}
+
+fn log_loop(dependencies: ObserverDependencies, shutdown: Arc<WakeSignal>) {
     let mut supervisor_log_sequence = None;
     let mut broker_logs_seeded = false;
     let mut service_log_sequence = None;
     let mut pending_service_drops = 0_u64;
 
     loop {
-        // A write during sampling must also trigger a fresh observation.
         let checkpoint = shutdown.waker.checkpoint();
         if shutdown.is_requested() {
             break;
@@ -1466,11 +1510,8 @@ fn observer_loop(dependencies: ObserverDependencies, shutdown: Arc<WakeSignal>) 
                 .status(&dependencies.owner)
                 .ok()
                 .and_then(|status| status.managed_core);
-            if !batch.records.is_empty() {
-                let _ = dependencies
-                    .supervisor
-                    .execute(ApplicationOperation::GetStatus);
-            }
+            // The status worker initializes generation-scoped telemetry. Leave
+            // unaccepted records at the current cursor until it is ready.
             pending_service_drops = pending_service_drops.saturating_add(batch.dropped_since_after);
             if pending_service_drops > 0
                 && let Some(core) = &current_core
@@ -1553,20 +1594,6 @@ fn observer_loop(dependencies: ObserverDependencies, shutdown: Arc<WakeSignal>) 
             }
         }
 
-        if let Ok((sampled_at, status)) = dependencies.supervisor.sampled_status() {
-            let core_status = dependencies.core_runtime.status(&dependencies.owner).ok();
-            let _ = update_instance_record(&dependencies.ownership, &status, core_status);
-            if previous_status.as_ref() != Some(&status)
-                && let Some(next) = status_sequence.checked_add(1)
-                && dependencies
-                    .broker
-                    .publish_status(next, sampled_at, status.clone())
-                    .is_ok()
-            {
-                status_sequence = next;
-                previous_status = Some(status);
-            }
-        }
         shutdown
             .waker
             .wait(checkpoint, Some(STATUS_SAMPLE_INTERVAL));

@@ -141,10 +141,15 @@ test("Inserting before a filtered rule preserves the actual position and preview
 test("An old snapshot cannot keep TUN or cached connections live", async () => {
   const app = await open("./Stale.tsx", window);
   await app.waitFor("Connected");
-  await app.waitFor("Connection lost");
+  await app.waitFor("Status unavailable");
   expect(app.shows("Connected")).toBe(false);
   expect(app.enabled("id:connection")).toBe(false);
   expect(app.shows("id:nodes")).toBe(false);
   await app.press("id:nav-Settings");
   await app.waitFor("Unknown");
+  await app.press("id:nav-Connections");
+  await app.waitFor("id:connections");
+  await app.press("id:nav-Settings");
+  await app.waitFor("Connected");
+  await app.waitFor("Last status interruption");
 });

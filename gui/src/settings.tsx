@@ -163,6 +163,9 @@ export function Settings(props: WithModel) {
             value={model.link() === "stale" ? "Unknown" : stateLabel(model)}
             color={model.online() ? colors().green : undefined}
           />
+          {!!model.lastInterruption() && (
+            <Information label="Last status interruption" value={model.lastInterruption()} />
+          )}
           {model.live() && model.status()?.reason && <Message warning text={model.status()!.reason!} />}
           {model.live() && !!model.status()?.health.length && (
             <Message

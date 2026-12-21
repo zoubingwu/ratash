@@ -240,10 +240,10 @@ function Offline(props: WithModel) {
   const lost = computed(() => model.link() === "stale");
   return (
     <Empty
-      title={lost() ? "Connection lost" : canToggle(model) ? "Ready to connect" : stateLabel(model)}
+      title={lost() ? "Status unavailable" : canToggle(model) ? "Ready to connect" : stateLabel(model)}
       detail={
         lost()
-          ? "Ratash can’t confirm the current network status."
+          ? "Ratash is reconnecting to the Supervisor. Traffic may still be routed."
           : canToggle(model)
             ? "Connect to route system traffic and DNS using your active profile."
             : undefined

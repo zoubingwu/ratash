@@ -60,6 +60,7 @@ export function desktop(port: RatashModule) {
   const pending = signal<Action | null>(null);
   const error = signal("");
   const connectError = signal("");
+  const lastInterruption = signal("");
   const reload = signal(0);
   const reconnect = signal(0);
   const find = signal(0);
@@ -100,9 +101,14 @@ export function desktop(port: RatashModule) {
     let retry = 0;
     let deadline = 0;
     let subscription = 0;
-    const disconnect = (reason: string) => {
+    const disconnect = (reason: string, cause = "Status stream interrupted") => {
       if (!valid) return;
       clearTimeout(deadline);
+      if (live() && pending()?.kind !== "stop" && pending()?.kind !== "restart") {
+        const entry = dateTime(Date.now()) + " · " + cause;
+        lastInterruption.set(entry);
+        console.warn("Supervisor status", entry, full ? "connections" : "summary");
+      }
       subscription = port.watch(full);
       if (onConnect) {
         onConnect = null;
@@ -121,12 +127,16 @@ export function desktop(port: RatashModule) {
       const id = (subscription = port.watch(full));
       try {
         while (valid && subscription === id) {
-          deadline = setTimeout(() => disconnect("The Supervisor stopped responding."), 5000);
+          deadline = setTimeout(
+            () => disconnect("The Supervisor stopped responding.", "No status for 5s"),
+            5000,
+          );
           const next = await port.nextStatus(id);
           if (!valid || subscription !== id) return;
           clearTimeout(deadline);
-          if (Date.now() - next.sampledAt > 5000) {
-            disconnect("Waiting for a fresh status snapshot.");
+          const age = Date.now() - next.sampledAt;
+          if (age > 5000) {
+            disconnect("Waiting for a fresh status snapshot.", "Status delayed by " + Math.ceil(age / 1000) + "s");
             return;
           }
           delay = 500;
@@ -285,6 +295,7 @@ export function desktop(port: RatashModule) {
     pending,
     error,
     connectError,
+    lastInterruption,
     reload,
     find,
     speed,
