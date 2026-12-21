@@ -8,17 +8,36 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
-func ValidURL(raw string) bool {
-	if len(raw) > 8192 {
-		return false
+func parseURL(raw string) *url.URL {
+	if len(raw) > 8192 || !utf8.ValidString(raw) {
+		return nil
 	}
 	u, err := url.Parse(raw)
-	return err == nil && u.Hostname() != "" && (u.Scheme == "https" || u.Scheme == "http")
+	if err != nil || u.Hostname() == "" || u.Scheme != "https" && u.Scheme != "http" {
+		return nil
+	}
+	if port := u.Port(); port != "" {
+		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+			return nil
+		}
+	}
+	return u
+}
+
+func ValidURL(raw string) bool { return parseURL(raw) != nil }
+
+func trimYAML(s string) string {
+	if base, ok := strings.CutSuffix(s, ".yaml"); ok {
+		return base
+	}
+	return strings.TrimSuffix(s, ".yml")
 }
 
 func sensitive(v string) bool {
@@ -26,25 +45,50 @@ func sensitive(v string) bool {
 	if err != nil {
 		return true
 	}
-	for _, word := range []string{"token", "secret", "credential", "auth", "api-key", "apikey"} {
-		if strings.Contains(strings.ToLower(s), word) {
+	lower := strings.ToLower(s)
+	for _, marker := range []string{"token", "secret", "credential", "auth", "api-key", "apikey"} {
+		if strings.Contains(lower, marker) {
 			return true
 		}
 	}
-	for _, ext := range []string{".yml", ".yaml", ".txt"} {
-		s = strings.TrimSuffix(s, ext)
+	if stem, ok := strings.CutSuffix(s, ".txt"); ok {
+		s = stem
+	} else {
+		s = trimYAML(s)
 	}
 	if len(s) < 24 {
 		return false
 	}
-	if a := strings.Split(s, "."); len(a) == 3 && len(a[0]) >= 8 && len(a[1]) >= 8 && len(a[2]) >= 8 {
-		return true
+	upper, lowercase, digit, padding := false, false, false, false
+	jwt, parts, start := true, 1, 0
+	for i, c := range s {
+		switch {
+		case c >= 'A' && c <= 'Z':
+			upper = true
+		case c >= 'a' && c <= 'z':
+			lowercase = true
+		case c >= '0' && c <= '9':
+			digit = true
+		case c == '=':
+			padding = true
+		case c == '+':
+			jwt = false
+		case c == '.':
+			jwt = jwt && i-start >= 8
+			parts++
+			start = i + 1
+		case c != '_' && c != '-':
+			return false
+		}
 	}
-	return strings.Contains(s, "=") || strings.IndexFunc(s, unicode.IsLetter) >= 0 && strings.IndexFunc(s, unicode.IsDigit) >= 0 || strings.IndexFunc(s, unicode.IsUpper) >= 0 && strings.IndexFunc(s, unicode.IsLower) >= 0
+	return padding || upper && lowercase || (upper || lowercase) && digit || jwt && parts == 3 && len(s)-start >= 8
 }
+
+// Redact removes credentials, fragments, token-like path components and all
+// query values before a Subscription URL leaves the Supervisor.
 func Redact(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
+	u := parseURL(raw)
+	if u == nil {
 		return "[redacted]"
 	}
 	path := u.EscapedPath()
@@ -57,7 +101,14 @@ func Redact(raw string) string {
 			parts[i] = "[redacted]"
 		}
 	}
-	result := u.Scheme + "://" + u.Host + strings.Join(parts, "/")
+	host := strings.ToLower(u.Hostname())
+	port := u.Port()
+	if port != "" && !(u.Scheme == "https" && port == "443" || u.Scheme == "http" && port == "80") {
+		host = net.JoinHostPort(host, port)
+	} else if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	result := u.Scheme + "://" + host + strings.Join(parts, "/")
 	if u.RawQuery != "" || u.ForceQuery {
 		keys := strings.Split(u.RawQuery, "&")
 		for i, p := range keys {
@@ -71,44 +122,101 @@ func Redact(raw string) string {
 	}
 	return result
 }
+
+func normalizeName(s string) string {
+	s = strings.TrimSpace(s)
+	if !utf8.ValidString(s) || strings.IndexFunc(s, unicode.IsControl) >= 0 {
+		return ""
+	}
+	if len(s) <= 80 {
+		return s
+	}
+	r := []rune(s)
+	return string(r[:min(len(r), 80)])
+}
+
 func Name(raw, id, title string) string {
-	u, _ := url.Parse(raw)
-	name := strings.TrimSpace(title)
-	if name != "" && len(name) <= 80 && strings.IndexFunc(name, unicode.IsControl) < 0 {
+	if name := normalizeName(title); name != "" {
 		return name
 	}
-	_, name = pathLast(u.EscapedPath())
-	if !sensitive(name) {
-		name = strings.TrimSuffix(strings.TrimSuffix(name, ".yaml"), ".yml")
-		if name != "" {
-			r := []rune(name)
-			return string(r[:min(len(r), 80)])
+	host := "profile"
+	if u := parseURL(raw); u != nil {
+		host = strings.ToLower(u.Hostname())
+		path := u.EscapedPath()
+		file := path[strings.LastIndexByte(path, '/')+1:]
+		if !sensitive(file) {
+			if name := normalizeName(trimYAML(file)); name != "" {
+				return name
+			}
 		}
 	}
-	return u.Hostname() + "-" + id[:8]
+	return host + "-" + id[:min(len(id), 8)]
 }
-func pathLast(s string) (string, string) { i := strings.LastIndexByte(s, '/') + 1; return s[:i], s[i:] }
 
-var download = &http.Client{Timeout: 2 * time.Minute, Transport: &http.Transport{
-	DialContext: (&net.Dialer{Timeout: 15 * time.Second}).DialContext, ResponseHeaderTimeout: 30 * time.Second, TLSHandshakeTimeout: 15 * time.Second,
-	MaxIdleConns: 2, IdleConnTimeout: 30 * time.Second, MaxResponseHeaderBytes: 64 << 10,
-}, CheckRedirect: func(req *http.Request, prev []*http.Request) error {
-	if len(prev) > 5 || !ValidURL(req.URL.String()) {
-		return http.ErrUseLastResponse
+const idleTimeout = 30 * time.Second
+
+var download = &http.Client{
+	Timeout: 2 * time.Minute,
+	Transport: &http.Transport{
+		DialContext: (&net.Dialer{Timeout: 15 * time.Second}).DialContext, ResponseHeaderTimeout: idleTimeout, TLSHandshakeTimeout: 15 * time.Second,
+		MaxIdleConns: 2, IdleConnTimeout: 30 * time.Second, MaxResponseHeaderBytes: 64 << 10,
+	},
+	CheckRedirect: func(req *http.Request, prev []*http.Request) error {
+		if len(prev) > 5 || !ValidURL(req.URL.String()) {
+			return http.ErrUseLastResponse
+		}
+		req.Header.Del("Referer")
+		if req.URL.Host != prev[0].URL.Host || req.URL.Scheme != prev[0].URL.Scheme {
+			req.Header.Del("Authorization")
+		}
+		return nil
+	},
+}
+
+type idleReader struct {
+	body  io.Reader
+	timer *time.Timer
+}
+
+func (r idleReader) Read(p []byte) (int, error) {
+	n, err := r.body.Read(p)
+	if n > 0 {
+		r.timer.Reset(idleTimeout)
 	}
-	return nil
-}}
+	return n, err
+}
+
+func metadataName(h http.Header) string {
+	title := strings.TrimSpace(h.Get("profile-title"))
+	if len(title) <= 80 && normalizeName(title) != "" {
+		return title
+	}
+	_, params, err := mime.ParseMediaType(h.Get("content-disposition"))
+	if err != nil {
+		return ""
+	}
+	name := trimYAML(strings.TrimSpace(params["filename"]))
+	if len(name) > 80 {
+		return ""
+	}
+	return normalizeName(name)
+}
 
 func Download(ctx context.Context, raw, version string) ([]byte, string, error) {
 	failed := errors.New("Profile download failed")
 	if !ValidURL(raw) {
 		return nil, "", failed
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", raw, nil)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if err != nil {
 		return nil, "", failed
 	}
 	req.Header.Set("User-Agent", "clash-verge/v"+version)
+	// Bound each response wait independently from the total download budget.
+	timer := time.AfterFunc(idleTimeout, cancel)
+	defer timer.Stop()
 	resp, err := download.Do(req)
 	if err != nil {
 		return nil, "", failed
@@ -117,14 +225,10 @@ func Download(ctx context.Context, raw, version string) ([]byte, string, error) 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 || resp.ContentLength > 16<<20 {
 		return nil, "", failed
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, (16<<20)+1))
+	timer.Reset(idleTimeout)
+	b, err := io.ReadAll(io.LimitReader(idleReader{resp.Body, timer}, (16<<20)+1))
 	if err != nil || len(b) > 16<<20 || len(b) == 0 {
 		return nil, "", failed
 	}
-	title := strings.TrimSpace(resp.Header.Get("profile-title"))
-	if title == "" || len(title) > 80 || strings.IndexFunc(title, unicode.IsControl) >= 0 {
-		_, params, _ := mime.ParseMediaType(resp.Header.Get("content-disposition"))
-		title = params["filename"]
-	}
-	return b, title, nil
+	return b, metadataName(resp.Header), nil
 }
