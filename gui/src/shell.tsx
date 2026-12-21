@@ -4,7 +4,7 @@ import type { RatashModule } from "ratash-native";
 import { canToggle, installDesktop, stateLabel, toggle } from "./desktop";
 import { Icon, type Glyph } from "./icons";
 import { bytes, desktop, pages, type Model, type Page, type WithModel } from "./model";
-import { Button, colors, Empty, figures, Mark, Message, row, Toggle } from "./ui";
+import { Button, colors, Crossfade, Empty, figures, Mark, Message, row, Toggle, transition } from "./ui";
 import { Proxies } from "./proxies";
 import { AddProfile, Profiles, Welcome } from "./profiles";
 import { Rules } from "./rules";
@@ -39,10 +39,10 @@ function Navigation(props: WithModel & { name: Page }) {
         borderRadius: 13,
         backgroundColor: active() ? colors().subtle : "transparent",
         boxShadow: active() ? "0 1px 3px " + colors().shadow : "none",
-        transitionProperty: "background-color",
-        transitionDuration: 115,
+        ...transition("background-color, box-shadow, opacity"),
       }}
       hoverStyle={{ backgroundColor: active() ? colors().subtle : colors().hover }}
+      activeStyle={{ opacity: 0.74 }}
       focusVisibleStyle={{ outlineWidth: 2, outlineColor: colors().blue, outlineOffset: 1 }}
     >
       <Icon
@@ -57,6 +57,7 @@ function Navigation(props: WithModel & { name: Page }) {
           fontSize: 14,
           fontWeight: active() ? 595 : 480,
           color: active() ? colors().blue : colors().secondary,
+          ...transition("color"),
         }}
       >
         {name}
@@ -146,16 +147,17 @@ function Identity() {
 function Connection(props: WithModel) {
   const { model } = props;
   const connected = computed(() => model.online() && model.pending()?.kind !== "stop");
+  const label = computed(() => stateLabel(model));
   return (
     <View style={{ ...row, gap: 10, height: 40 }}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ fontSize: 13.5, fontWeight: 620, color: colors().ink }}>{stateLabel(model)}</Text>
+      <Crossfade value={label()} style={{ flex: 1, height: 40, justifyContent: "center", gap: 2 }}>
+        <Text style={{ fontSize: 13.5, fontWeight: 620, color: colors().ink }}>{label()}</Text>
         {connected() && (
           <Text testID="elapsed" style={{ ...figures, fontSize: 12, color: colors().muted }}>
             {model.elapsed()}
           </Text>
         )}
-      </View>
+      </Crossfade>
       <Toggle
         label={connected() ? "Disconnect Ratash" : "Connect Ratash"}
         id="connection"
@@ -260,7 +262,7 @@ function Content(props: WithModel) {
     return model.page();
   });
   return (
-    <View style={{ flex: 1, minWidth: 0, backgroundColor: colors().background }}>
+    <Crossfade value={screen()} style={{ flex: 1, minWidth: 0, backgroundColor: colors().background }}>
       {!!model.error() && (
         <View style={{ paddingHorizontal: 24, paddingTop: 14 }}>
           <Message text={model.error()} dismiss={() => model.error.set("")} />
@@ -275,7 +277,7 @@ function Content(props: WithModel) {
       {screen() === "Logs" && <Logs model={model} />}
       {screen() === "Settings" && <Settings model={model} />}
       {adding() && <AddProfile model={model} close={() => adding.set(false)} />}
-    </View>
+    </Crossfade>
   );
 }
 

@@ -176,6 +176,7 @@ Keep Core, Wrapper, Supervisor, Profile selection, Node selection, Profile Refre
 - Keep domain and application logic independent from Clap, GUI rendering, IPC transport, persistence, HTTP, and Mihomo adapters.
 - Keep blocking I/O and long-running work outside the GUI event loop.
 - Model GUI behavior with typed events, intents, state transitions, and cancellable commands.
+- Preserve the last confirmed connection view during transient status delays and subscription retries. Log interruptions silently. Use brief transitions for user-visible state changes, honor reduced motion, and keep frequent telemetry updates immediate.
 - Map keyboard and mouse input to the same intent and application operation.
 - Keep rendering free of domain side effects. Keep dense Node grids virtualized, including when filtering or sorting large groups.
 - Closing a window releases list data and detail subscriptions. Quitting the app leaves the Supervisor running. Only explicit user actions may start, restart, or stop TUN.

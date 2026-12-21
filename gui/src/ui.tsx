@@ -1,10 +1,14 @@
 import {
   colorScheme,
+  createMotion,
   Image,
+  reduceMotion,
+  ShaderTransition,
   Text,
   View,
   type InputRef,
   type JSX,
+  type ShaderTransitionProps,
   type Signal,
   type TextStyle,
   type ViewStyle,
@@ -79,6 +83,28 @@ export const row: ViewStyle = { flexDirection: "row", alignItems: "center" };
 export const centered: ViewStyle = { alignItems: "center", justifyContent: "center" };
 export const ellipsis: TextStyle = { numberOfLines: 1, textOverflow: "ellipsis", minWidth: 0 };
 export const figures: TextStyle = { fontVariant: ["tabular-nums"] };
+export const transition = (property: string, duration = 140) => ({
+  transitionProperty: property,
+  transitionDuration: reduceMotion() ? 0 : duration,
+  transitionTimingFunction: "cubic-bezier(0.23, 1, 0.32, 1)" as const,
+});
+
+// Key the fade to a visible state change, never to a sample or a timer tick.
+export function Crossfade(
+  props: Pick<ShaderTransitionProps, "value" | "duration" | "style" | "desktop" | "children">,
+) {
+  return (
+    <ShaderTransition
+      value={props.value}
+      duration={props.duration ?? 160}
+      fallback={reduceMotion() ? "none" : "fade"}
+      style={props.style}
+      desktop={props.desktop}
+    >
+      {props.children}
+    </ShaderTransition>
+  );
+}
 
 export const surface = (): ViewStyle => ({
   backgroundColor: colors().surface,
@@ -171,8 +197,7 @@ export function Button(props: ButtonProps) {
         borderWidth: props.quiet || props.primary ? 0 : 0.5,
         borderColor: colors().line,
         boxShadow: props.quiet ? "none" : "0 1px 3px " + colors().shadow,
-        transitionProperty: "background-color, opacity",
-        transitionDuration: 110,
+        ...transition("background-color, opacity, scale", 110),
         opacity: props.disabled ? 0.48 : 1,
       }}
       hoverStyle={{
@@ -184,7 +209,7 @@ export function Button(props: ButtonProps) {
             ? colors().hover
             : colors().subtle,
       }}
-      activeStyle={{ opacity: 0.72 }}
+      activeStyle={{ opacity: 0.78, scale: reduceMotion() ? 1 : 0.97 }}
       focusVisibleStyle={{ outlineWidth: 2, outlineOffset: 1, outlineColor: colors().blue }}
     >
       {props.icon && <Icon name={props.icon} size={props.small ? 14 : 16} color={ink()} />}
@@ -216,6 +241,7 @@ export function Search(props: {
         borderColor: "transparent",
         borderWidth: 1,
         borderRadius: 16,
+        ...transition("background-color, border-color"),
       }}
       focusWithinStyle={{ borderColor: colors().primary, backgroundColor: colors().surface }}
     >
@@ -290,11 +316,15 @@ export const listRow = (height: number): ViewStyle => ({
 });
 
 export function Message(props: { text: string; retry?: () => void; dismiss?: () => void; warning?: boolean }) {
+  const motion = createMotion({
+    enter: { keyframes: { opacity: [0, 1], translateY: [-3, 0] }, duration: 160, easing: [0.23, 1, 0.32, 1] },
+  });
   return (
     <View
       role="alert"
       style={{
         ...row,
+        ...motion.style,
         paddingHorizontal: 12,
         paddingVertical: 9,
         gap: 9,
@@ -354,7 +384,7 @@ export function Sheet(props: {
   return (
     <Dialog
       open
-      animation="fade"
+      animation={reduceMotion() ? "none" : "fade"}
       closeOnBackdropPress={!props.blocked}
       closeOnEscape={!props.blocked}
       accessibilityLabel={props.title}
@@ -425,23 +455,27 @@ export function Toggle(props: {
       testID={props.id}
       checked={props.checked}
       disabled={props.disabled}
-      style={{ width: 34, height: 22, justifyContent: "center", opacity: props.disabled ? 0.55 : 1 }}
+      style={{
+        width: 34,
+        height: 22,
+        justifyContent: "center",
+        opacity: props.disabled ? 0.55 : 1,
+        ...transition("opacity"),
+      }}
       trackStyle={{
         width: 34,
         height: 20,
         padding: 2,
         borderRadius: 10,
         backgroundColor: props.checked ? "#34c759" : colors().track,
-        transitionProperty: "background-color",
-        transitionDuration: 160,
+        ...transition("background-color", 180),
       }}
       thumbStyle={{
         width: 16,
         height: 16,
         borderRadius: 8,
         translate: props.checked ? [14, 0] : [0, 0],
-        transitionProperty: "translate",
-        transitionDuration: 150,
+        ...transition("translate", 180),
         backgroundColor: "#ffffff",
         boxShadow: "0 1px 3px #0f162333",
       }}

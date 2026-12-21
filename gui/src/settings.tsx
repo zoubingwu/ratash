@@ -2,42 +2,52 @@ import { platform, Scroll, signal, Text, View } from "nsh";
 import { Application } from "nsh/desktop";
 import { stateLabel } from "./desktop";
 import { errorText, type WithModel } from "./model";
-import { Button, centered, colors, ellipsis, Header, Mark, Message, row, surface, Toggle } from "./ui";
+import { Button, centered, colors, Crossfade, ellipsis, Header, Mark, Message, row, surface, Toggle, transition } from "./ui";
 
 function Information(props: { label: string; value: string; color?: string }) {
   return (
-    <View style={{ ...row, height: 37, gap: 16 }}>
+    <Crossfade value={props.value} style={{ ...row, height: 37, gap: 16 }}>
       <Text style={{ fontSize: 14, color: colors().ink }}>{props.label}</Text>
       <Text
         style={{ ...ellipsis, flex: 1, textAlign: "right", fontSize: 13, color: props.color ?? colors().muted }}
       >
         {props.value}
       </Text>
-    </View>
+    </Crossfade>
   );
 }
 
 function Appearance(props: WithModel) {
   const { model } = props;
+  const schemes = ["system", "light", "dark"] as const;
+  const width = 65;
   return (
     <View style={{ ...row, height: 47 }}>
       <Text style={{ flex: 1, fontSize: 14, color: colors().ink }}>Appearance</Text>
       <View style={{ ...row, borderRadius: 11, padding: 3, backgroundColor: colors().panel }}>
-        {(["system", "light", "dark"] as const).map((scheme) => (
+        <View
+          style={{
+            position: "absolute",
+            pointerEvents: "none",
+            top: 3,
+            left: 3,
+            width,
+            height: 25,
+            borderRadius: 8,
+            backgroundColor: colors().surface,
+            boxShadow: "0 1px 4px " + colors().shadow,
+            translate: [width * schemes.indexOf(model.appearance()), 0],
+            ...transition("translate", 180),
+          }}
+        />
+        {schemes.map((scheme) => (
           <View
             role="button"
             focusable
             accessibilityState={{ selected: model.appearance() === scheme }}
             onPress={() => model.appearance.set(scheme)}
             focusVisibleStyle={{ outlineWidth: 2, outlineColor: colors().blue }}
-            style={{
-              ...centered,
-              width: 65,
-              height: 25,
-              borderRadius: 8,
-              backgroundColor: model.appearance() === scheme ? colors().surface : "transparent",
-              boxShadow: model.appearance() === scheme ? "0 1px 4px " + colors().shadow : "none",
-            }}
+            style={{ ...centered, width, height: 25, borderRadius: 8 }}
           >
             <Text
               style={{
@@ -69,7 +79,7 @@ function Preference(props: {
   );
 }
 
-function GeoData({ model }: WithModel) {
+function GeoData(props: WithModel) {
   const checking = signal(false);
   const detail = signal("");
   async function refresh() {
@@ -77,7 +87,7 @@ function GeoData({ model }: WithModel) {
     checking.set(true);
     detail.set("");
     try {
-      detail.set((await model.port.refreshGeoData()) ? "Updated · Applies on reconnect" : "No changes");
+      detail.set((await props.model.port.refreshGeoData()) ? "Updated · Applies on reconnect" : "No changes");
     } catch (error) {
       detail.set(errorText(error));
     } finally {
@@ -85,11 +95,11 @@ function GeoData({ model }: WithModel) {
     }
   }
   return (
-    <View style={{ ...row, minHeight: 37, gap: 12 }}>
+    <Crossfade value={checking()} style={{ ...row, minHeight: 37, gap: 12 }}>
       <Text style={{ fontSize: 14, color: colors().ink }}>Geo data</Text>
       <Text style={{ flex: 1, textAlign: "right", fontSize: 12, color: colors().muted }}>{detail()}</Text>
       <Button small label={checking() ? "Checking…" : "Update Now"} disabled={checking()} onPress={() => void refresh()} />
-    </View>
+    </Crossfade>
   );
 }
 
@@ -192,15 +202,13 @@ export function Settings(props: WithModel) {
             <Message text={model.connectError()} retry={model.retry} />
           )}
         </View>
-        <View style={{ ...row, paddingTop: 20, paddingLeft: 4, gap: 10 }}>
+        <Crossfade value={model.update.phase()} style={{ ...row, paddingTop: 20, paddingLeft: 4, gap: 10 }}>
           <Mark size={38} />
           <View style={{ flex: 1, gap: 3 }}>
             <Text style={{ color: colors().ink, fontSize: 14, fontWeight: 600 }}>
               {"Ratash " + model.update.current}
             </Text>
-            <Text style={{ color: colors().muted, fontSize: 12 }}>
-              {model.update.detail()}
-            </Text>
+            <Text style={{ color: colors().muted, fontSize: 12 }}>{model.update.detail()}</Text>
           </View>
           <Button
             id="check-update"
@@ -210,7 +218,7 @@ export function Settings(props: WithModel) {
             disabled={model.update.ready() ? !model.update.canRestart() : model.update.phase() !== "idle"}
             onPress={() => void (model.update.ready() ? model.update.restart() : model.update.check())}
           />
-        </View>
+        </Crossfade>
       </Scroll>
     </View>
   );
