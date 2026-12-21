@@ -24,6 +24,7 @@ const (
 	responseLimit = 132 << 20
 )
 
+var ErrContact = errors.New("the Supervisor endpoint is unavailable")
 var ErrProtocol = errors.New("invalid Ratash IPC frame")
 var serial atomic.Uint64
 
@@ -48,6 +49,7 @@ func send(c net.Conn, v any, limit int) error {
 	_, err = frames.WriteTo(c)
 	return err
 }
+
 func receive(c net.Conn, v any, limit int) error {
 	var size [4]byte
 	if _, err := io.ReadFull(c, size[:]); err != nil {
@@ -69,20 +71,23 @@ func receive(c net.Conn, v any, limit int) error {
 	}
 	return nil
 }
+
 func Call(ctx context.Context, path, op string, payload Object) (Object, error) {
 	var result Object
 	err := exchange(ctx, path, op, payload, false, func(m Object) error { result = m; return nil })
 	return result, err
 }
+
 func Follow(ctx context.Context, path, op string, payload Object, consume func(Object) error) error {
 	return exchange(ctx, path, op, payload, true, consume)
 }
+
 func exchange(ctx context.Context, path, op string, payload Object, stream bool, consume func(Object) error) error {
 	dial, cancel := context.WithTimeout(ctx, 15*time.Second)
 	c, err := connect(dial, path)
 	cancel()
 	if err != nil {
-		return err
+		return errors.Join(ErrContact, err)
 	}
 	defer c.Close()
 	stop := context.AfterFunc(ctx, func() { c.Close() })

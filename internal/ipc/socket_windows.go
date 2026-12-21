@@ -3,7 +3,6 @@ package ipc
 import (
 	"context"
 	"crypto/sha256"
-
 	"fmt"
 	"net"
 	"os"
@@ -54,6 +53,7 @@ func Listen(path string) (net.Listener, error) {
 	name := fmt.Sprintf(`\\.\pipe\ratash-%x`, sha256.Sum256([]byte(path)))
 	return winio.ListenPipe(name, &winio.PipeConfig{SecurityDescriptor: "D:P(A;;GA;;;" + me.User.Sid.String() + ")", InputBufferSize: 65536, OutputBufferSize: 65536})
 }
+
 func authorized(c net.Conn) bool {
 	var pid uint32
 	f, ok := c.(interface{ Fd() uintptr })

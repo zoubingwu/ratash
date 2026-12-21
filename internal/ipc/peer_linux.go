@@ -1,8 +1,9 @@
 package ipc
 
 import (
-	"golang.org/x/sys/unix"
 	"os"
+
+	"golang.org/x/sys/unix"
 )
 
 func sameUser(fd int) bool {

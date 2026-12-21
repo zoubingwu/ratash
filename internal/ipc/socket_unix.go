@@ -20,6 +20,7 @@ func check(path string) error {
 	}
 	return nil
 }
+
 func Listen(path string) (net.Listener, error) {
 	// The caller holds the singleton lease. Never unlink a live endpoint.
 	if e := check(path); e == nil {
@@ -47,6 +48,7 @@ func Listen(path string) (net.Listener, error) {
 	}
 	return l, nil
 }
+
 func authorized(c net.Conn) bool {
 	raw, e := c.(*net.UnixConn).SyscallConn()
 	if e != nil {
@@ -55,6 +57,7 @@ func authorized(c net.Conn) bool {
 	ok := false
 	return raw.Control(func(fd uintptr) { ok = sameUser(int(fd)) }) == nil && ok
 }
+
 func connect(ctx context.Context, path string) (net.Conn, error) {
 	if e := check(path); e != nil {
 		return nil, e
