@@ -1,5 +1,6 @@
 """Build the Ratash desktop into target/mygo without installing it."""
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import plistlib
@@ -13,6 +14,30 @@ ROOT = HERE.parent
 OUT = ROOT / "target/mygo"
 VERSION = (ROOT / "VERSION").read_text().strip()
 TARGETS = ("darwin/arm64", "linux/amd64", "linux/arm64", "windows/amd64")
+
+
+def runtime_id():
+    """Identify the system installation independently of the foreground version."""
+    inputs = ["go.mod", "go.sum", "version.go", "install.sh", "internal", "cmd",
+              "fixtures", "packaging", "skills/ratash", "scripts/package-desktop.sh",
+              "scripts/package-windows.ps1", "scripts/package-macos.sh", "scripts/prepare-macos-assets.sh"]
+    digest = hashlib.sha256(b"ratash runtime v1\0")
+    for name in inputs:
+        root = ROOT / name
+        paths = sorted(root.rglob("*"), key=lambda p: p.as_posix()) if root.is_dir() else [root]
+        for path in paths:
+            relative = path.relative_to(ROOT)
+            if not path.is_file() or path.name.endswith("_test.go") or "testdata" in relative.parts:
+                continue
+            rel = relative.as_posix()
+            # Manuals are generated from internal/cli and include the release version.
+            if rel.startswith(("packaging/generated/man/", "packaging/release/")):
+                continue
+            data = path.read_bytes()
+            if b"\0" not in data:
+                data = data.replace(b"\r\n", b"\n")
+            digest.update(rel.encode() + b"\0" + hashlib.sha256(data).digest())
+    return digest.hexdigest()
 
 
 def mac_bundle(app, work):
@@ -52,6 +77,11 @@ def build(target, work):
     if system == "darwin":
         dest = app / "Contents/MacOS/Ratash"
     dest.parent.mkdir(exist_ok=True, parents=True)
+    key = (HERE / "internal/manifest/public.key").read_text().strip()
+    feed = "https://github.com/zoubingwu/ratash/releases/latest/download/update-" + target.replace("/", "-") + ".json"
+    flags = (f"-buildid= -X main.version={VERSION} -X main.runtimeID={runtime_id()} "
+             f"-X github.com/egoist/mygo.packageUpdateKey={key} "
+             f"-X github.com/egoist/mygo.packageUpdateFeed={feed}")
     if system == "windows":
         # MyGo adds the application icon, version and per-monitor DPI manifest.
         module = subprocess.check_output(
@@ -59,13 +89,13 @@ def build(target, work):
              "github.com/egoist/mygo"], cwd=HERE, text=True).strip()
         env = dict(os.environ, GOWORK="off", CGO_ENABLED="0",
                    GOFLAGS="-buildvcs=false -tags=mygo_nowebview,netgo",
-                   MYGO_LDFLAGS=f"-buildid= -X main.version={VERSION}")
+                   MYGO_LDFLAGS=flags)
         subprocess.run(["go", "run", module, "build", "-platform", target, "-version", VERSION,
                         "-skip-installer", "-o", work], cwd=HERE, env=env, check=True)
         (work / "windows-amd64" / name).replace(dest)
         print(dest, dest.stat().st_size, "bytes", flush=True)
         return
-    flags = f"-s -w -buildid= -X main.version={VERSION}"
+    flags = "-s -w " + flags
     flags += " -X github.com/egoist/mygo.production=1 -X github.com/egoist/mygo.packageIdentifier=io.ratash.desktop"
     env = dict(os.environ, GOOS=system, GOARCH=arch, CGO_ENABLED="0", GOWORK="off")
     if system == "darwin":
@@ -92,9 +122,14 @@ def build(target, work):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runtime-id", action="store_true")
     parser.add_argument("target", nargs="*", help=", ".join(TARGETS))
+    args = parser.parse_args()
+    if args.runtime_id:
+        print(runtime_id())
+        sys.exit()
     OUT.mkdir(exist_ok=True, parents=True)
-    for target in parser.parse_args().target or [subprocess.check_output(
+    for target in args.target or [subprocess.check_output(
             ["go", "env", "GOOS", "GOARCH"], text=True).strip().replace("\n", "/")]:
         if target not in TARGETS:
             parser.error(f"Unsupported desktop target {target}")

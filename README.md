@@ -77,9 +77,11 @@ ratash stop
 
 ## Updates
 
-Installed copies check GitHub Releases shortly after launch and every six hours while open. Choose **Settings → Check for Updates** to check now. Downloads happen in the background. When ready, choose **Restart to Update** from the sidebar, Settings or the tray menu.
+Installed copies check GitHub Releases shortly after launch and every six hours while open. Choose **Settings → Check for Updates** to check now.
 
-Ratash verifies the signed installer manifest before applying an update. Updating the app, CLI and service together requires administrator access and briefly interrupts an active connection. Ratash attempts to reconnect only if it stopped your active connection. Linux requires a graphical polkit agent and `pkexec` for full updates.
+Desktop-only updates download in the background. Ratash uses a signed patch when available and installs it when you quit. Closing the window to the tray keeps the app open. To use the update immediately, choose **Settings → Restart to Update**. Your connection stays active.
+
+An update to the CLI, service, Mihomo or bundled data requires a full installer. You also need one full update when upgrading from 0.3.0 or earlier, or if the desktop cannot update its own files. Choose **Restart to Update** and approve the administrator prompt. This briefly interrupts an active connection. Ratash attempts to reconnect only if it stopped your connection. Linux requires a graphical polkit agent and `pkexec` for full updates.
 
 If your version has no update button, install a current release once to enable automatic checks.
 

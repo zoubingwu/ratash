@@ -30,7 +30,9 @@ The app opens on Proxies. Use the arrow keys and Enter to choose a Node, Home an
 
 The macOS bundle retains the identifier `io.ratash.desktop`. When its own settings file is absent the client reads the original `desktop.v1` preferences if available. Subsequent preference changes go to `desktop.mygo.json` in the Ratash state directory. Profiles, selections and rules still belong to the shared Supervisor. The client never writes the Native Shell preference store.
 
-The installed desktop checks GitHub Releases on startup and every six hours. It verifies the signed installer manifest, the downloaded size and SHA-256 digest, and on macOS the Developer ID and Gatekeeper assessments. Installation requires an explicit restart. System HTTPS downloads use the platform curl executable on macOS and Windows and Go HTTP on Linux.
+The installed desktop checks GitHub Releases on startup and every six hours. The signed manifest identifies which system installation a desktop supports. A match allows MyGo to install a cached signed delta or desktop archive on quit, without contacting the Supervisor. Settings also offers an immediate restart. On Linux and Windows the system launcher starts a writable per-user desktop and refreshes it when the installed package changes. Elevated launches never run the per-user copy.
+
+Full updates require an explicit restart. The app verifies the installer size and SHA-256 digest, plus the Developer ID and Gatekeeper assessments on macOS. System HTTPS downloads use the platform curl executable on macOS and Windows and Go HTTP on Linux.
 
 ## Verification
 

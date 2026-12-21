@@ -21,6 +21,11 @@ import (
 )
 
 const releases = "https://github.com/zoubingwu/ratash/releases"
+const platform = runtime.GOOS + "-" + runtime.GOARCH
+
+// Injected into all packaged desktops by build.py. An unconfigured build
+// must never treat missing compatibility information as a match.
+var runtimeID string
 
 var (
 	invalidRelease     = errors.New("The release information is incomplete or invalid.")
@@ -30,15 +35,16 @@ var (
 )
 
 type installer struct {
-	Name, SHA256 string
-	Size         int64
-	path         string
+	manifest.Installer
+	path string
+	feed *manifest.Feed
 }
 
 type updater struct {
 	phase, version, message string
 	progress                int
 	pkg                     *installer
+	desktop                 *desktopUpdate
 }
 
 func (u updater) detail() string {
@@ -49,6 +55,8 @@ func (u updater) detail() string {
 		return fmt.Sprintf("Downloading %s · %d%%", u.version, u.progress)
 	case "ready":
 		return u.version + " is ready. Administrator access required."
+	case "staged":
+		return u.version + " will be installed when you quit."
 	case "installing":
 		return "Restarting Ratash…"
 	}
@@ -101,15 +109,9 @@ func metadata(ctx context.Context, url string, limit int64) ([]byte, error) {
 	return b, err
 }
 
-func canUpdate() bool {
-	installed, _ := releaseTarget()
-	exe, err := os.Executable()
-	return err == nil && installed != "" && exe == installed
-}
-
 // latest.json is only a discovery hint. The signed manifest binds the
-// target version to the complete installer for this platform.
-func check(ctx context.Context) (string, *installer, error) {
+// target version, runtime compatibility, MyGo feed and complete installers.
+func check(ctx context.Context, currentVersion string) (string, *installer, error) {
 	_, suffix := releaseTarget()
 	if !canUpdate() {
 		return "", nil, errors.New("Open the installed copy of Ratash to update it.")
@@ -126,7 +128,7 @@ func check(ctx context.Context) (string, *installer, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	current, err := stable(version)
+	current, err := stable(currentVersion)
 	if err != nil {
 		return "", nil, err
 	}
@@ -150,17 +152,23 @@ func check(ctx context.Context) (string, *installer, error) {
 	if err != nil {
 		return "", nil, err
 	}
+	return selectUpdate(body, sig, latest.Version, suffix)
+}
+
+func selectUpdate(body, sig []byte, target, suffix string) (string, *installer, error) {
 	if !manifest.Verify(body, sig) {
 		return "", nil, verificationFailed
 	}
-	var release struct {
-		Version    string
-		Installers []installer
-	}
-	if json.Unmarshal(body, &release) != nil || release.Version != latest.Version {
+	var release manifest.Release
+	if json.Unmarshal(body, &release) != nil || release.Version != target {
 		return "", nil, invalidRelease
 	}
-	for _, a := range release.Installers {
+	return releaseFor(release, suffix, runtimeID)
+}
+
+func releaseFor(release manifest.Release, suffix, installedRuntime string) (string, *installer, error) {
+	for _, full := range release.Installers {
+		a := installer{Installer: full}
 		if a.Name != "ratash-"+release.Version+"-"+suffix {
 			continue
 		}
@@ -169,6 +177,13 @@ func check(ctx context.Context) (string, *installer, error) {
 			return "", nil, invalidRelease
 		}
 		a.SHA256 = strings.ToLower(a.SHA256)
+		if release.Native == "mygo-v1" && installedRuntime != "" && release.Runtime == installedRuntime {
+			feed := release.Updates[platform]
+			if feed.Version != release.Version || !validFeed(feed) {
+				return "", nil, invalidRelease
+			}
+			a.feed = &feed
+		}
 		return release.Version, &a, nil
 	}
 	return "", nil, invalidRelease
@@ -189,6 +204,48 @@ func (a installer) verified() bool {
 	return err == nil && n == a.Size && hex.EncodeToString(h.Sum(nil)) == a.SHA256
 }
 
+// downloadFile owns f and bounds both disk usage and progress notifications.
+func downloadFile(ctx context.Context, url string, f *os.File, size int64, progress func(int)) ([]byte, error) {
+	h := sha256.New()
+	err := fetch(ctx, url, 5*time.Minute, func(r io.Reader) error {
+		var buf [65536]byte
+		var total int64
+		last := 0
+		for {
+			n, e := r.Read(buf[:])
+			total += int64(n)
+			if total > size {
+				return verificationFailed
+			}
+			if _, err := f.Write(buf[:n]); err != nil {
+				return diskError
+			}
+			h.Write(buf[:n])
+			if pct := int(total * 100 / size); pct > last {
+				progress(pct)
+				last = pct
+			}
+			if e == io.EOF {
+				break
+			}
+			if e != nil {
+				return networkError
+			}
+		}
+		if total != size {
+			return verificationFailed
+		}
+		if f.Sync() != nil {
+			return diskError
+		}
+		return nil
+	})
+	if e := f.Close(); e != nil && err == nil {
+		err = diskError
+	}
+	return h.Sum(nil), err
+}
+
 func (a *installer) download(ctx context.Context, root, v string, progress func(int)) error {
 	stage := filepath.Join(root, "updates")
 	if os.MkdirAll(stage, 0700) != nil {
@@ -205,41 +262,13 @@ func (a *installer) download(ctx context.Context, root, v string, progress func(
 			os.RemoveAll(work)
 		}
 	}()
-	err = fetch(ctx, releases+"/download/v"+v+"/"+a.Name, 5*time.Minute, func(r io.Reader) error {
-		out, e := os.OpenFile(a.path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if e != nil {
-			return diskError
-		}
-		defer out.Close()
-		var buf [65536]byte
-		var total int64
-		last := 0
-		for {
-			n, e := r.Read(buf[:])
-			total += int64(n)
-			if total > a.Size {
-				return verificationFailed
-			}
-			if _, err := out.Write(buf[:n]); err != nil {
-				return diskError
-			}
-			if pct := int(total * 100 / a.Size); pct > last {
-				progress(pct)
-				last = pct
-			}
-			if e == io.EOF {
-				break
-			}
-			if e != nil {
-				return networkError
-			}
-		}
-		if out.Sync() != nil {
-			return diskError
-		}
-		return nil
-	})
-	if err == nil && !a.verified() {
+	out, err := os.OpenFile(a.path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		a.path = ""
+		return diskError
+	}
+	sum, err := downloadFile(ctx, releases+"/download/v"+v+"/"+a.Name, out, a.Size, progress)
+	if err == nil && hex.EncodeToString(sum) != a.SHA256 {
 		err = verificationFailed
 	}
 	if err == nil && runtime.GOOS == "darwin" {
@@ -305,23 +334,45 @@ func (a installer) install(resume bool) error {
 }
 
 func (d *desktop) checkUpdate(manual bool) {
-	if d.upgrade.phase != "" || d.client == nil {
+	if d.client == nil || (d.upgrade.phase != "" && d.upgrade.phase != "staged") {
 		return
 	}
-	d.upgrade = updater{phase: "checking"}
+	// A tray session can span several releases. Keep the verified download
+	// available for quit until its replacement has also passed verification.
+	previous := d.upgrade
+	current := version
+	if previous.desktop != nil {
+		current = previous.version
+	}
+	d.upgrade = updater{phase: "checking", desktop: previous.desktop}
 	go func() {
-		v, pkg, err := check(d.ctx)
+		v, pkg, err := check(d.ctx, current)
+		var desktop *desktopUpdate
 		if pkg != nil {
-			d.update(func() { d.upgrade = updater{phase: "downloading", version: v} })
-			err = pkg.download(d.ctx, d.client.root, v, func(n int) { d.update(func() { d.upgrade.progress = n }) })
+			d.update(func() { d.upgrade = updater{phase: "downloading", version: v, desktop: previous.desktop} })
+			progress := func(n int) { d.update(func() { d.upgrade.progress = n }) }
+			if pkg.feed != nil && nativeEnabled() {
+				desktop, err = stageDesktop(d.ctx, d.client.root, *pkg.feed, progress)
+			} else {
+				err = pkg.download(d.ctx, d.client.root, v, progress)
+			}
 		}
 		d.update(func() {
+			if previous.desktop != nil {
+				if err != nil || pkg == nil {
+					d.upgrade = previous
+					return
+				}
+				os.Remove(previous.desktop.file)
+			}
 			d.upgrade = updater{}
 			switch {
 			case err != nil:
 				if manual {
 					d.upgrade.message = err.Error()
 				}
+			case desktop != nil:
+				d.upgrade = updater{phase: "staged", version: v, desktop: desktop}
 			case pkg != nil:
 				d.upgrade = updater{phase: "ready", version: v, pkg: pkg}
 			case manual:
@@ -333,11 +384,16 @@ func (d *desktop) checkUpdate(manual bool) {
 }
 
 func (d *desktop) canRestart() bool {
-	return d.upgrade.phase == "ready" && !d.busy() && d.link != "connecting" && d.link != "stale"
+	return !d.busy() && (d.upgrade.phase == "staged" ||
+		(d.upgrade.phase == "ready" && d.link != "connecting" && d.link != "stale"))
 }
 
 func (d *desktop) restartUpdate() {
 	if !d.canRestart() {
+		return
+	}
+	if d.upgrade.phase == "staged" {
+		mygo.App.Relaunch()
 		return
 	}
 	d.upgrade.phase = "installing"

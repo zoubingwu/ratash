@@ -102,7 +102,7 @@ func (d *desktop) settingsPage(c *ui.Context) {
 				line(c, "Ratash "+version, 14, 600, p.ink)
 				ui.Text(c, d.upgrade.detail()).TextColor(p.muted).FontSize(12)
 			})
-			if d.upgrade.phase == "ready" {
+			if d.upgrade.phase == "ready" || d.upgrade.phase == "staged" {
 				d.button(c, "Restart to Update", "", "", primary|small|off(!d.canRestart())).OnClick(d.restartUpdate)
 			} else {
 				d.button(c, "Check for Updates", "", "", small|off(d.upgrade.phase != "")).OnClick(func() { d.checkUpdate(true) })

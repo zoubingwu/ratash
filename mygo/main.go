@@ -24,6 +24,9 @@ func main() {
 	if root == "" {
 		log.Fatal("Could not locate Ratash state.")
 	}
+	if launchDesktop(root) {
+		return
+	}
 	prefPath := filepath.Join(root, "desktop.mygo.json")
 	prefs, err := loadPrefs(prefPath)
 	_, manifestErr := os.Stat(filepath.Join(root, "state", "manifest.json"))
@@ -50,6 +53,11 @@ func main() {
 	mygo.App.SetVersion(version)
 	mygo.Theme.SetSource(mygo.ThemeSource(prefs.Appearance))
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { d.quitting = true })
+	mygo.App.OnQuit(func() {
+		if u := d.upgrade.desktop; u != nil {
+			u.install()
+		}
+	})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		cancel()
 		if d.upgrade.phase == "ready" {
