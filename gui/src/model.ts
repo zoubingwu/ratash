@@ -64,6 +64,7 @@ export function desktop(port: RatashModule) {
   const reload = signal(0);
   const reconnect = signal(0);
   const find = signal(0);
+  const showMenuBarIcon = signal(true);
   const speed = signal(false);
   const recent = signal<Recent[]>([]);
   const live = computed(() => link() === "live");
@@ -298,6 +299,7 @@ export function desktop(port: RatashModule) {
     lastInterruption,
     reload,
     find,
+    showMenuBarIcon,
     speed,
     recent,
     live,

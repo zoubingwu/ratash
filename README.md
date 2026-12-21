@@ -55,7 +55,7 @@ Right-click a node to add it to **Favorites** for the current group. Click the s
 
 Use **Connections** to see which rule and route a request used. In **Logs**, filter or pause entries and open one to copy its details.
 
-Closing the window leaves Ratash in the menu bar. Quitting the app leaves the connection running. Choose **Disconnect** in the menu bar to stop capture. While the window stays open, you can pick a node from the last group for your next connection. Reopening the app leaves a stopped connection off.
+On macOS, turn off **Settings → Show menu bar icon** to hide the icon and speeds. Click Ratash in the Dock to reopen the window. Quitting the app leaves the connection running. Use the connection switch to stop capture. While the window stays open, you can pick a node from the last group for your next connection. Reopening the app leaves a stopped connection off.
 
 ### Command line
 

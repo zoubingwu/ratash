@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, platform, setColorScheme, Storage, untracked } from "nsh";
+import { cleanup, computed, effect, platform, setColorScheme, signal, Storage, untracked } from "nsh";
 import { Application, Window, Menu, Tray, type MenuItem } from "nsh/desktop";
 import active from "../assets/active.svg";
 import inactive from "../assets/inactive.svg";
@@ -102,7 +102,7 @@ export function installDesktop(model: Model) {
   ]);
 
   const saved = "desktop.v1";
-  let ready = false;
+  const ready = signal(false);
   void Storage.getItem(saved)
     .then((value) => {
       if (!value) return;
@@ -110,6 +110,7 @@ export function installDesktop(model: Model) {
       if (!model.lastInterruption() && typeof prefs.lastInterruption === "string") {
         model.lastInterruption.set(prefs.lastInterruption.slice(0, 100));
       }
+      if (platform.os === "macos") model.showMenuBarIcon.set(prefs.menuBarIcon !== false);
       model.speed.set(prefs.speed === true);
       model.showTraffic.set(prefs.traffic !== false);
       if (prefs.appearance === "light" || prefs.appearance === "dark") model.appearance.set(prefs.appearance);
@@ -139,7 +140,7 @@ export function installDesktop(model: Model) {
     })
     .catch(() => model.error.set("Could not read Ratash preferences."))
     .finally(() => {
-      ready = true;
+      ready.set(true);
     });
   effect(() => {
     setColorScheme(model.appearance());
@@ -147,13 +148,16 @@ export function installDesktop(model: Model) {
   effect(() => {
     const prefs = {
       lastInterruption: model.lastInterruption(),
+      menuBarIcon: model.showMenuBarIcon(),
       speed: model.speed(),
       recent: model.recent(),
       traffic: model.showTraffic(),
       appearance: model.appearance(),
       favorites: model.favorites(),
     };
-    if (ready) void Storage.setItem(saved, JSON.stringify(prefs)).catch((e) => model.error.set(errorText(e)));
+    if (untracked(ready)) {
+      void Storage.setItem(saved, JSON.stringify(prefs)).catch((e) => model.error.set(errorText(e)));
+    }
   });
 
   const rates = computed(() => {
@@ -184,6 +188,11 @@ export function installDesktop(model: Model) {
     ]);
   });
   effect(() => {
+    if (!ready()) return;
+    if (!model.showMenuBarIcon()) {
+      Tray.set(null);
+      return;
+    }
     menuKey();
     untracked(() => {
       const s = model.status();

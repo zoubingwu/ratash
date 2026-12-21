@@ -1,4 +1,4 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { platform, Scroll, signal, Text, View } from "nsh";
 import { Application } from "nsh/desktop";
 import { stateLabel } from "./desktop";
 import { errorText, type WithModel } from "./model";
@@ -125,7 +125,19 @@ export function Settings(props: WithModel) {
             change={(value) => void checkLogin(value)}
           />
           {!!issue() && <Message text={issue()} />}
-          <Preference label="Menu bar speeds" checked={model.speed()} change={model.speed.set} />
+          {platform.os === "macos" && (
+            <Preference
+              label="Show menu bar icon"
+              checked={model.showMenuBarIcon()}
+              change={model.showMenuBarIcon.set}
+            />
+          )}
+          <Preference
+            label="Menu bar speeds"
+            checked={model.speed()}
+            disabled={!model.showMenuBarIcon()}
+            change={model.speed.set}
+          />
           <Preference
             label="Sidebar traffic"
             checked={model.showTraffic()}
