@@ -51,7 +51,8 @@ cargo build --locked --release --bin ratash
 cp "${CARGO_TARGET_DIR:-target}/release/ratash" "$out/"
 metadata=$(python3 scripts/desktop-build.py)
 export RATASH_NATIVE_ID=${metadata#* }
-CARGO_PROFILE_RUNNER_OPT_LEVEL=s "$work/nsh/bin/nsh" package gui --target "$os" \
+CARGO_PROFILE_RUNNER_OPT_LEVEL=s CARGO_PROFILE_RUNNER_LTO=off CARGO_PROFILE_RUNNER_CODEGEN_UNITS=8 \
+    "$work/nsh/bin/nsh" package gui --target "$os" \
     --build "${metadata%% *}" --app-version "$version" --icon "$PWD/gui/assets/ratash.svg" --out "$work/gui"
 mv "$work/gui/Ratash" "$out/desktop"
 fetch "https://github.com/MetaCubeX/mihomo/releases/download/$core_version/$core_file" \

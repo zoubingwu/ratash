@@ -78,7 +78,9 @@ if [ "$action" = ota ]; then
     mv "$work_dir/latest.json.sig" "$out/latest.json.sig"
     exit 0
 fi
-CARGO_PROFILE_RUNNER_OPT_LEVEL=s "$nsh" package gui --target macos --arch "$arch" \
+# Keep size optimization without reoptimizing every dependency at link time.
+CARGO_PROFILE_RUNNER_OPT_LEVEL=s CARGO_PROFILE_RUNNER_LTO=off CARGO_PROFILE_RUNNER_CODEGEN_UNITS=8 \
+    "$nsh" package gui --target macos --arch "$arch" \
     --build "${metadata%% *}" --app-version "$app_version" --icon "$root/gui/assets/ratash.svg" --out "$work_dir/out"
 app="$work_dir/out/Ratash.app"
 /usr/bin/codesign --force --options runtime --sign - "$app"

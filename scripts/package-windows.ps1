@@ -33,6 +33,8 @@ cargo build --locked --release --bin ratash
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
 Copy-Item "$target\release\ratash.exe" $out
 $env:CARGO_PROFILE_RUNNER_OPT_LEVEL = 's'
+$env:CARGO_PROFILE_RUNNER_LTO = 'off'
+$env:CARGO_PROFILE_RUNNER_CODEGEN_UNITS = '8'
 $build, $env:RATASH_NATIVE_ID = (python scripts/desktop-build.py) -split ' '
 & $tool package gui --target windows --build $build --app-version $version --icon "$PWD\gui\assets\ratash.svg" --out "$work\gui"
 Move-Item "$work\gui\Ratash" "$out\desktop"
