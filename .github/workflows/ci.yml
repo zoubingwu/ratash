@@ -2,134 +2,71 @@ name: CI
 
 on:
   pull_request:
-    paths: &rust-paths
+    paths: &go-paths
+      - .github/actions/setup-go/action.yml
       - .github/workflows/ci.yml
-      - .cargo/**
-      - Cargo.toml
-      - Cargo.lock
-      - build.rs
-      - src/**
-      - platform/**
-      - examples/**
-      - tests/**
+      - VERSION
+      - version.go
+      - go.mod
+      - go.sum
+      - cmd/**
+      - internal/**
+      - scripts/benchmark/**
+      - mygo/**
+      - packaging/generated/**
       - fixtures/**
   push:
     branches: [main]
-    paths: *rust-paths
+    paths: *go-paths
   workflow_dispatch:
 
 permissions:
   contents: read
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
-  msrv:
-    name: Rust 1.88.0 compatibility
-    runs-on: ubuntu-24.04
+  check:
+    name: Go and MyGo on ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-24.04", "macos-15", "windows-2025"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAGS: mygo_nowebview,mygo_noinspector,mygo_nodownload,netgo,ratash_contract
     steps:
-      - name: Check out the repository
-        uses: actions/checkout@v7
-      - name: Install the minimum Rust toolchain
-        uses: dtolnay/rust-toolchain@1.88.0
-      - &cargo-cache
-        name: Cache Cargo dependencies
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          cache-bin: false
-          save-if: ${{ github.event_name != 'pull_request' }}
-      - name: Check all targets with the minimum Rust version
-        run: cargo check --locked --all-targets
-
-  # Run the extended suites together from the Actions tab.
-  msrv-macos:
-    if: github.event_name == 'workflow_dispatch'
-    name: Rust 1.88.0 macOS compatibility
-    runs-on: macos-15
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@v7
-      - name: Install the minimum Rust toolchain
-        uses: dtolnay/rust-toolchain@1.88.0
-      - *cargo-cache
-      - name: Check all macOS targets with the minimum Rust version
-        run: cargo check --locked --all-targets
-
-  quality:
-    if: github.event_name == 'workflow_dispatch'
-    name: Format, lint, and test
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@v7
-      - name: Install the stable Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy,rustfmt
-      - *cargo-cache
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
       - name: Check formatting
-        run: cargo fmt --all -- --check
-      - name: Run Clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Run all tests
-        run: cargo test --locked --all-targets
-      - name: Check generated completion and manual assets
-        run: cargo run --locked --example generate-release-assets -- --check
-
-  macos-contract:
-    if: github.event_name == 'workflow_dispatch'
-    name: macOS contract (Apple Silicon)
-    runs-on: macos-15
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@v7
-      - name: Install the stable Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy,rustfmt
-      - *cargo-cache
-      - name: Run the macOS contract suite
-        run: cargo test --locked --all-targets
-      - name: Run the local unsigned macOS contract suite
-        run: cargo test --locked --all-targets --no-default-features --features local-unsigned
-      - name: Check desktop formatting, linting, and types
-        run: ./scripts/desktop-macos.sh check
-
-  windows-ipc:
-    if: github.event_name == 'workflow_dispatch'
-    name: Windows IPC
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - *cargo-cache
-      - name: Check local pipe requests and cancellation
-        run: cargo test --locked --release --test windows_ipc
-
-  release-scale:
-    if: github.event_name == 'workflow_dispatch'
-    name: Release-scale boundedness
-    runs-on: macos-15
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@v7
-      - name: Install the stable Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-      - *cargo-cache
-      - name: Check deterministic release benchmark tooling
+        if: runner.os == 'Linux'
         run: |
-          cargo build --locked --release --bin ratash --example release-benchmark
-          CARGO_TARGET_DIR="$RUNNER_TEMP/ratash-benchmark-fixture-target" \
-          RUSTFLAGS='-C debug-assertions=yes' \
-            cargo build --locked --release --bin ratash
-          target/release/examples/release-benchmark smoke \
-            fixtures/release/benchmark-metadata-v1.json \
-            "$GITHUB_WORKSPACE/target/release/ratash" \
-            "$RUNNER_TEMP/ratash-benchmark-fixture-target/release/ratash"
-      - name: Check 10,000-Node Probe Queue bounds
-        run: cargo test --locked --release --test scheduler probe_workers_and_node_membership_remain_bounded_at_ten_thousand_nodes -- --exact
-      - name: Check the 20,000-rule boundary
-        run: cargo test --locked --release --test rule_parser rules_yaml_accepts_the_twenty_thousand_rule_regression_boundary -- --exact
-      - name: Check sustained telemetry bounds
-        run: cargo test --locked --release --test telemetry_buffers sustained_traffic_input_keeps_a_fixed_capacity_series -- --exact
+          git ls-files -z '*.go' | xargs -0 gofmt -l >"$RUNNER_TEMP/format"
+          cat "$RUNNER_TEMP/format"
+          test ! -s "$RUNNER_TEMP/format"
+      - name: Test the control plane, command surface and desktop IPC
+        run: |
+          go test -mod=readonly ./...
+          mkdir -p target/mygo
+          go build -mod=readonly -o "target/mygo/contract$(go env GOEXE)" ./internal/ipc/testdata/desktop
+          cd mygo
+          go test -mod=readonly -tags="$TAGS" ./...
+      - name: Vet both modules and check for races
+        if: github.event_name == 'workflow_dispatch' && runner.os != 'Windows'
+        run: |
+          go vet -mod=readonly ./...
+          go test -mod=readonly -race ./...
+          cd mygo
+          go vet -mod=readonly -tags="$TAGS" ./...
+          go test -mod=readonly -tags="$TAGS" -race ./...
+      - name: Test the local unsigned signing boundary
+        if: runner.os == 'macOS'
+        run: go test -mod=readonly -tags=local_unsigned ./...
+      - name: Exercise the release workload in an isolated fixture
+        if: runner.os == 'macOS'
+        run: |
+          go build -mod=readonly -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o target/ratash ./cmd/ratash
+          go run -mod=readonly ./scripts/benchmark smoke target/ratash

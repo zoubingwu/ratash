@@ -1,67 +1,41 @@
-# Release Benchmark Capture
+# Release benchmark capture
 
-Ratash uses one deterministic workload generator and one versioned metadata validator for resource release approval. Collection runs on the dedicated macOS 15 arm64 release runner named in `fixtures/release/benchmark-metadata-v1.json`. Approval freezes its hardware model, CPU model, logical CPU count, memory size, and operating-system version. The development host remains network-read-only throughout this workflow.
+The Go collector uses the V1 workload, including the previous release's byte-for-byte manifest. Run it from the repository root. The fixed runner is an Apple Silicon Mac with macOS 15. The benchmark uses only temporary state, a loopback HTTP server and private Unix sockets.
 
-## Workload
-
-Generate the complete release workload in a new directory:
+## Smoke test
 
 ```sh
-cargo run --locked --release --example release-benchmark -- \
-  generate "$RUNNER_TEMP/ratash-release-workload"
+mkdir -p target
+go build -mod=readonly -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o target/ratash ./cmd/ratash
+go run ./scripts/benchmark smoke target/ratash
 ```
 
-The generator writes 100 Profile records, 10,000 Active Node records, 20,000 Local Rules, and 30 minutes of deterministic Core Log and Traffic Sample input. `workload-manifest-v1.json` records the generator version, seed, record counts, byte sizes, and SHA-256 digest of every artifact.
+The smoke test exercises 100 Profiles, 10,000 Active Nodes, 20,000 Local Rules, the 32-worker Delay Probe limit, a persisted Rule Mutation, all status streams and the Core Log tail. It observes the idle and streaming phases for two seconds each. It skips privileged wakeup measurement. Smoke runs cannot produce approval evidence.
 
-## Capture
+Use `go run ./scripts/benchmark generate /path/to/new-directory` to inspect the four deterministic workload files and their manifest. The generator writes 30 minutes of traffic and Core Log input. The benchmark verifies the manifest and all artifacts before each full collection.
 
-Run the versioned fixed-runner collector in a new output directory:
+## Fixed-runner capture
+
+Start with a clean Git checkout and a new output directory outside the repository.
 
 ```sh
-scripts/capture-release-benchmarks-macos.sh \
-  "$RUNNER_TEMP/ratash-release-benchmark"
+scripts/capture-release-benchmarks-macos.sh "$RUNNER_TEMP/ratash-release-benchmark"
 ```
 
-The script fails before creating output unless the Git index and working tree are clean, including untracked files. It then runs two full warm-ups and ten full samples. Every sample contains the complete 21-key measurement set, workload-manifest digest, release executable digest, safe fixture executable digest, resource-probe digest, architecture-neutral Rust and Cargo version identities, runner profile, source-tree identity, and five duration-checked RSS curves. Aggregation rejects smoke samples and any sample whose collector, environment, executable inputs, workload, duration, or measurement schema differs from the other samples. The shell forwards `SIGHUP`, `SIGINT`, and `SIGTERM` to the active collector. The collector converts those signals into bounded cancellation and synchronously reaps its resource probes, status observer, fixture Supervisor, privileged service, guardian, and Core fixture before returning.
+The script builds the release CLI and the separate benchmark executable, runs two warm-ups, collects ten full samples and writes `benchmark-report-v1.json`. Each sample records 21 measurements and five RSS curves. Collection binds them to the source tree, Go compiler, module checksums, collector sources, executable digests, resource probe, workload and hardware. The dedicated runner needs the existing restricted permission to run the exact Apple `powermetrics` command in `scripts/macos-release-resource-probe.sh`.
 
-The Rust collector drives these product seams:
+- The release CLI supplies executable size, cold start and all user operations through production IPC.
+- The benchmark starts the production Supervisor and scheduler with an injected CoreRuntime. A separate unprivileged service fixture verifies the canonical configuration and tracks Core Instance Generations. The privileged service metrics describe this fixture. They exclude installed-service authorization, the guardian, real Mihomo execution and TUN.
+- The Core fixture serves the pinned API on a private Unix socket. It uses a five-millisecond synthetic probe delay, publishes traffic, logs and connection snapshots, and records the first probe pass and peak concurrency. Probe memory measures sampled Supervisor RSS during this pass.
+- The observer subscribes through the production status client. Startup ends at the first decoded snapshot. The observer and streaming Supervisor are measured concurrently for 30 minutes. The background idle phase runs for 60 seconds before adding the first Profile. Desktop rendering has a [separate benchmark](../../mygo/BENCHMARK.md).
+- Interrupting capture cancels the active collector. Worker lifetimes are tied to the parent's input pipe, and shutdown waits for the spawned processes.
 
-- The normal optimized `ratash` binary supplies executable size and One-shot CLI cold start.
-- The benchmark executable starts `PrivilegedCoreRuntimeService` behind the real `CoreServiceServer` protocol with injected TUN capability and process dependencies. A loopback-only subscription feeds the generated 10,000-Node and 20,000-Rule Profile into the production configuration compiler, persistence transaction, Runtime Apply, `NativeCoreProcessController`, real guardian, harmless Unix-socket Core fixture, readiness adapter, and background Probe Queue. The Core fixture uses a fixed worker pool and deterministic finite Delay Probe latency so health requests exercise bounded concurrency at realistic request rates.
-- The normal release executable drives all foreground Profile, Proxy, Rule, and status operations through the production IPC and application boundaries. The collector creates 100 Profiles, verifies the complete paged Profile, Proxy, and Rule projections, waits for all Active Nodes to enter the background Probe Queue, and times a persisted 20,000-Rule Runtime Apply mutation.
-- The collector retries only public errors that carry both the expected transient code and `retryable: true`, using a fixed deadline. It waits for the post-apply Proxy View before launching the status observer and fails immediately on every other application error.
-- An optimized fixture Supervisor build with debug assertions supplies only the temporary Core-service socket override. This preserves the production privileged endpoint boundary in the shipped executable. The safe service and Core fixture remain the declared residual for process-level Supervisor and privileged-service measurements.
-- A dedicated collector process subscribes to the production status stream. Its startup ends at the first decoded snapshot. The observer RSS measurements cover the IPC client and exclude the desktop renderer, which needs separate measurement.
-- Supplemental measurements isolate queue, parse, filter, and sustained telemetry costs with `ProbeScheduler`, `LocalRuleSet`, and `TelemetryStore`.
+## Approval
 
-`scripts/macos-release-resource-probe.sh` is the system measurement seam. It reads RSS and CPU through `ps` and reads per-task interrupt wakeups through Apple `powermetrics`. The dedicated runner grants passwordless access only to the exact `powermetrics` invocation used by this script. Collection uses harmless fixture executables, temporary directories, and private Unix sockets. It leaves TUN devices, system proxy settings, DNS, routes, firewall rules, privileged-service installation, and live traffic capture unchanged.
-
-`benchmark-report-v1.json` records the runner, frozen hardware profile, operating system, architecture-neutral Rust and Cargo version identities, Git revision, source-tree digest, `Cargo.lock` digest, collector digest, executable input digests, capture time, generator version, workload scale, workload-manifest digest, sample count, all 21 medians, and each raw sample's digest plus measurement projection. Each raw sample file retains Supervisor, privileged-service, combined background, telemetry, and observer RSS curves. The report has `review_required` status.
-
-Release approval is a deliberate maintainer action: review every raw sample and curve, copy the medians into `measurements`, preserve the accepted reference values in `baseline_measurements`, set a maximum `thresholds` and `regression_budgets_percent` value for every key, embed the exact report as `approved_capture.reviewed_report`, record the SHA-256 digest of its pretty JSON file as `approved_capture.reviewed_report_sha256`, copy the report environment and workload-manifest digest into `approved_capture`, and then set the committed metadata status to `approved`.
-
-The approval validator recomputes the embedded reviewed-report digest, raw-sample digest set, medians from the embedded raw measurement projections, and exact approved median projection. It also recomputes the source-tree identity while excluding only the approval metadata file, verifies `Cargo.lock`, collector source, architecture-neutral compiler and Cargo versions, and a freshly regenerated deterministic workload manifest.
-
-## Validation
-
-Manual CI runs a bounded generator smoke scenario and validates the current metadata shape. Tag releases run independently of these checks.
+`capture_required` in `fixtures/release/benchmark-metadata-v1.json` leaves all unmeasured values null. Review the raw files, all five curves and the report before approving a reference. Copy the hardware profile into `measurement_environment.runner_profile`, the medians into `measurements` and the reference values into `baseline_measurements`. Supply the upper bound and percentage budget for every metric. Set `approved_capture.reviewed_report` to the full report and `approved_capture.reviewed_report_sha256` to its SHA-256 digest. Set `status` to `approved`.
 
 ```sh
-cargo build --locked --release --bin ratash --example release-benchmark
-CARGO_TARGET_DIR="$RUNNER_TEMP/ratash-benchmark-fixture-target" \
-RUSTFLAGS='-C debug-assertions=yes' \
-  cargo build --locked --release --bin ratash
-target/release/examples/release-benchmark smoke \
-  fixtures/release/benchmark-metadata-v1.json \
-  "$PWD/target/release/ratash" \
-  "$RUNNER_TEMP/ratash-benchmark-fixture-target/release/ratash"
+go run ./scripts/benchmark validate fixtures/release/benchmark-metadata-v1.json --require-approved
 ```
 
-To require explicit approval and enforce every threshold and baseline-relative regression budget, run
-
-```sh
-cargo run --locked --release --example release-benchmark -- \
-  validate fixtures/release/benchmark-metadata-v1.json --require-approved
-```
-
-`capture_required` metadata keeps measurements, baselines, thresholds, regression budgets, and approval provenance as null values. This state records the open fixed-runner acceptance gate without inventing measurements.
+Validation recomputes the reviewed report digest and medians. It checks the ten distinct sample digests, source content, Go toolchain, runner, workload, thresholds and baseline-relative budgets. Manual CI runs the smoke test independently of tag publication.

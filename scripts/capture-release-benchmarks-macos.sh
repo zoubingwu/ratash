@@ -68,46 +68,27 @@ trap 'interrupt_and_exit 129' HUP
 trap 'interrupt_and_exit 130' INT
 trap 'interrupt_and_exit 143' TERM
 
-cargo build --locked --release --bin ratash --example release-benchmark
-release_binary="$project_root/target/release/ratash"
-collector="$project_root/target/release/examples/release-benchmark"
-resource_probe="$project_root/scripts/macos-release-resource-probe.sh"
-
-CARGO_TARGET_DIR="$temporary/fixture-target" \
-RUSTFLAGS='-C debug-assertions=yes' \
-  cargo build --locked --release --bin ratash
-fixture_binary="$temporary/fixture-target/release/ratash"
+export CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=14.0
+export CGO_CFLAGS='-O2 -g -mmacosx-version-min=14.0' CGO_LDFLAGS='-O2 -g -mmacosx-version-min=14.0'
+release_binary="$temporary/ratash"
+collector="$temporary/benchmark"
+go build -mod=readonly -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o "$release_binary" ./cmd/ratash
+go build -mod=readonly -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o "$collector" ./scripts/benchmark
 
 run_collector generate "$output/workload"
+manifest="$output/workload/workload-manifest-v1.json"
 
 warmup=1
 while test "$warmup" -le 2; do
-  run_collector collect \
-    "$project_root/fixtures/release/benchmark-metadata-v1.json" \
-    "$output/workload/workload-manifest-v1.json" \
-    "$release_binary" \
-    "$fixture_binary" \
-    "$resource_probe" \
-    "$temporary/warmup-$(printf '%02d' "$warmup").json"
+  run_collector collect "$manifest" "$release_binary" "$temporary/warmup-$(printf '%02d' "$warmup").json"
   warmup=$((warmup + 1))
 done
 
 sample=1
 while test "$sample" -le 10; do
-  run_collector collect \
-    "$project_root/fixtures/release/benchmark-metadata-v1.json" \
-    "$output/workload/workload-manifest-v1.json" \
-    "$release_binary" \
-    "$fixture_binary" \
-    "$resource_probe" \
-    "$output/samples/sample-$(printf '%02d' "$sample").json"
+  run_collector collect "$manifest" "$release_binary" "$output/samples/sample-$(printf '%02d' "$sample").json"
   sample=$((sample + 1))
 done
 
-run_collector capture \
-  "$project_root/fixtures/release/benchmark-metadata-v1.json" \
-  "$output/workload/workload-manifest-v1.json" \
-  "$output/samples" \
-  "$output/benchmark-report-v1.json"
-
+run_collector capture "$manifest" "$output/samples" "$release_binary" "$output/benchmark-report-v1.json"
 echo "$output/benchmark-report-v1.json"

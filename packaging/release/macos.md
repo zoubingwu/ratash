@@ -1,6 +1,6 @@
 # Publish Ratash from GitHub Actions
 
-Update `VERSION` and the manual page versions on `main`. Push the branch and matching stable tag together. For example, to publish version 0.3.0 from the current commit, run
+Update `VERSION` and run `go generate ./internal/cli` to refresh the manual pages on `main`. Push the branch and matching stable tag together. For example, to publish version 0.3.0 from the current commit, run
 
 ```sh
 git tag v0.3.0
