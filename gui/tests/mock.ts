@@ -180,7 +180,8 @@ export function fixture(
     nextStatus: async (id) => {
       if (!first) await new Promise<void>((resolve) => setTimeout(resolve, 350));
       first = false;
-      if (!running || id !== epoch) throw new Error("Supervisor unavailable");
+      if (id !== epoch) throw new Error("The view has changed.");
+      if (!running) return null;
       return status();
     },
     run: async (action) => {

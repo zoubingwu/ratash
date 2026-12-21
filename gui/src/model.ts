@@ -60,17 +60,25 @@ export function desktop(port: RatashModule) {
   const pending = signal<Action | null>(null);
   const error = signal("");
   const connectError = signal("");
-  const lastInterruption = signal("");
   const reload = signal(0);
   const reconnect = signal(0);
   const find = signal(0);
   const showMenuBarIcon = signal(true);
   const speed = signal(false);
   const recent = signal<Recent[]>([]);
-  const live = computed(() => link() === "live");
-  const online = computed(() => live() && !!status()?.tun);
+  // The last confirmed snapshot owns the view while the subscription recovers.
+  const hasStatus = computed(() => status() !== null);
+  const online = computed(() => !!status()?.tun);
   const connectedAt = signal(0);
-  const elapsed = computed(() => (online() ? duration(status()!.sampledAt - connectedAt()) : ""));
+  const elapsed = signal("");
+  effect(() => {
+    if (!visible() || !online()) return;
+    const start = connectedAt();
+    const tick = () => elapsed.set(duration(Date.now() - start));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  });
   const browsing = computed(() => link() === "stopped" && !!catalog());
   const profile = computed(() => status()?.profileId ?? "");
   const revision = computed(() => status()?.generation ?? "");
@@ -78,8 +86,8 @@ export function desktop(port: RatashModule) {
   const configured = computed(() => !!profile() && !!revision());
   const saved = signal<boolean | null>(null);
   const disconnected = computed(() => link() === "offline" || link() === "stopped");
-  const needsSetup = computed(() => live() ? !configured() : disconnected() && saved() === false);
-  const changing = computed(() => !!pending() || (live() && !!status()?.applying));
+  const needsSetup = computed(() => hasStatus() ? !configured() : disconnected() && saved() === false);
+  const changing = computed(() => !!pending() || !!status()?.applying);
   const update = updates(
     port, online, changing,
     () => link() === "stale" || link() === "connecting",
@@ -102,27 +110,34 @@ export function desktop(port: RatashModule) {
     let retry = 0;
     let deadline = 0;
     let subscription = 0;
-    const disconnect = (reason: string, cause = "Status stream interrupted") => {
+    function interrupted(cause: string) {
+      if (link() !== "live") return;
+      link.set("stale");
+      if (pending()?.kind !== "stop" && pending()?.kind !== "restart") {
+        console.warn("Supervisor status", dateTime(Date.now()), cause, full ? "connections" : "summary");
+      }
+    }
+    function disconnect(reason: string | null, cause = "Status stream interrupted") {
       if (!valid) return;
       clearTimeout(deadline);
-      if (live() && pending()?.kind !== "stop" && pending()?.kind !== "restart") {
-        const entry = dateTime(Date.now()) + " · " + cause;
-        lastInterruption.set(entry);
-        console.warn("Supervisor status", entry, full ? "connections" : "summary");
-      }
       subscription = port.watch(full);
       if (onConnect) {
         onConnect = null;
         error.set("Could not confirm the connection. Check the selected node before continuing.");
       }
-      batch(() => {
-        if (link() !== "stopped") link.set(status() ? "stale" : "offline");
-        connectError.set(reason);
-        history.set([]);
-      });
+      if (reason !== null && hasStatus()) {
+        interrupted(cause);
+      } else if (link() !== "stopped" && pending()?.kind !== "stop" && pending()?.kind !== "restart") {
+        batch(() => {
+          status.set(null);
+          link.set("offline");
+          connectError.set(reason ?? "");
+          history.set([]);
+        });
+      }
       retry = setTimeout(open, delay);
       delay = Math.min(delay * 2, 8000);
-    };
+    }
     async function open() {
       if (!valid) return;
       const id = (subscription = port.watch(full));
@@ -135,12 +150,17 @@ export function desktop(port: RatashModule) {
           const next = await port.nextStatus(id);
           if (!valid || subscription !== id) return;
           clearTimeout(deadline);
-          const age = Date.now() - next.sampledAt;
-          if (age > 5000) {
-            disconnect("Waiting for a fresh status snapshot.", "Status delayed by " + Math.ceil(age / 1000) + "s");
+          if (!next) {
+            disconnect(null);
             return;
           }
           delay = 500;
+          const age = Date.now() - next.sampledAt;
+          if (age > 5000) {
+            // Reopening would replay the same cached snapshot and delay recovery.
+            interrupted("Status delayed by " + Math.ceil(age / 1000) + "s");
+            continue;
+          }
           batch(() => {
             if (next.tun && (!status()?.tun || status()?.session !== next.session)) {
               connectedAt.set(next.sampledAt);
@@ -232,7 +252,7 @@ export function desktop(port: RatashModule) {
   async function run(action: Action, onError: (message: string) => void = error.set) {
     if (update.installing() || pending() || (action.kind !== "stop" && busy())) return false;
     const startForAdd = action.kind === "addProfile" && disconnected();
-    if (action.kind !== "start" && action.kind !== "stop" && !live() && !startForAdd) {
+    if (action.kind !== "start" && action.kind !== "stop" && !hasStatus() && !startForAdd) {
       onError("Wait for the Supervisor to reconnect.");
       return false;
     }
@@ -260,7 +280,7 @@ export function desktop(port: RatashModule) {
       return true;
     } catch (e) {
       onError(errorText(e));
-      if (live()) refresh();
+      if (hasStatus()) refresh();
       return false;
     } finally {
       pending.set(null);
@@ -296,13 +316,12 @@ export function desktop(port: RatashModule) {
     pending,
     error,
     connectError,
-    lastInterruption,
     reload,
     find,
     showMenuBarIcon,
     speed,
     recent,
-    live,
+    hasStatus,
     online,
     profile,
     revision,

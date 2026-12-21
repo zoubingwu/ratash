@@ -81,7 +81,6 @@ export function updates(port: RatashModule, online: () => boolean, busy: () => b
       case "downloading": return "Downloading " + version() + " · " + percent() + "%";
       case "ready":
         if (uiOnly()) return version() + " is ready. Your connection will stay active.";
-        if (unstable()) return "Waiting for connection status…";
         return version() + " is ready. Administrator access required.";
       case "installing": return "Restarting Ratash…";
       default: return message() || "Updates are downloaded automatically.";

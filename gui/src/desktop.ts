@@ -10,23 +10,21 @@ export function canToggle(model: Model) {
   return (
     !model.busy() &&
     model.link() !== "connecting" &&
-    model.link() !== "stale" &&
-    (model.live() ? model.configured() : model.saved() === true)
+    (model.hasStatus() ? model.configured() : model.saved() === true)
   );
 }
 
 export function toggle(model: Model) {
   if (!canToggle(model)) return;
-  void model.run({ kind: model.online() ? "stop" : model.live() ? "restart" : "start" });
+  void model.run({ kind: model.online() ? "stop" : model.hasStatus() ? "restart" : "start" });
 }
 
 export function stateLabel(model: Model) {
   const action = model.pending()?.kind;
   if (action === "stop") return "Disconnecting…";
   if (action === "start" || action === "restart" || model.link() === "connecting") return "Connecting…";
-  if (model.link() === "stale") return "Syncing status…";
   if (model.online()) return "Connected";
-  if (model.live() && (model.status()?.applying || model.status()?.core === "Starting")) return "Connecting…";
+  if (model.status()?.applying || model.status()?.core === "Starting") return "Connecting…";
   return "Disconnected";
 }
 
@@ -85,7 +83,7 @@ export function installDesktop(model: Model) {
         {
           label: "Reload",
           shortcut: "mod+r",
-          onSelect: () => (model.live() ? model.refresh() : model.retry()),
+          onSelect: () => (model.link() === "live" ? model.refresh() : model.retry()),
         },
       ],
     },
@@ -107,9 +105,6 @@ export function installDesktop(model: Model) {
     .then((value) => {
       if (!value) return;
       const prefs = JSON.parse(value);
-      if (!model.lastInterruption() && typeof prefs.lastInterruption === "string") {
-        model.lastInterruption.set(prefs.lastInterruption.slice(0, 100));
-      }
       if (platform.os === "macos") model.showMenuBarIcon.set(prefs.menuBarIcon !== false);
       model.speed.set(prefs.speed === true);
       model.showTraffic.set(prefs.traffic !== false);
@@ -147,7 +142,6 @@ export function installDesktop(model: Model) {
   });
   effect(() => {
     const prefs = {
-      lastInterruption: model.lastInterruption(),
       menuBarIcon: model.showMenuBarIcon(),
       speed: model.speed(),
       recent: model.recent(),
@@ -197,7 +191,7 @@ export function installDesktop(model: Model) {
     untracked(() => {
       const s = model.status();
       const revision = model.revision();
-      const running = model.live() || model.link() === "stale";
+      const running = model.hasStatus();
       const recent = model
         .recent()
         .filter((entry) => entry.profile === model.profile())
@@ -212,7 +206,7 @@ export function installDesktop(model: Model) {
           disabled: model.busy() || model.link() === "connecting",
           onSelect: () => void model.run({ kind: running ? "stop" : "start" }),
         },
-        ...(model.live() && model.configured() && !model.online()
+        ...(running && model.configured() && !model.online()
           ? [
               {
                 label: "Connect",

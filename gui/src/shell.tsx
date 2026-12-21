@@ -61,7 +61,7 @@ function Navigation(props: WithModel & { name: Page }) {
       >
         {name}
       </Text>
-      {name === "Connections" && model.live() && model.status()?.connectionsLive && (
+      {name === "Connections" && model.status()?.connectionsLive && (
         <Text style={{ ...figures, fontSize: 12, fontWeight: 530, color: colors().muted }}>
           {model.status()?.count}
         </Text>
@@ -237,23 +237,12 @@ function Sidebar(props: WithModel) {
 
 function Offline(props: WithModel) {
   const { model } = props;
-  const lost = computed(() => model.link() === "stale");
   return (
     <Empty
-      title={lost() ? "Status unavailable" : canToggle(model) ? "Ready to connect" : stateLabel(model)}
-      detail={
-        lost()
-          ? "Ratash is reconnecting to the Supervisor. Traffic may still be routed."
-          : canToggle(model)
-            ? "Connect to route system traffic and DNS using your active profile."
-            : undefined
-      }
+      title={canToggle(model) ? "Ready to connect" : stateLabel(model)}
+      detail={canToggle(model) ? "Connect to route system traffic and DNS using your active profile." : undefined}
     >
-      {lost() ? (
-        <Button label="Retry" onPress={model.retry} />
-      ) : (
-        canToggle(model) && <Button primary label="Connect" icon="power" onPress={() => toggle(model)} />
-      )}
+      {canToggle(model) && <Button primary label="Connect" icon="power" onPress={() => toggle(model)} />}
     </Empty>
   );
 }
@@ -267,7 +256,7 @@ function Content(props: WithModel) {
     if (model.page() === "Settings") return "Settings";
     if (model.browsing() && model.page() === "Proxies") return "Proxies";
     if (model.needsSetup() || (model.disconnected() && model.page() === "Profiles")) return "Welcome";
-    if (!model.live()) return "Offline";
+    if (!model.hasStatus()) return "Offline";
     return model.page();
   });
   return (

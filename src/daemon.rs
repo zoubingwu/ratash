@@ -748,6 +748,16 @@ where
         }
     }
 
+    // An interrupted status stream alone cannot establish that the Supervisor
+    // stopped. Inspect its owner without acquiring a lease or cleaning up state.
+    pub(crate) fn supervisor_stopped(&self) -> bool {
+        match read_supervisor_lease_owner(&self.paths.root) {
+            Ok(None) => true,
+            Ok(Some(owner)) => matches!(self.owner_is_live(&owner), Ok(false)),
+            Err(_) => false,
+        }
+    }
+
     pub fn start(&self) -> Result<DaemonLifecycleOutcome, DaemonError> {
         self.with_operation_lease(|| self.start_locked(DaemonAction::Start))
     }

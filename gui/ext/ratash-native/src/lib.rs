@@ -281,9 +281,17 @@ impl Ratash {
         Watch::reset(connections)
     }
 
-    /// Await one contiguous snapshot without blocking AppKit or QuickJS.
-    pub async fn next_status(subscription: u32) -> Result<Overview, String> {
-        worker(move || Watch::next(subscription, ipc()?.as_ref())).await
+    /// Return null only when the Supervisor has stopped. Stream errors are retryable.
+    pub async fn next_status(subscription: u32) -> Result<Option<Overview>, String> {
+        worker(move || {
+            let client = client()?;
+            match Watch::next(subscription, &client.ipc()) {
+                Ok(status) => Ok(Some(status)),
+                Err(_) if client.supervisor_stopped() => Ok(None),
+                Err(error) => Err(error),
+            }
+        })
+        .await
     }
 
     /// Interrupt page reads. Only a visible window may keep its last Node catalog.

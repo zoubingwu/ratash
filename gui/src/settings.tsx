@@ -160,26 +160,23 @@ export function Settings(props: WithModel) {
           Network
         </Text>
         <View style={{ ...surface(), paddingHorizontal: 16, paddingVertical: 6 }}>
-          <Information label="Profile" value={model.live() ? model.status()?.profile || "None" : "—"} />
+          <Information label="Profile" value={model.hasStatus() ? model.status()?.profile || "None" : "—"} />
           <Information
             label="Supervisor"
             value={
-              model.live() ? model.status()!.supervisor : model.link() === "stopped" ? "Stopped" : "Unavailable"
+              model.status()?.supervisor ?? (model.link() === "stopped" ? "Stopped" : "Unavailable")
             }
           />
-          <Information label="Mihomo" value={model.live() ? model.status()!.core : "Unavailable"} />
+          <Information label="Mihomo" value={model.status()?.core ?? "Unavailable"} />
           <Information label="Routing" value="Rule" />
           <GeoData model={model} />
           <Information
             label="Connection"
-            value={model.link() === "stale" ? "Unknown" : stateLabel(model)}
+            value={stateLabel(model)}
             color={model.online() ? colors().green : undefined}
           />
-          {!!model.lastInterruption() && (
-            <Information label="Last status interruption" value={model.lastInterruption()} />
-          )}
-          {model.live() && model.status()?.reason && <Message warning text={model.status()!.reason!} />}
-          {model.live() && !!model.status()?.health.length && (
+          {model.status()?.reason && <Message warning text={model.status()!.reason!} />}
+          {!!model.status()?.health.length && (
             <Message
               warning
               text={model
@@ -188,10 +185,10 @@ export function Settings(props: WithModel) {
                 .join(", ")}
             />
           )}
-          {model.live() && model.status()?.recovery !== "NotRequired" && (
+          {model.hasStatus() && model.status()?.recovery !== "NotRequired" && (
             <Information label="Recovery" value={model.status()!.recovery} />
           )}
-          {!model.live() && model.link() !== "stopped" && !!model.connectError() && (
+          {!model.hasStatus() && model.link() !== "stopped" && !!model.connectError() && (
             <Message text={model.connectError()} retry={model.retry} />
           )}
         </View>

@@ -205,7 +205,7 @@ export function Proxies(props: WithModel) {
     confirmed.set(null);
     if (page)
       untracked(() => {
-        if (model.live())
+        if (model.hasStatus())
           model.catalog.set({
             group: page.group,
             profile: profile(),
@@ -219,7 +219,7 @@ export function Proxies(props: WithModel) {
   let lastPoll = Date.now();
   let pollUntil = 0;
   const timer = setInterval(() => {
-    if (!model.live()) return;
+    if (model.link() !== "live") return;
     const testing =
       Date.now() < pollUntil ||
       model.status()?.testing ||

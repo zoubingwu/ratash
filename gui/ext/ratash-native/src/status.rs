@@ -100,7 +100,7 @@ impl Watch {
     pub fn reset(details: bool) -> u32 {
         let mut w = watch();
         let epoch = w.epoch.wrapping_add(1);
-        let previous = std::mem::replace(
+        let mut previous = std::mem::replace(
             &mut *w,
             Self {
                 epoch,
@@ -108,6 +108,11 @@ impl Watch {
                 ..Default::default()
             },
         );
+        // Searches during a retry still use the last displayed connections.
+        // Leaving the detail view releases them immediately.
+        if details {
+            w.rows = std::mem::take(&mut previous.rows);
+        }
         drop(w);
         previous.token.cancel();
         epoch

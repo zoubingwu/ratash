@@ -138,18 +138,21 @@ test("Inserting before a filtered rule preserves the actual position and preview
   expect(app.shows("cdn.example.net")).toBe(true);
 });
 
-test("An old snapshot cannot keep TUN or cached connections live", async () => {
-  const app = await open("./Stale.tsx", window);
+test("Delayed status and stream retries preserve the last confirmed view until fresh data arrives", async () => {
+  const app = await open("./Stale.tsx", { ...window, clock: {} });
   await app.waitFor("Connected");
-  await app.waitFor("Status unavailable");
-  expect(app.shows("Connected")).toBe(false);
-  expect(app.enabled("id:connection")).toBe(false);
-  expect(app.shows("id:nodes")).toBe(false);
+  await app.waitFor("id:nodes");
+  await app.wait(1100);
+  expect(app.shows("00:00:01")).toBe(true);
+  expect(app.shows("Connected")).toBe(true);
+  expect(app.enabled("id:connection")).toBe(true);
+  expect(app.shows("id:nodes")).toBe(true);
+  await app.waitFor("42");
+  await app.wait(450);
+  expect(app.shows("Connected")).toBe(true);
+  expect(app.shows("id:nodes")).toBe(true);
+  await app.waitFor("Disconnected");
+  await app.waitFor("Ready to connect");
   await app.press("id:nav-Settings");
-  await app.waitFor("Unknown");
-  await app.press("id:nav-Connections");
-  await app.waitFor("id:connections");
-  await app.press("id:nav-Settings");
-  await app.waitFor("Connected");
-  await app.waitFor("Last status interruption");
+  expect(app.shows("Last status interruption")).toBe(false);
 });

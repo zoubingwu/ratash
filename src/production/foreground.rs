@@ -70,6 +70,11 @@ impl ProductionApplicationClient {
         Arc::clone(&self.ipc)
     }
 
+    #[must_use]
+    pub fn supervisor_stopped(&self) -> bool {
+        self.lifecycle.supervisor_stopped()
+    }
+
     fn execute_lifecycle(
         &self,
         operation: ApplicationOperation,
