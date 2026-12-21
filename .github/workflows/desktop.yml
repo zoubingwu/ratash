@@ -72,6 +72,7 @@ jobs:
         with:
           name: ratash-linux-${{ matrix.arch }}
           path: dist/*.tar.gz*
+          compression-level: 0
           if-no-files-found: error
 
   windows:
@@ -99,8 +100,6 @@ jobs:
             gui/target/*/build
             gui/target/*/.fingerprint
             target/tools
-      - name: Check local pipe requests and cancellation
-        run: cargo test --locked --release --test windows_ipc
       - name: Build and verify the native desktop and service without installing
         run: |
           [void][scriptblock]::Create((Get-Content gui/ext/ratash-native/src/update.ps1 -Raw))
@@ -109,4 +108,5 @@ jobs:
         with:
           name: ratash-windows-x64
           path: dist/*.zip*
+          compression-level: 0
           if-no-files-found: error

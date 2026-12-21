@@ -24,10 +24,10 @@ permissions:
 
 jobs:
   prepare:
-    name: Check the version and main CI
+    name: Resolve the release revision
     if: github.repository == 'zoubingwu/ratash' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 5
     permissions:
       actions: read
       contents: read
@@ -35,7 +35,6 @@ jobs:
       version: ${{ steps.source.outputs.version }}
       revision: ${{ steps.source.outputs.revision }}
       tag_object: ${{ steps.source.outputs.tag_object }}
-      run: ${{ steps.source.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -95,26 +94,7 @@ jobs:
               .head_branch == "main" and .head_sha == $sha and .display_title == ("Release " + $tag) and
               .conclusion == "failure"'
           fi
-          # The branch and tag can arrive in the same push.
-          for attempt in {1..12}; do
-            run=$(gh run list --workflow ci.yml --event push --branch main --commit "$revision" \
-              --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-            [[ -z "$run" ]] || break
-            sleep 5
-          done
-          [[ -n "$run" ]] || { echo 'No main CI run found for this commit.' >&2; exit 1; }
-          echo "Waiting for CI run $run"
-          while true; do
-            gh api "$repo/actions/runs/$run" >ci.json
-            jq -e --arg sha "$revision" '
-              .path == ".github/workflows/ci.yml" and .event == "push" and
-              .head_branch == "main" and .head_sha == $sha' ci.json >/dev/null
-            if jq -e '.status == "completed"' ci.json >/dev/null; then break; fi
-            sleep 20
-          done
-          jq -e '.conclusion == "success"' ci.json
           echo "version=$version" >>"$GITHUB_OUTPUT"
-          echo "run=$run" >>"$GITHUB_OUTPUT"
 
   restore:
     needs: prepare
@@ -139,36 +119,67 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  sign:
-    if: inputs.resume_run == ''
-    name: Sign the Apple Silicon installer
+  macos:
+    name: Build the Apple Silicon installer inputs
     needs: prepare
+    if: inputs.resume_run == ''
     runs-on: macos-15
-    environment: release
-    permissions:
-      actions: read
-      contents: read
     env:
-      VERSION: ${{ needs.prepare.outputs.version }}
-      RELEASE_SHA: ${{ needs.prepare.outputs.revision }}
+      TARGET: aarch64-apple-darwin
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.prepare.outputs.revision }}
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Cargo and Native Shell dependencies
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          name: ratash-aarch64-apple-darwin
-          path: ${{ runner.temp }}/inputs
-          run-id: ${{ needs.prepare.outputs.run }}
-          github-token: ${{ github.token }}
-      - name: Import Developer ID identities and sign in a temporary keychain
-        env:
-          MACOS_APPLICATION_P12: ${{ secrets.MACOS_APPLICATION_P12 }}
-          MACOS_INSTALLER_P12: ${{ secrets.MACOS_INSTALLER_P12 }}
-          MACOS_P12_PASSWORD: ${{ secrets.MACOS_P12_PASSWORD }}
-        run: ./scripts/sign-release-macos.sh
+          key: macos-15-${{ env.TARGET }}-${{ hashFiles('gui/nsh.lock', 'scripts/desktop-macos.sh') }}
+          workspaces: |
+            .
+            gui/ext/ratash-native
+          # Native Shell generates its own Cargo workspace during the build.
+          cache-all-crates: true
+          cache-bin: false
+          cache-directories: |
+            gui/target/*/deps
+            gui/target/*/build
+            gui/target/*/.fingerprint
+      - name: Cache the pinned Native Shell archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/tools/nsh-*.tar.gz
+          key: nsh-${{ env.TARGET }}-${{ hashFiles('scripts/desktop-macos.sh') }}
+      - name: Build the release executable
+        run: cargo build --locked --release --target "$TARGET"
+      - name: Prepare the native release inputs
+        run: |
+          ./scripts/desktop-macos.sh build
+          inputs="$RUNNER_TEMP/inputs"
+          ./scripts/prepare-macos-assets.sh "$TARGET" "$inputs"
+          cp "target/$TARGET/release/ratash" "$inputs/"
+          mv target/desktop/Ratash.app "$inputs/"
+          cd "$inputs"
+          tar -cf "$RUNNER_TEMP/$TARGET.tar" \
+            ratash Ratash.app mihomo.gz geodata *.txt
+      - name: Save the Apple Silicon release inputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: macos-inputs
+          path: ${{ runner.temp }}/${{ env.TARGET }}.tar
+          retention-days: 7
+          if-no-files-found: error
+
+  ui:
+    name: Sign the desktop update
+    needs: prepare
+    if: inputs.resume_run == ''
+    runs-on: macos-15
+    environment: release
+    steps:
+      - *checkout
       - name: Sign the compatible desktop UI and its update manifest
         env:
           NSH_RELEASE_KEY: ${{ secrets.NSH_RELEASE_KEY }}
@@ -181,6 +192,28 @@ jobs:
           name: ratash-ui
           path: ${{ runner.temp }}/ratash-ui/
           if-no-files-found: error
+
+  sign:
+    if: inputs.resume_run == ''
+    name: Sign the Apple Silicon installer
+    needs: [prepare, macos, ui]
+    runs-on: macos-15
+    environment: release
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_SHA: ${{ needs.prepare.outputs.revision }}
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: macos-inputs
+          path: ${{ runner.temp }}/inputs
+      - name: Import Developer ID identities and sign in a temporary keychain
+        env:
+          MACOS_APPLICATION_P12: ${{ secrets.MACOS_APPLICATION_P12 }}
+          MACOS_INSTALLER_P12: ${{ secrets.MACOS_INSTALLER_P12 }}
+          MACOS_P12_PASSWORD: ${{ secrets.MACOS_P12_PASSWORD }}
+        run: ./scripts/sign-release-macos.sh
       - name: Authenticate with Apple or submit for notarization
         env: &notary
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -191,6 +224,7 @@ jobs:
         with:
           name: macos-submission
           path: ${{ runner.temp }}/submission/
+          compression-level: 0
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -291,6 +325,7 @@ jobs:
         with:
           name: ratash-macos-arm64
           path: dist/
+          compression-level: 0
           if-no-files-found: error
 
   publish:

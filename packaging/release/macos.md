@@ -1,16 +1,15 @@
 # Publish Ratash from GitHub Actions
 
-Commit the version bump and both Rust lockfiles on `main`. Push a new stable tag matching the version in `Cargo.toml`. For example, to publish version 0.2.1 from the current commit, run
+Commit the version bump and both Rust lockfiles on `main`. Push the branch and matching stable tag together. For example, to publish version 0.2.1 from the current commit, run
 
 ```sh
-git push origin main
 git tag v0.2.1
-git push origin v0.2.1
+git push --atomic origin main v0.2.1
 ```
 
 **Release tag** automatically starts [Release](https://github.com/zoubingwu/ratash/actions/workflows/release.yml) on `main`. Both lightweight and annotated tags work. All packages use the tagged commit, even if the branch advances. A tag outside the main branch history, a version mismatch or an already published release stops the workflow before signing.
 
-Release waits for the push CI run at the selected commit. CI retains its Apple Silicon build inputs for seven days. If they have expired, rerun the CI workflow at that commit before starting Release.
+Release builds directly from the tagged commit, independently of earlier CI runs and their artifacts. Automatic CI runs a Linux `cargo check --locked --all-targets` for changes to the root Rust package. Use **Actions → CI → Run workflow** for the full test, lint, compatibility and benchmark suites.
 
 ## Signing and notarization
 
@@ -27,7 +26,7 @@ Keep the GitHub Actions environment named `release` restricted to the `main` bra
 | `NSH_RELEASE_CERT` | Root certificate for the release key scoped to `io.ratash.desktop` |
 | `NSH_UPDATE_KEY` | NSH manifest signing key matching the public key in `gui/nsh.json` |
 
-Use **Run workflow** with `check_only` enabled after rotating credentials. This signs the installer in a temporary keychain, signs the UI package and manifest, and checks access to Apple's notary service. It skips submission, artifact uploads, other platform builds and publication. It also works for a version that is already public.
+Use **Run workflow** with `check_only` enabled after rotating credentials. This builds the Apple Silicon inputs, signs the installer in a temporary keychain, signs the UI package and manifest, and checks access to Apple's notary service. It skips submission, uploads of signed artifacts, other platform builds and publication. It also works for a version that is already public.
 
 Keep five additional environments restricted to `main` with no secrets. Set each wait timer to the number of minutes in its name (`notary-3m`, `notary-15m`, `notary-90m`, `notary-360m`, `notary-720m`). Release checks these settings before signing.
 
@@ -41,7 +40,7 @@ Keep the root private key offline. Renew the release certificate before its expi
 
 ## Publication and recovery
 
-Linux x64, Linux ARM64 and Windows x64 build unsigned while the macOS runner signs and submits the installer. The runner deletes its signing keychain after packaging. The workflow saves the submitted package, its checksum and the Apple receipt for seven days.
+The Apple Silicon, Linux x64, Linux ARM64 and Windows x64 builds start alongside the signed UI update. The Apple Silicon job builds the CLI and desktop and fetches the pinned assets without signing credentials. A separate signing runner downloads `macos-inputs` from the same run, signs the installer and submits it to Apple. The runner deletes its signing keychain after packaging. The workflow saves the submitted package, its checksum and the Apple receipt for seven days.
 
 When the desktop builds finish, Release checks the original receipt. If Apple is still processing it, GitHub waits 3, 15, 90, 360 and 720 minutes between successive checks. Waiting does not occupy a runner. Acceptance skips the remaining delays. The stapling job verifies the original checksum, source revision and Apple acceptance again before stapling.
 

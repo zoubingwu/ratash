@@ -32,14 +32,13 @@ fn personal_package_uses_the_local_unsigned_runtime_identity() {
 
 #[test]
 fn release_uses_the_production_identity_and_requires_notarization() {
-    let ci = fs::read_to_string(project_path(".github/workflows/ci.yml")).unwrap();
     let signing = fs::read_to_string(project_path("scripts/sign-release-macos.sh")).unwrap();
     let notary = fs::read_to_string(project_path("scripts/notarize-release-macos.sh")).unwrap();
     let release = fs::read_to_string(project_path(".github/workflows/release.yml")).unwrap();
 
-    assert!(ci.contains("TARGET: aarch64-apple-darwin"));
-    assert!(ci.contains(r#"cargo build --locked --release --target "$TARGET""#));
-    assert!(!ci.contains("macos-15-intel"));
+    assert!(release.contains("TARGET: aarch64-apple-darwin"));
+    assert!(release.contains(r#"cargo build --locked --release --target "$TARGET""#));
+    assert!(!release.contains("macos-15-intel"));
     assert!(!signing.contains("local-unsigned"));
     assert!(signing.contains("--application-identity"));
     assert!(signing.contains("--installer-identity"));

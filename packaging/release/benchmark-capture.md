@@ -40,11 +40,11 @@ The Rust collector drives these product seams:
 
 Release approval is a deliberate maintainer action: review every raw sample and curve, copy the medians into `measurements`, preserve the accepted reference values in `baseline_measurements`, set a maximum `thresholds` and `regression_budgets_percent` value for every key, embed the exact report as `approved_capture.reviewed_report`, record the SHA-256 digest of its pretty JSON file as `approved_capture.reviewed_report_sha256`, copy the report environment and workload-manifest digest into `approved_capture`, and then set the committed metadata status to `approved`.
 
-The approval validator recomputes the embedded reviewed-report digest, raw-sample digest set, medians from the embedded raw measurement projections, and exact approved median projection. It also recomputes the source-tree identity while excluding only the approval metadata file, verifies `Cargo.lock`, collector source, architecture-neutral compiler and Cargo versions, and a freshly regenerated deterministic workload manifest. The release workflow validates the committed median projection on both architectures, then validates each derived target record after replacing only `wrapper_binary_bytes` with that target's shipped executable size.
+The approval validator recomputes the embedded reviewed-report digest, raw-sample digest set, medians from the embedded raw measurement projections, and exact approved median projection. It also recomputes the source-tree identity while excluding only the approval metadata file, verifies `Cargo.lock`, collector source, architecture-neutral compiler and Cargo versions, and a freshly regenerated deterministic workload manifest.
 
 ## Validation
 
-CI runs a bounded generator smoke scenario and validates the current metadata shape:
+Manual CI runs a bounded generator smoke scenario and validates the current metadata shape. Tag releases run independently of these checks.
 
 ```sh
 cargo build --locked --release --bin ratash --example release-benchmark
@@ -57,7 +57,7 @@ target/release/examples/release-benchmark smoke \
   "$RUNNER_TEMP/ratash-benchmark-fixture-target/release/ratash"
 ```
 
-The release gate requires explicit approval and enforces every threshold and baseline-relative regression budget:
+To require explicit approval and enforce every threshold and baseline-relative regression budget, run
 
 ```sh
 cargo run --locked --release --example release-benchmark -- \

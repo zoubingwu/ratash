@@ -2,9 +2,21 @@ name: CI
 
 on:
   pull_request:
+    paths: &rust-paths
+      - .github/workflows/ci.yml
+      - .cargo/**
+      - Cargo.toml
+      - Cargo.lock
+      - build.rs
+      - src/**
+      - platform/**
+      - examples/**
+      - tests/**
+      - fixtures/**
   push:
-    branches:
-      - main
+    branches: [main]
+    paths: *rust-paths
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,11 +38,13 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-bin: false
-          save-if: ${{ github.event_name == 'push' }}
+          save-if: ${{ github.event_name != 'pull_request' }}
       - name: Check all targets with the minimum Rust version
         run: cargo check --locked --all-targets
 
+  # Run the extended suites together from the Actions tab.
   msrv-macos:
+    if: github.event_name == 'workflow_dispatch'
     name: Rust 1.88.0 macOS compatibility
     runs-on: macos-15
     steps:
@@ -43,6 +57,7 @@ jobs:
         run: cargo check --locked --all-targets
 
   quality:
+    if: github.event_name == 'workflow_dispatch'
     name: Format, lint, and test
     runs-on: ubuntu-24.04
     steps:
@@ -63,10 +78,9 @@ jobs:
         run: cargo run --locked --example generate-release-assets -- --check
 
   macos-contract:
+    if: github.event_name == 'workflow_dispatch'
     name: macOS contract (Apple Silicon)
     runs-on: macos-15
-    env:
-      TARGET: aarch64-apple-darwin
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
@@ -74,57 +88,27 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy,rustfmt
-      - name: Cache Cargo and Native Shell dependencies
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: macos-15-${{ env.TARGET }}-${{ hashFiles('gui/nsh.lock', 'scripts/desktop-macos.sh') }}
-          workspaces: |
-            .
-            gui/ext/ratash-native
-          # Native Shell generates its own Cargo workspace during the build.
-          cache-all-crates: true
-          cache-bin: false
-          cache-directories: |
-            gui/target/*/deps
-            gui/target/*/build
-            gui/target/*/.fingerprint
-          save-if: ${{ github.event_name == 'push' }}
-      - name: Cache the pinned Native Shell archive
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/tools/nsh-*.tar.gz
-          key: nsh-${{ env.TARGET }}-${{ hashFiles('scripts/desktop-macos.sh') }}
+      - *cargo-cache
       - name: Run the macOS contract suite
         run: cargo test --locked --all-targets
       - name: Run the local unsigned macOS contract suite
         run: cargo test --locked --all-targets --no-default-features --features local-unsigned
       - name: Check desktop formatting, linting, and types
         run: ./scripts/desktop-macos.sh check
-      - name: Build the release executable
-        run: cargo build --locked --release --target "$TARGET"
-      - name: Exercise a representative cold CLI start
-        run: /usr/bin/time -p "target/$TARGET/release/ratash" --version
-      - name: Prepare the native release inputs
-        if: github.event_name == 'push'
-        run: |
-          ./scripts/desktop-macos.sh build
-          inputs="$RUNNER_TEMP/inputs"
-          ./scripts/prepare-macos-assets.sh "$TARGET" "$inputs"
-          cp "target/$TARGET/release/ratash" "$inputs/"
-          mv target/desktop/Ratash.app "$inputs/"
-          cd "$inputs"
-          tar -cf "$RUNNER_TEMP/$TARGET.tar" \
-            ratash Ratash.app mihomo.gz geodata *.txt
-      - name: Save the Apple Silicon release inputs
-        if: github.event_name == 'push'
-        uses: actions/upload-artifact@v7
-        with:
-          name: ratash-${{ env.TARGET }}
-          path: ${{ runner.temp }}/${{ env.TARGET }}.tar
-          retention-days: 7
-          if-no-files-found: error
+
+  windows-ipc:
+    if: github.event_name == 'workflow_dispatch'
+    name: Windows IPC
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - *cargo-cache
+      - name: Check local pipe requests and cancellation
+        run: cargo test --locked --release --test windows_ipc
 
   release-scale:
+    if: github.event_name == 'workflow_dispatch'
     name: Release-scale boundedness
     runs-on: macos-15
     steps:

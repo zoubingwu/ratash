@@ -933,7 +933,10 @@ fn local_and_release_builds_verify_and_pass_pinned_geodata() {
         assert!(assets.contains(required), "missing asset check {required}");
     }
 
-    for path in ["scripts/package-local-macos.sh", ".github/workflows/ci.yml"] {
+    for path in [
+        "scripts/package-local-macos.sh",
+        ".github/workflows/release.yml",
+    ] {
         let build = fs::read_to_string(project_path(path)).unwrap();
         assert!(build.contains("prepare-macos-assets.sh"));
         assert!(build.contains("desktop-macos.sh"));
