@@ -228,9 +228,11 @@ jobs:
     with:
       revision: ${{ needs.prepare.outputs.revision }}
 
+  # A fresh build skips restore. A resumed one skips the build jobs. The
+  # implicit success() check would propagate those skips into later timers.
   check_3:
     needs: [prepare, check_now]
-    if: needs.check_now.outputs.status == 'pending'
+    if: ${{ !cancelled() && !failure() && needs.check_now.outputs.status == 'pending' }}
     uses: ./.github/workflows/notary-check.yml
     secrets: *notary
     with:
@@ -239,7 +241,7 @@ jobs:
 
   check_15:
     needs: [prepare, check_3]
-    if: needs.check_3.outputs.status == 'pending'
+    if: ${{ !cancelled() && !failure() && needs.check_3.outputs.status == 'pending' }}
     uses: ./.github/workflows/notary-check.yml
     secrets: *notary
     with:
@@ -248,7 +250,7 @@ jobs:
 
   check_90:
     needs: [prepare, check_15]
-    if: needs.check_15.outputs.status == 'pending'
+    if: ${{ !cancelled() && !failure() && needs.check_15.outputs.status == 'pending' }}
     uses: ./.github/workflows/notary-check.yml
     secrets: *notary
     with:
@@ -257,7 +259,7 @@ jobs:
 
   check_360:
     needs: [prepare, check_90]
-    if: needs.check_90.outputs.status == 'pending'
+    if: ${{ !cancelled() && !failure() && needs.check_90.outputs.status == 'pending' }}
     uses: ./.github/workflows/notary-check.yml
     secrets: *notary
     with:
@@ -266,7 +268,7 @@ jobs:
 
   check_720:
     needs: [prepare, check_360]
-    if: needs.check_360.outputs.status == 'pending'
+    if: ${{ !cancelled() && !failure() && needs.check_360.outputs.status == 'pending' }}
     uses: ./.github/workflows/notary-check.yml
     secrets: *notary
     with:
@@ -277,15 +279,18 @@ jobs:
   verify:
     name: Staple and verify the accepted installer
     needs: [prepare, sign, desktop, check_now, check_3, check_15, check_90, check_360, check_720]
-    if: >-
-      !cancelled() && !failure() && !inputs.check_only &&
-      contains(needs.*.outputs.status, 'accepted')
+    if: ${{ !cancelled() && !failure() && !inputs.check_only && needs.prepare.result == 'success' }}
     runs-on: macos-15
     environment: release
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       RELEASE_SHA: ${{ needs.prepare.outputs.revision }}
     steps:
+      - name: Require an accepted notarization before stapling
+        if: ${{ !contains(needs.*.outputs.status, 'accepted') }}
+        run: |
+          echo "::error::No Apple acceptance was recorded. Check the notarization jobs before retrying."
+          exit 1
       - *checkout
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
