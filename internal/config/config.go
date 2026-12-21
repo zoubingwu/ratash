@@ -1,0 +1,422 @@
+// Package config owns Effective Configuration composition and independent
+// validation of the bytes accepted by the privileged Core service.
+package config
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"unicode/utf8"
+
+	pinned "github.com/zoubingwu/ratash/fixtures/mihomo/v1.19.28"
+	"github.com/zoubingwu/ratash/internal/state"
+	"go.yaml.in/yaml/v3"
+)
+
+type doc = map[string]any
+type Endpoint struct{ Path, Secret string }
+type Config struct {
+	YAML    []byte
+	Rules   []string
+	Order   []string
+	Files   []string
+	Targets map[string]bool
+	Needs   Needs
+}
+type Needs struct{ Country, Site, ASN, GeoIP bool }
+
+var Offline = Needs{Country: true, Site: true}
+var ErrInvalid = errors.New("unsupported or invalid Profile configuration")
+var ErrPath = errors.New("invalid provider path")
+
+type field struct {
+	Kind   string
+	Fields map[string]field
+}
+
+var policy = sync.OnceValue(func() map[string]field {
+	var p struct {
+		Top map[string]field `yaml:"top-level"`
+	}
+	if yaml.Unmarshal(pinned.Policy, &p) != nil || len(p.Top) == 0 {
+		panic("invalid bundled configuration policy")
+	}
+	return p.Top
+})
+
+func parse(data []byte) (doc, error) {
+	if len(data) == 0 || len(data) > 64<<20 || !utf8.Valid(data) {
+		return nil, ErrInvalid
+	}
+	var tree yaml.Node
+	d := yaml.NewDecoder(bytes.NewReader(data))
+	if d.Decode(&tree) != nil || d.Decode(&yaml.Node{}) != io.EOF {
+		return nil, ErrInvalid
+	}
+	if !checkTree(&tree, 0) {
+		return nil, ErrInvalid
+	}
+	var m doc
+	if tree.Decode(&m) != nil || m == nil {
+		return nil, ErrInvalid
+	}
+	return m, nil
+}
+func checkTree(n *yaml.Node, depth int) bool {
+	if depth > 64 {
+		return false
+	}
+	for i, x := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 0 && x.ShortTag() != "!!str" && x.ShortTag() != "!!merge" {
+			return false
+		}
+		if !checkTree(x, depth+1) {
+			return false
+		}
+	}
+	return true
+}
+func strip(m doc, fields map[string]field) error {
+	for k, v := range m {
+		f, ok := fields[strings.ToLower(k)]
+		if !ok {
+			continue
+		}
+		if strings.HasPrefix(f.Kind, "managed-") {
+			delete(m, k)
+			continue
+		}
+		if k != strings.ToLower(k) {
+			return ErrInvalid
+		}
+		if f.Kind == "mapping" {
+			child, ok := v.(doc)
+			if !ok {
+				return ErrInvalid
+			}
+			if err := strip(child, f.Fields); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+func value(m doc, k string) string { s, _ := m[k].(string); return s }
+func list(v any) ([]string, error) {
+	if v == nil {
+		return []string{}, nil
+	}
+	a, ok := v.([]any)
+	if !ok {
+		return nil, ErrInvalid
+	}
+	out := make([]string, len(a))
+	for i, x := range a {
+		var ok bool
+		if out[i], ok = x.(string); !ok {
+			return nil, ErrInvalid
+		}
+	}
+	return out, nil
+}
+func records(v any) ([]doc, error) {
+	if v == nil {
+		return nil, nil
+	}
+	a, ok := v.([]any)
+	if !ok {
+		return nil, ErrInvalid
+	}
+	out := make([]doc, len(a))
+	for i, x := range a {
+		m, ok := x.(doc)
+		if !ok || value(m, "name") == "" || value(m, "type") == "" {
+			return nil, ErrInvalid
+		}
+		out[i] = m
+	}
+	return out, nil
+}
+func ValidPath(path string) bool {
+	if !filepath.IsLocal(path) || strings.ContainsAny(path, "\\:\x00") || filepath.ToSlash(filepath.Clean(path)) != path || path == "." {
+		return false
+	}
+	first, _, _ := strings.Cut(strings.ToLower(path), "/")
+	switch first {
+	case "config.yaml", "ratash-mihomo", "ratash-mihomo.exe", "country.mmdb", "asn.mmdb", "geoip.dat", "geosite.dat", "cache.db", "manifest.json":
+		return false
+	}
+	return true
+}
+func providers(m doc, kind string, c *Config) (doc, error) {
+	raw := m[kind+"-providers"]
+	if raw == nil {
+		return nil, nil
+	}
+	providers, ok := raw.(doc)
+	if !ok {
+		return nil, ErrInvalid
+	}
+	for name, r := range providers {
+		item, ok := r.(doc)
+		if !ok || name == "" {
+			return nil, ErrInvalid
+		}
+		switch value(item, "type") {
+		case "file":
+			path := strings.TrimPrefix(value(item, "path"), "./")
+			if !ValidPath(path) {
+				return nil, ErrPath
+			}
+			item["path"] = path
+			c.Files = append(c.Files, path)
+		case "http":
+			address := value(item, "url")
+			if !state.ValidURL(address) {
+				return nil, ErrInvalid
+			}
+			item["path"] = fmt.Sprintf("providers/%s/%x.yaml", kind, sha256.Sum256([]byte(kind+"\x00"+name+"\x00"+address)))
+		case "inline":
+			delete(item, "path")
+			if item["payload"] == nil {
+				return nil, ErrInvalid
+			}
+			if kind == "proxy" {
+				if _, err := records(item["payload"]); err != nil {
+					return nil, err
+				}
+			} else if _, err := list(item["payload"]); err != nil {
+				return nil, err
+			}
+		default:
+			return nil, ErrInvalid
+		}
+	}
+	return providers, nil
+}
+func (c *Config) validate(m doc) error {
+	known := map[string]bool{}
+	for _, name := range strings.Fields("COMPATIBLE DIRECT PASS PASS-RULE REJECT REJECT-DROP") {
+		known[name] = true
+	}
+	proxies, e := records(m["proxies"])
+	if e != nil {
+		return e
+	}
+	groups, e := records(m["proxy-groups"])
+	if e != nil {
+		return e
+	}
+	for _, p := range proxies {
+		name := value(p, "name")
+		if known[name] || name == "GLOBAL" {
+			return ErrInvalid
+		}
+		known[name] = true
+	}
+	for _, g := range groups {
+		name := value(g, "name")
+		if known[name] {
+			return ErrInvalid
+		}
+		known[name] = true
+		c.Order = append(c.Order, name)
+	}
+	known["GLOBAL"] = true
+	c.Targets = known
+	sources, e := providers(m, "proxy", c)
+	if e != nil {
+		return e
+	}
+	rules, e := providers(m, "rule", c)
+	if e != nil {
+		return e
+	}
+	slices.Sort(c.Files)
+	c.Files = slices.Compact(c.Files)
+	for _, g := range groups {
+		ns, e := list(g["proxies"])
+		if e != nil {
+			return e
+		}
+		for _, n := range ns {
+			if !known[n] {
+				return ErrTarget
+			}
+		}
+		uses, e := list(g["use"])
+		if e != nil {
+			return e
+		}
+		for _, n := range uses {
+			if sources[n] == nil {
+				return ErrTarget
+			}
+		}
+	}
+	sub, ok := m["sub-rules"].(doc)
+	if !ok && m["sub-rules"] != nil {
+		return ErrInvalid
+	}
+	check := func(items []string) error {
+		for i, text := range items {
+			rule, e := ParseRule(i, text)
+			if e != nil {
+				return e
+			}
+			if rule.Kind == "SUB-RULE" {
+				if sub[rule.Target] == nil {
+					return ErrTarget
+				}
+			} else if !known[rule.Target] {
+				return ErrTarget
+			}
+			if rule.Kind == "RULE-SET" && rules[*rule.Payload] == nil {
+				return ErrTarget
+			}
+		}
+		return nil
+	}
+	for _, raw := range sub {
+		rows, e := list(raw)
+		if e != nil {
+			return e
+		}
+		if e = check(rows); e != nil {
+			return e
+		}
+	}
+	return check(c.Rules)
+}
+
+func Compile(raw []byte, rules []string, ep Endpoint) (*Config, error) {
+	m, e := parse(raw)
+	if e != nil {
+		return nil, e
+	}
+	profileRules, e := list(m["rules"])
+	if e != nil {
+		return nil, e
+	}
+	if rules == nil {
+		rules = profileRules
+	}
+	if len(rules) > 20000 || ep.Path == "" || ep.Secret == "" {
+		return nil, ErrInvalid
+	}
+	if e = strip(m, policy()); e != nil {
+		return nil, e
+	}
+	if ntp, ok := m["ntp"].(doc); ok {
+		delete(ntp, "write-to-system")
+	}
+	c := &Config{Rules: rules}
+	if e = c.validate(m); e != nil {
+		return nil, e
+	}
+	controller := "external-controller-unix"
+	if runtime.GOOS == "windows" {
+		controller = "external-controller-pipe"
+	}
+	m[controller] = ep.Path
+	m["secret"] = ep.Secret
+	m["mode"] = "rule"
+	m["rules"] = rules
+	m["allow-lan"] = false
+	m["ipv6"] = true
+	m["geo-auto-update"] = false
+	urls := doc{}
+	for _, key := range []string{"geoip", "mmdb", "asn", "geosite"} {
+		urls[key] = "disabled://ratash"
+	}
+	m["geox-url"] = urls
+	m["tun"] = doc{"enable": true, "stack": "gvisor", "auto-route": true, "strict-route": false, "auto-detect-interface": true, "dns-hijack": []string{"any:53"}}
+	dns, _ := m["dns"].(doc)
+	if dns == nil {
+		dns = doc{}
+		m["dns"] = dns
+	}
+	maps.Copy(dns, doc{"enable": true, "ipv6": true, "fallback": []string{}, "enhanced-mode": "fake-ip", "fake-ip-range": "198.18.0.1/16", "fake-ip-range6": "fdfe:dcba:9876::1/64", "fake-ip-filter-mode": "blacklist", "fake-ip-filter": []string{"*.lan", "*.local", "*.arpa", "time.*.com", "ntp.*.com", "+.market.xiaomi.com", "localhost.ptlogin2.qq.com", "*.msftncsi.com", "www.msftconnecttest.com"}})
+	m["sniffer"] = doc{"enable": true, "force-dns-mapping": true, "parse-pure-ip": true, "override-destination": true, "sniff": doc{"HTTP": doc{"ports": []any{80, "8080-8880"}, "override-destination": true}, "TLS": doc{"ports": []int{443, 8443}}, "QUIC": doc{"ports": []int{443, 8443}}}}
+	c.Needs = geoNeeds(m)
+	c.YAML, e = yaml.Marshal(m)
+	if e != nil || len(c.YAML) > 64<<20 {
+		return nil, ErrInvalid
+	}
+	return c, nil
+}
+
+// Verify independently recompiles the received bytes using the service-owned
+// controller and secret. Only this canonical representation may reach the Core.
+func Verify(raw []byte, ep Endpoint) (*Config, error) {
+	c, e := Compile(raw, nil, ep)
+	if e != nil || !bytes.Equal(c.YAML, raw) {
+		return nil, ErrInvalid
+	}
+	return c, nil
+}
+func geoNeeds(m doc) Needs {
+	var n Needs
+	dat, _ := m["geodata-mode"].(bool)
+	ip := func() {
+		if dat {
+			n.GeoIP = true
+		} else {
+			n.Country = true
+		}
+	}
+	var scan func(any)
+	scan = func(v any) {
+		switch v := v.(type) {
+		case string:
+			for part := range strings.SplitSeq(v, "(") {
+				i := strings.IndexAny(part, ",:")
+				if i < 0 {
+					continue
+				}
+				switch strings.ToUpper(strings.TrimSpace(part[:i])) {
+				case "IP-ASN", "SRC-IP-ASN":
+					n.ASN = true
+				case "GEOIP", "SRC-GEOIP":
+					ip()
+				case "GEOSITE":
+					n.Site = true
+				}
+			}
+		case []string:
+			for _, s := range v {
+				scan(s)
+			}
+		case []any:
+			for _, s := range v {
+				scan(s)
+			}
+		case doc:
+			for k, s := range v {
+				scan(k)
+				scan(s)
+			}
+		}
+	}
+	for _, k := range []string{"rules", "sub-rules", "rule-providers", "dns", "sniffer", "tun", "hosts"} {
+		scan(m[k])
+	}
+	providers, _ := m["rule-providers"].(doc)
+	for _, v := range providers {
+		p, _ := v.(doc)
+		if p["behavior"] == "classical" && p["type"] != "inline" {
+			n.ASN = true
+			n.Site = true
+			ip()
+		}
+	}
+	return n
+}

@@ -1,0 +1,217 @@
+package mihomo
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+var errInvalid = errors.New("invalid Mihomo response")
+var ErrUnavailable = errors.New("Mihomo is unavailable")
+
+type Client struct {
+	token  string
+	http   *http.Client
+	socket websocket.Dialer
+}
+
+func New(path, secret string) *Client {
+	conn := func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx, path) }
+	tr := &http.Transport{DialContext: conn, MaxIdleConnsPerHost: 32, MaxConnsPerHost: 40, IdleConnTimeout: 30 * time.Second, MaxResponseHeaderBytes: 64 << 10, DisableCompression: true}
+	return &Client{secret, &http.Client{Transport: tr, Timeout: 7 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, websocket.Dialer{NetDialContext: conn, HandshakeTimeout: 5 * time.Second}}
+}
+func (c *Client) Close() { c.http.CloseIdleConnections() }
+func (c *Client) request(ctx context.Context, path string, body []byte, output any) error {
+	if c.token == "" {
+		return ErrUnavailable
+	}
+	method := http.MethodGet
+	if body != nil {
+		method = http.MethodPut
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://localhost"+path, bytes.NewReader(body))
+	if err != nil {
+		return errInvalid
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return ErrUnavailable
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 500 {
+		return ErrUnavailable
+	}
+	if output == nil && resp.StatusCode == 204 {
+		return nil
+	}
+	mediatype, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if resp.StatusCode != 200 || mediatype != "application/json" || output == nil {
+		return errInvalid
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, (64<<20)+1))
+	if err != nil || len(data) > 64<<20 || json.Unmarshal(data, output) != nil {
+		return errInvalid
+	}
+	return nil
+}
+func (c *Client) Ready(ctx context.Context) error {
+	var v struct {
+		Meta    bool
+		Version string
+	}
+	if err := c.request(ctx, "/version", nil, &v); err != nil {
+		return err
+	}
+	if !v.Meta || strings.TrimPrefix(v.Version, "v") != "1.19.28" {
+		return errInvalid
+	}
+	return nil
+}
+func (c *Client) Catalog(ctx context.Context, order []string, generation uint64) (*Catalog, error) {
+	var p proxies
+	var ext providers
+	if err := c.request(ctx, "/proxies", nil, &p); err != nil {
+		return nil, err
+	}
+	if err := c.request(ctx, "/providers/proxies", nil, &ext); err != nil && !errors.Is(err, ErrUnavailable) {
+		return nil, err
+	}
+	return project(p, ext, order, generation)
+}
+func (c *Client) Select(ctx context.Context, group, name string) error {
+	if group == "" || name == "" {
+		return errInvalid
+	}
+	body, _ := json.Marshal(map[string]string{"name": name})
+	return c.request(ctx, "/proxies/"+url.PathEscape(group)+"/", body, nil)
+}
+func (c *Client) Probe(ctx context.Context, n Node) (uint64, error) {
+	path := "/proxies/" + url.PathEscape(n.Name) + "/delay"
+	if n.Source != nil && n.Source.Kind == "provider" {
+		path = "/providers/proxies/" + url.PathEscape(n.Source.Provider) + "/" + url.PathEscape(n.Name) + "/healthcheck"
+	}
+	var result struct{ Delay *uint64 }
+	err := c.request(ctx, path+"?url=https%3A%2F%2Fwww.gstatic.com%2Fgenerate_204&timeout=5000", nil, &result)
+	if err != nil {
+		return 0, err
+	}
+	if result.Delay == nil {
+		return 0, errInvalid
+	}
+	return *result.Delay, nil
+}
+
+// Subscribe opens one generation-scoped stream. Closing the owning context
+// interrupts an idle reader, including a log stream with no pending messages.
+func (c *Client) Subscribe(ctx context.Context, kind string, receive func([]byte) error) error {
+	path := "/" + kind
+	switch kind {
+	case "logs":
+		path += "?level=debug"
+	case "traffic", "connections":
+	default:
+		return errInvalid
+	}
+	socket, resp, err := c.socket.DialContext(ctx, "ws://localhost"+path, http.Header{"Authorization": {"Bearer " + c.token}})
+	if resp != nil {
+		resp.Body.Close()
+	}
+	if err != nil {
+		return ErrUnavailable
+	}
+	defer socket.Close()
+	cancel := context.AfterFunc(ctx, func() { socket.Close() })
+	defer cancel()
+	socket.SetReadLimit(16 << 20)
+	for {
+		if kind != "logs" {
+			socket.SetReadDeadline(time.Now().Add(10 * time.Second))
+		}
+		message, b, err := socket.ReadMessage()
+		if err != nil {
+			return ErrUnavailable
+		}
+		if message != websocket.TextMessage || receive(b) != nil {
+			return errInvalid
+		}
+	}
+}
+
+type Connection struct {
+	ID      string   `json:"id"`
+	Network string   `json:"network"`
+	Host    *string  `json:"host"`
+	IP      *string  `json:"destination_ip"`
+	Port    *string  `json:"destination_port"`
+	Chains  []string `json:"chains"`
+	Rule    string   `json:"rule"`
+	Payload *string  `json:"rule_payload"`
+	Up      uint64   `json:"upload_bytes"`
+	Down    uint64   `json:"download_bytes"`
+}
+type Connections struct {
+	Count                      int
+	UploadTotal, DownloadTotal uint64
+	Memory                     *uint64
+	Rows                       []Connection
+}
+
+func bounded(s string) string {
+	if len(s) > 512 {
+		return strings.ToValidUTF8(s[:512], "")
+	}
+	return s
+}
+func optional(s string) *string {
+	if s == "" {
+		return nil
+	}
+	s = bounded(s)
+	return &s
+}
+func DecodeConnections(frame []byte) (Connections, error) {
+	var snap struct {
+		UploadTotal, DownloadTotal uint64
+		Memory                     *uint64
+		Connections                []json.RawMessage
+	}
+	if json.Unmarshal(frame, &snap) != nil {
+		return Connections{}, errInvalid
+	}
+	result := Connections{Count: len(snap.Connections), UploadTotal: snap.UploadTotal, DownloadTotal: snap.DownloadTotal, Memory: snap.Memory, Rows: make([]Connection, 0, min(256, len(snap.Connections)))}
+	for _, raw := range snap.Connections[:cap(result.Rows)] {
+		var r struct {
+			ID, Rule, RulePayload string
+			Upload, Download      uint64
+			Chains                []string
+			Metadata              struct{ Network, Host, SniffHost, DestinationIP, DestinationPort string }
+		}
+		if json.Unmarshal(raw, &r) != nil {
+			return Connections{}, errInvalid
+		}
+		m := r.Metadata
+		if m.Host == "" {
+			m.Host = m.SniffHost
+		}
+		chain := make([]string, min(16, len(r.Chains)))
+		for i := range chain {
+			chain[i] = bounded(r.Chains[i])
+		}
+		result.Rows = append(result.Rows, Connection{bounded(r.ID), bounded(m.Network), optional(m.Host), optional(m.DestinationIP), optional(m.DestinationPort), chain, bounded(r.Rule), optional(r.RulePayload), r.Upload, r.Download})
+	}
+	return result, nil
+}
