@@ -9,6 +9,5 @@
       "roots": ["Hona5qFUoZ13CEk2amKqDozzdaQLWZJ9/n7OeaHUxn8="]
     }
   },
-  "macos": { "activationPolicy": "accessory" },
   "dependencies": { "ratash-native": { "path": "ext/ratash-native" } }
 }
