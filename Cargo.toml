@@ -51,6 +51,7 @@ nix = { version = "0.31.3", features = ["fs", "poll", "signal", "socket", "user"
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10.1"
 proc_pidinfo = "0.1.4"
+ratash-macos = { path = "platform/macos" }
 rustix = { version = "1.1.6", features = ["fs"] }
 security-framework = "3.7"
 

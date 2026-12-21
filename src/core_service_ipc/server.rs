@@ -679,6 +679,11 @@ fn handle_connection(
         );
         return;
     }
+    #[cfg(target_os = "macos")]
+    let staged = matches!(
+        request.operation,
+        WireOperation::ApplyCandidate(_) | WireOperation::GeoData(_)
+    );
     let response = match dispatch(
         context,
         &connection.peer,
@@ -690,6 +695,10 @@ fn handle_connection(
         Err(error) => WireResponse::failure(request.request_id, error.kind),
     };
     write_response(&mut stream, response);
+    #[cfg(target_os = "macos")]
+    if staged {
+        ratash_macos::release_unused_memory();
+    }
 }
 
 fn dispatch(

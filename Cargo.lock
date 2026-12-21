@@ -1116,6 +1116,7 @@ dependencies = [
  "nix",
  "percent-encoding",
  "proc_pidinfo",
+ "ratash-macos",
  "ratash-windows",
  "reqwest",
  "rustix",
@@ -1132,6 +1133,10 @@ dependencies = [
  "uuid",
  "windows-service",
 ]
+
+[[package]]
+name = "ratash-macos"
+version = "0.1.0"
 
 [[package]]
 name = "ratash-windows"

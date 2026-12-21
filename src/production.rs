@@ -1475,6 +1475,12 @@ fn status_loop(dependencies: ObserverDependencies, shutdown: Arc<WakeSignal>) {
             }
             if let Some(next) = published {
                 status_sequence = next;
+                #[cfg(target_os = "macos")]
+                if previous_status.as_ref().and_then(|s| s.runtime_generation)
+                    != status.runtime_generation
+                {
+                    ratash_macos::release_unused_memory();
+                }
                 previous_status = Some(status);
             }
         }
