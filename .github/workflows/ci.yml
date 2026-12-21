@@ -5,6 +5,7 @@ on:
     paths: &go-paths
       - .github/actions/setup-go/action.yml
       - .github/workflows/ci.yml
+      - .github/workflows/release.yml
       - VERSION
       - version.go
       - go.mod
@@ -12,6 +13,7 @@ on:
       - cmd/**
       - internal/**
       - scripts/benchmark/**
+      - scripts/desktop-feed.*
       - mygo/**
       - packaging/generated/**
       - fixtures/**
@@ -47,6 +49,9 @@ jobs:
           git ls-files -z '*.go' | xargs -0 gofmt -l >"$RUNNER_TEMP/format"
           cat "$RUNNER_TEMP/format"
           test ! -s "$RUNNER_TEMP/format"
+      - name: Compile the desktop update publisher against the pinned MyGo codecs
+        if: runner.os == 'Linux'
+        run: ./scripts/desktop-feed.sh --check
       - name: Test the control plane, command surface and desktop IPC
         run: |
           go test -mod=readonly ./...

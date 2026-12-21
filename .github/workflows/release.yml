@@ -300,7 +300,7 @@ jobs:
         env: *notary
         run: ./scripts/notarize-release-macos.sh finish
       - name: Validate Developer ID, Gatekeeper, architecture and source revision
-        run: ./scripts/verify-release-macos.sh "$VERSION" "$RELEASE_SHA" dist
+        run: ./scripts/verify-release-macos.sh "$VERSION" "$RELEASE_SHA" dist desktop.tar
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ratash-macos-arm64
@@ -352,7 +352,20 @@ jobs:
               --arg sha256 "$(cut -d' ' -f1 "$checksum")" '{name: $name, size: $size, sha256: $sha256}'
           done | jq -es --arg version "$VERSION" --arg native mygo-v1 \
             'select(length == 4) | {version: $version, native: $native, installers: .}' >dist/desktop.json
-      - name: Sign the verified installer manifest
+      - name: Build MyGo archives and verify applicable deltas
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir previous
+          # v0.3.0 has signed installer metadata but no standalone desktops.
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" >latest-release.json
+          if jq -e 'any(.assets[]; .name == "update-darwin-arm64.json")' latest-release.json >/dev/null; then
+            tag=$(jq -er '.tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' latest-release.json)
+            gh release download "$tag" -D previous -p desktop.json -p desktop.json.sig -p 'ratash-desktop-*.tar.gz'
+          fi
+          ./scripts/desktop-feed.sh dist artifacts/ratash-macos-arm64/desktop.tar previous
+      - name: Sign MyGo updates and the verified installer manifest
         working-directory: mygo
         env:
           RATASH_UPDATE_KEY: ${{ secrets.RATASH_UPDATE_KEY || secrets.NSH_UPDATE_KEY }}

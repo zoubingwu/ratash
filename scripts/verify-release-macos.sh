@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-[ "$#" -eq 3 ] || { echo 'usage: verify-release-macos.sh VERSION REVISION DIRECTORY' >&2; exit 2; }
+[ "$#" -eq 3 ] || [ "$#" -eq 4 ] || { echo 'usage: verify-release-macos.sh VERSION REVISION DIRECTORY [APP_TAR]' >&2; exit 2; }
 version=$1
 revision=$2
 work=$(/usr/bin/mktemp -d)
@@ -41,3 +41,7 @@ check_binary "$payload/usr/local/bin/ratash" ratash
 check_binary "$payload/Library/PrivilegedHelperTools/ratash-core-runtime" io.ratash.core-runtime
 check_binary "$payload/Library/Application Support/ratash/bin/ratash-mihomo" mihomo
 /usr/bin/shasum -a 256 "$pkg" >"$pkg.sha256"
+if [ -n "${4:-}" ]; then
+    # Use the signed app from the accepted package as the exact delta base.
+    COPYFILE_DISABLE=1 /usr/bin/tar -cf "$4" -C "$payload/Applications" Ratash.app
+fi
