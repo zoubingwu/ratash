@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -151,5 +152,73 @@ func TestStatusDeltaAndRecovery(t *testing.T) {
 	d.receive(update{status: next})
 	if d.message == "" || d.onConnect != nil {
 		t.Fatal("accepted a draft for the wrong generation")
+	}
+}
+
+type testMeter struct {
+	meterView
+	samples history
+}
+
+func (m *testMeter) show(bool, bool, bool)              {}
+func (m *testMeter) post(_ status, _ int64, h *history) { m.samples = *h }
+
+func TestSidebarReadingsYieldToPollingAndStatusChanges(t *testing.T) {
+	d := testDesktop()
+	m := &testMeter{}
+	d.meter.native = m
+	d.elapsedTimer = time.NewTimer(time.Hour)
+	defer d.elapsedTimer.Stop()
+	d.status.Core.Lifecycle, d.status.Tun.Effective = "ready", true
+	d.status.Traffic.State, d.status.Streams.Traffic = "fresh", "healthy"
+	d.nextRead = time.Now().Add(time.Minute)
+	d.prepareMeter()
+	s := d.status
+	for i := 1; i <= 50; i++ {
+		s.at++
+		s.Count, s.Traffic.Down = i, uint64(i)
+		if !d.meter.publish(t.Context(), s) {
+			t.Fatal("ordinary tick requested a full window frame")
+		}
+	}
+	if m.samples[0].Down != 6 || m.samples[44].Down != 50 {
+		t.Fatal("meter lost or reordered the last 45 samples")
+	}
+	changed := s
+	changed.Generation.Value++
+	if d.meter.publish(t.Context(), changed) {
+		t.Fatal("new generation bypassed the foreground")
+	}
+	d.nextRead = time.Now().Add(-time.Second)
+	d.prepareMeter()
+	if d.status.Count != 50 || d.history != m.samples || d.meter.publish(t.Context(), s) {
+		t.Fatal("the next catalog poll did not see the latest reading")
+	}
+	d.nextRead = time.Now().Add(time.Minute)
+	d.prepareMeter()
+	d.clearWindow()
+	if d.meter.publish(t.Context(), s) || d.history != (history{}) {
+		t.Fatal("a closed window kept its meter")
+	}
+}
+
+func TestProxyPageReuseChecksCorrelationAndLatency(t *testing.T) {
+	frame := func(id, delay int) []byte {
+		return fmt.Appendf(nil, `{"protocol_version":1,"request_id":%d,"data":{"output":"proxy_page","data":{"snapshot_id":7,"nodes":[{"delay_ms":%d}]}}}`, id, delay)
+	}
+	old, err := decodeProxyPage(frame(9, 23), header{1, 9}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same, err := decodeProxyPage(frame(10, 23), header{1, 10}, old)
+	if err != nil || same != old {
+		t.Fatal("unchanged page was decoded again")
+	}
+	if _, err := decodeProxyPage(frame(9, 23), header{1, 11}, old); err != errReply {
+		t.Fatal("uncorrelated page accepted")
+	}
+	next, err := decodeProxyPage(frame(12, 45), header{1, 12}, old)
+	if err != nil || next == old || *next.Nodes[0].Delay != 45 || *old.Nodes[0].Delay != 23 {
+		t.Fatal("snapshot reuse lost a latency update")
 	}
 }

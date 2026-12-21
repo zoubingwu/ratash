@@ -87,7 +87,12 @@ func (d *desktop) settingsPage(c *ui.Context) {
 				d.preference(c, "Show menu bar icon", d.prefs.MenuBar, false, func() { d.prefs.MenuBar = !d.prefs.MenuBar; d.save() })
 			}
 			d.preference(c, "Menu bar speeds", d.prefs.Speed, !d.prefs.MenuBar, func() { d.prefs.Speed = !d.prefs.Speed; d.save() })
-			d.preference(c, "Sidebar traffic", d.prefs.Traffic, false, func() { d.prefs.Traffic = !d.prefs.Traffic; d.history = [45]sample{}; d.save() })
+			d.preference(c, "Sidebar traffic", d.prefs.Traffic, false, func() {
+				d.pauseMeter()
+				d.prefs.Traffic = !d.prefs.Traffic
+				d.history = history{}
+				d.save()
+			})
 		})
 		line(c, "Network", 16, 620, p.ink).Margin(20, 0, 9, 4)
 		surface(ui.Column(c), p).Padding(6, 16).Children(func() { d.network(c) })

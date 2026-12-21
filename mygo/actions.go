@@ -23,6 +23,7 @@ func (d *desktop) run(a action, done func()) {
 		fail("The configuration changed. Close this editor and reopen the rule.")
 		return
 	}
+	d.pauseMeter()
 	window := d.win
 	var draft *choice
 	if a.op == "start" && d.browsing() {
@@ -59,7 +60,7 @@ func (d *desktop) run(a action, done func()) {
 					d.onConnect = draft
 				}
 				d.status = status{}
-				d.history = [45]sample{}
+				d.history = history{}
 				d.link, d.connectError = "connecting", ""
 				if a.op == "stop" {
 					d.link = "stopped"
@@ -89,7 +90,9 @@ func (d *desktop) selectNode(g group, n node, generation uint64) {
 		if c := d.catalog; c != nil && c.owner == key && c.group.ID == g.ID {
 			for i := range c.nodes {
 				if c.nodes[i].ID == n.ID {
-					c.selected = &c.nodes[i]
+					pending := *c
+					pending.selected, pending.pages = &c.nodes[i], nil
+					d.catalog = &pending
 					break
 				}
 			}

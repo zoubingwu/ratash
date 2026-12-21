@@ -97,8 +97,18 @@ func (d *desktop) openWindow() {
 		opts.TitleBarHeight = 48
 	}
 	d.win = mygo.NewWindow(opts)
+	d.meter.native = newMeter(d.win.NativeHandle())
 	d.trimLater()
 	d.win.OnClosed(func() {
+		d.pauseMeter()
+		d.nativeSidebar = false
+		if d.elapsedTimer != nil {
+			d.elapsedTimer.Stop()
+		}
+		if d.meter.native != nil {
+			d.meter.native.close()
+			d.meter.native = nil
+		}
 		d.win = nil
 		if d.quitting {
 			return
@@ -113,10 +123,11 @@ func (d *desktop) openWindow() {
 		d.trimLater()
 	})
 	d.win.OnMinimize(func() {
+		d.pauseMeter()
 		d.minimized = true
 		d.trayOnly.Store(!d.prefs.MenuBar || !d.prefs.Speed)
 		d.cancelRead()
-		d.history = [45]sample{}
+		d.history = history{}
 		if d.tab == connections {
 			d.watch()
 		}

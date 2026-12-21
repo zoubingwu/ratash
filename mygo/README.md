@@ -18,6 +18,8 @@ python3 mygo/build.py darwin/arm64 linux/amd64 linux/arm64 windows/amd64
 
 The Linux outputs under `target/mygo/linux-{amd64,arm64}/` require a graphical desktop and GTK. The Windows output is `target/mygo/windows-amd64/Ratash.exe`. These builds leave the installed application and services alone. They embed the original artwork and platform update helper from a temporary build directory. Production flags omit debug symbols, the inspector, the developer library downloader and the Windows WebView backend.
 
+The macOS build uses cgo for a small AppKit view that draws the sidebar readings and traffic chart. MyGo still controls layout and input. This lets Metal release idle window buffers while the readings stay live. Other platforms draw the same readings in MyGo.
+
 ## Using the desktop
 
 A running Supervisor supplies data over the same V1 IPC interface as the released desktop. Lifecycle operations and Geo data refresh use the installed Ratash CLI. Connecting, disconnecting or adding the first subscription can affect system traffic. Use the isolated fixtures below for development.

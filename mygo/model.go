@@ -79,7 +79,9 @@ type desktop struct {
 	saved                 bool
 	connectError, message string
 	watchCancel           context.CancelFunc
-	history               [45]sample
+	meter                 sidebarMeter
+	nativeSidebar         bool
+	history               history
 	since                 int64
 	pending               action
 	catalog               *catalog
@@ -154,6 +156,7 @@ func (d *desktop) navigate(next tab) {
 		return
 	}
 	full := next == connections || d.tab == connections
+	d.pauseMeter()
 	d.cancelRead()
 	d.tab, d.message, d.viewState = next, "", newView()
 	d.trimLater()
@@ -178,10 +181,11 @@ func (d *desktop) cancelRead() {
 }
 
 func (d *desktop) clearWindow() {
+	d.pauseMeter()
 	d.cancelRead()
 	d.viewState = newView()
 	d.catalog, d.draft, d.onConnect, d.sheet = nil, nil, nil, nil
-	d.history = [45]sample{}
+	d.history = history{}
 	d.art.clear()
 }
 
@@ -189,6 +193,7 @@ func (d *desktop) watch() {
 	if d.client == nil {
 		return
 	}
+	d.pauseMeter()
 	if d.watchCancel != nil {
 		d.watchCancel()
 	}
@@ -206,6 +211,9 @@ func (d *desktop) watch() {
 			return
 		}
 		last = u.status
+		if u.err == nil && !full && d.meter.publish(ctx, u.status) {
+			return
+		}
 		select {
 		case <-d.started:
 		default:
@@ -226,10 +234,17 @@ func (d *desktop) watch() {
 			case <-d.started:
 			}
 		}
-		d.update(func() {
-			if ctx.Err() == nil {
-				d.receive(u)
-				d.syncTray()
+		mygo.RunOnMain(func() {
+			if d.quitting || ctx.Err() != nil {
+				return
+			}
+			onlyReading := u.err == nil && d.canPublishReading() && d.status.sameLayout(u.status)
+			d.receive(u)
+			d.syncTray()
+			if onlyReading {
+				d.prepareMeter()
+			} else {
+				d.redraw()
 			}
 		})
 	})
@@ -246,6 +261,7 @@ type earlyRead struct {
 }
 
 func (d *desktop) receive(u update) {
+	d.pauseMeter()
 	if u.err != nil {
 		if d.onConnect != nil {
 			d.onConnect = nil
@@ -264,7 +280,7 @@ func (d *desktop) receive(u update) {
 				d.connectError = u.err.Error()
 			}
 			d.clearData()
-			d.history = [45]sample{}
+			d.history = history{}
 		}
 		return
 	}
@@ -277,11 +293,10 @@ func (d *desktop) receive(u update) {
 		d.since = s.at
 	}
 	if prev.Supervisor.Session != s.Supervisor.Session {
-		d.history = [45]sample{}
+		d.history = history{}
 	}
 	if d.visible() && d.prefs.Traffic && s.liveTraffic() && prev.at != s.at {
-		copy(d.history[:], d.history[1:])
-		d.history[len(d.history)-1] = s.Traffic
+		d.history.push(s.Traffic)
 	}
 	d.status, d.link, d.saved, d.connectError = s, "live", s.Profile.Value.ID != "", ""
 	d.draft = nil
@@ -309,14 +324,18 @@ func (d *desktop) receive(u update) {
 	}
 	// A live 1 Hz status drives the clock. Arm a separate repaint only if
 	// that sample does not arrive on time.
-	if s.online() && d.win != nil {
+	if s.online() && d.started != nil {
 		if d.elapsedTimer == nil {
 			d.elapsedTimer = time.AfterFunc(1050*time.Millisecond, func() { mygo.RunOnMain(d.redraw) })
 		} else {
 			d.elapsedTimer.Reset(1050 * time.Millisecond)
 		}
 	}
-	d.art.releasePixels()
+	// After two idle seconds Metal drops textures. Retain the two source
+	// images on macOS so the next interaction needs no main-thread decode.
+	if d.meter.native == nil {
+		d.art.releasePixels()
+	}
 	switch d.tab {
 	case connections:
 		d.flows = u.rows
@@ -361,6 +380,10 @@ func (d *desktop) setCatalog(cat *catalog) {
 	d.catalog, d.groupID = cat, cat.group.ID
 	d.sortNodes(false)
 	d.loadScene()
+	d.scheduleNodes(cat)
+}
+
+func (d *desktop) scheduleNodes(cat *catalog) {
 	d.nextRead = time.Now().Add(10 * time.Second)
 	if d.status.Probes.Testing > 0 || time.Now().Before(d.pollUntil) || slices.ContainsFunc(cat.nodes[:min(96, len(cat.nodes))], node.testing) {
 		d.nextRead = time.Now().Add(1600 * time.Millisecond)
@@ -392,6 +415,7 @@ func (d *desktop) loadFrom(early *earlyRead) {
 		}
 	}
 	key, id, t, cursor := d.status.key(), d.groupID, d.tab, d.cursorLog
+	previous := d.catalog
 	go func() {
 		var cat *catalog
 		var data *page
@@ -400,7 +424,7 @@ func (d *desktop) loadFrom(early *earlyRead) {
 		switch t {
 		case proxies:
 			if early == nil {
-				cat, err = d.client.nodes(ctx, key, id)
+				cat, err = d.client.refreshNodes(ctx, key, id, previous)
 			} else {
 				select {
 				case <-ctx.Done():
@@ -416,14 +440,20 @@ func (d *desktop) loadFrom(early *earlyRead) {
 		case logs:
 			batch, err = d.client.logs(ctx, cursor)
 		}
-		d.update(func() {
-			if ctx.Err() != nil {
+		mygo.RunOnMain(func() {
+			if d.quitting || ctx.Err() != nil {
 				return
 			}
 			d.cancelRead()
 			if key != d.status.key() || t != d.tab {
 				return
 			}
+			if err == nil && cat != nil && cat == d.catalog && d.loadError == "" {
+				d.scheduleNodes(cat)
+				d.prepareMeter()
+				return
+			}
+			defer d.redraw()
 			d.nextRead = time.Now().Add(15 * time.Second)
 			if err != nil {
 				d.loadError = err.Error()

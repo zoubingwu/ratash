@@ -20,6 +20,7 @@ func (d *desktop) view(c *ui.Context) {
 	if c.Preferences().ReduceMotion {
 		c.DisableAnimations()
 	}
+	d.prepareMeter()
 	d.palette = p
 	c.SetTheme(theme)
 	background := p.background
@@ -91,7 +92,7 @@ func (d *desktop) nav(c *ui.Context, t tab) {
 		icon(c, symbols[t], 18, symbol)
 		line(c, pages[t], 14, weight, fg).Grow(1).LetterSpacing(-.22)
 		if t == connections && d.status.Streams.Connections == "healthy" {
-			line(c, strconv.Itoa(d.status.Count), 12, 530, p.muted)
+			d.reading(c, countText, strconv.Itoa(d.status.Count), 530, p.muted)
 		}
 	})
 }
@@ -118,7 +119,7 @@ func (d *desktop) sidebar(c *ui.Context) {
 				ui.Column(c).Grow(1).Gap(2).Children(func() {
 					line(c, d.label(), 13.5, 620, p.ink)
 					if on {
-						line(c, elapsed(c.Now().UnixMilli()-d.since), 12, 400, p.muted).FontFeatures("tnum")
+						d.reading(c, clockText, elapsed(c.Now().UnixMilli()-d.since), 400, p.muted)
 						if d.visible() && c.Now().UnixMilli()-d.status.at >= 1000 {
 							c.After(1050 * time.Millisecond)
 						}
@@ -158,27 +159,24 @@ func (d *desktop) activity(c *ui.Context) {
 		ui.Box(c).Height(50).MarginBottom(3).Draw(d.graph)
 		for _, down := range []bool{true, false} {
 			row(c, 6).Children(func() {
-				label, glyph, color, value := "Up", "upload", p.cyan, d.status.Traffic.Up
+				label, glyph, color, slot := "Up", "upload", p.cyan, upText
 				if down {
-					label, glyph, color, value = "Down", "download", p.primary, d.status.Traffic.Down
+					label, glyph, color, slot = "Down", "download", p.primary, downText
 				}
 				icon(c, glyph, 15, color)
 				line(c, label, 12, 400, p.secondary).Grow(1)
-				rate := "—"
-				if d.status.liveTraffic() {
-					rate = bytesText(value) + "/s"
-				}
-				line(c, rate, 12, 560, p.ink).FontFeatures("tnum")
+				d.reading(c, slot, rate(d.status, down), 560, p.ink)
 			})
 		}
 	})
 }
 
 func (d *desktop) graph(p *ui.Painter, r ui.Rect) {
-	peak := uint64(1024)
-	for _, s := range d.history {
-		peak = max(peak, s.Up, s.Down)
+	if d.nativeSidebar {
+		d.meter.native.place(chart, r, d.palette.cyan, d.palette.primary)
+		return
 	}
+	peak := d.history.peak()
 	w, h := r.W-6, r.H-4
 	for _, down := range []bool{true, false} {
 		color := d.palette.cyan

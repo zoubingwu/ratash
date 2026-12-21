@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -67,9 +71,11 @@ type catalog struct {
 	groups   []group
 	nodes    []node
 	selected *node
+	pages    []nodePage
 }
 
 type nodePage struct {
+	digest       [sha256.Size]byte
 	Snapshot     uint64 `json:"snapshot_id"`
 	Group        group
 	GroupsTotal  int `json:"groups_total"`
@@ -123,13 +129,61 @@ func getPage[T any](ctx context.Context, cl *client, kind string, params fields,
 	return r.Data, nil
 }
 
+// Snapshot IDs cover membership but omit live probe results. Check every
+// page, including its observations. Only reuse a validated page when the
+// current request header matches and the entire remaining frame is identical.
+func (cl *client) proxyPage(ctx context.Context, params fields, buf *[]byte, old *nodePage) (*nodePage, error) {
+	p, err := cl.open(ctx, "proxy_list_page", params, 15*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer p.close()
+	frame, err := p.frame(buf)
+	if err != nil {
+		return nil, err
+	}
+	return decodeProxyPage(frame, p.header, old)
+}
+
+func decodeProxyPage(frame []byte, want header, old *nodePage) (*nodePage, error) {
+	var digest [sha256.Size]byte
+	prefix := strconv.AppendUint([]byte(`{"protocol_version":1,"request_id":`), want.ID, 10)
+	if body, ok := bytes.CutPrefix(frame, append(prefix, ',')); ok {
+		digest = sha256.Sum256(body)
+		if old != nil && old.digest == digest {
+			return old, nil
+		}
+	}
+	var r response[output[nodePage]]
+	if json.Unmarshal(frame, &r) != nil || r.header != want {
+		return nil, errReply
+	}
+	if r.Error != nil {
+		return nil, r.Error
+	}
+	if r.Data.Output != "proxy_page" || r.Data.Data == nil {
+		return nil, errReply
+	}
+	r.Data.Data.digest = digest
+	return r.Data.Data, nil
+}
+
 func (cl *client) nodes(ctx context.Context, key scope, id string) (*catalog, error) {
+	return cl.refreshNodes(ctx, key, id, nil)
+}
+
+func (cl *client) refreshNodes(ctx context.Context, key scope, id string, previous *catalog) (*catalog, error) {
 	var buf []byte
-	var snap uint64
-	c := &catalog{owner: key}
-	for {
-		g, n := len(c.groups), len(c.nodes)
-		p, err := getPage[nodePage](ctx, cl, "proxy", fields{"group": id, "groups_offset": g, "nodes_offset": n}, &buf)
+	var pages []nodePage
+	reuse := previous != nil && previous.owner == key && previous.group.ID == id
+	unchanged := reuse
+	for g, n := 0, 0; ; {
+		i := len(pages)
+		var old *nodePage
+		if reuse && i < len(previous.pages) {
+			old = &previous.pages[i]
+		}
+		p, err := cl.proxyPage(ctx, fields{"group": id, "groups_offset": g, "nodes_offset": n}, &buf, old)
 		if err != nil {
 			return nil, err
 		}
@@ -137,20 +191,40 @@ func (cl *client) nodes(ctx context.Context, key scope, id string) (*catalog, er
 			!validPage(g, p.GroupsTotal, len(p.Groups), 10000) || !validPage(n, p.NodesTotal, len(p.Nodes), 10000) {
 			return nil, errReply
 		}
-		if g+n == 0 {
-			c.groups = make([]group, 0, p.GroupsTotal)
-			c.nodes = make([]node, 0, p.NodesTotal)
-			c.group, snap = p.Group, p.Snapshot
-		} else if snap != p.Snapshot || cap(c.nodes) != p.NodesTotal || cap(c.groups) != p.GroupsTotal || !sameGroup(c.group, p.Group) {
-			return nil, errReply
+		if i == 0 {
+			pages = make([]nodePage, 0, (max(p.GroupsTotal, p.NodesTotal)+127)/128)
+		} else {
+			first := &pages[0]
+			if first.Snapshot != p.Snapshot || first.NodesTotal != p.NodesTotal || first.GroupsTotal != p.GroupsTotal || !sameGroup(first.Group, p.Group) {
+				return nil, errReply
+			}
 		}
-		c.groups = append(c.groups, p.Groups...)
-		c.nodes = append(c.nodes, p.Nodes...)
-		if len(c.groups) == p.GroupsTotal && len(c.nodes) == p.NodesTotal {
+		unchanged = unchanged && p == old
+		pages = append(pages, *p)
+		g += len(p.Groups)
+		n += len(p.Nodes)
+		if g == p.GroupsTotal && n == p.NodesTotal {
 			break
 		}
 	}
-	c.groups = slices.DeleteFunc(c.groups, func(g group) bool { return g.Name == "GLOBAL" })
+	if unchanged {
+		return previous, nil
+	}
+	first := &pages[0]
+	c := &catalog{
+		owner: key, group: first.Group, pages: pages,
+		groups: make([]group, 0, first.GroupsTotal), nodes: make([]node, first.NodesTotal),
+	}
+	for i := range pages {
+		p := &pages[i]
+		for _, g := range p.Groups {
+			if g.Name != "GLOBAL" {
+				c.groups = append(c.groups, g)
+			}
+		}
+		copy(c.nodes[p.NodesOffset:], p.Nodes)
+		p.Nodes = c.nodes[p.NodesOffset : p.NodesOffset+len(p.Nodes)]
+	}
 	for i := range c.nodes {
 		if c.nodes[i].Selected {
 			c.selected = &c.nodes[i]

@@ -58,6 +58,9 @@ def build(target, work):
     for src in [HERE / "go.mod", HERE / "go.sum", *HERE.glob("*.go")]:
         if not src.name.endswith("_test.go"):
             shutil.copyfile(src, work / src.name)
+    if system == "darwin":
+        for src in HERE.glob("*_darwin.[hm]"):
+            shutil.copyfile(src, work / src.name)
     shutil.copytree(ROOT / "gui/assets", work / "assets")
     helper = "ext/ratash-native/src/update." + ("ps1" if system == "windows" else "sh")
     (work / helper).parent.mkdir(parents=True)
@@ -66,13 +69,17 @@ def build(target, work):
         'package main\nimport "embed"\n//go:embed assets ' + helper + '\nvar resources embed.FS\n'
     )
     flags = f"-s -w -buildid= -X main.version={VERSION}"
-    flags += " -X github.com/egoist/mygo.packageIdentifier=io.ratash.desktop.mygo"
+    flags += " -X github.com/egoist/mygo.production=1 -X github.com/egoist/mygo.packageIdentifier=io.ratash.desktop.mygo"
     if system == "windows":
         flags += " -H=windowsgui"
+    env = dict(os.environ, GOOS=system, GOARCH=arch, CGO_ENABLED="0", GOWORK="off")
+    if system == "darwin":
+        env.update(CGO_ENABLED="1", MACOSX_DEPLOYMENT_TARGET="14.0")
+        for option in ("CGO_CFLAGS", "CGO_LDFLAGS"):
+            env[option] = env.get(option, "-O2 -g") + " -mmacosx-version-min=14.0"
     subprocess.run(["go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
-                    "-tags=mygo_nowebview,mygo_noinspector,mygo_nodownload", "-ldflags", flags, "-o", dest, "."],
-                   cwd=work, check=True,
-                   env=dict(os.environ, GOOS=system, GOARCH=arch, CGO_ENABLED="0", GOWORK="off"))
+                    "-tags=mygo_nowebview,mygo_noinspector,mygo_nodownload,netgo", "-ldflags", flags, "-o", dest, "."],
+                   cwd=work, check=True, env=env)
     if system == "darwin":
         mac_bundle(app, work)
     print(dest, dest.stat().st_size, "bytes", flush=True)

@@ -137,21 +137,29 @@ func (cl *client) open(ctx context.Context, op string, payload any, timeout time
 }
 
 // One buffer per in-flight read. A paginated read reuses it across requests.
-func (p *packet) read(buf *[]byte, dst any) error {
+func (p *packet) frame(buf *[]byte) ([]byte, error) {
 	var size [4]byte
 	if _, err := io.ReadFull(p, size[:]); err != nil {
-		return errContact
+		return nil, errContact
 	}
 	n := int(binary.BigEndian.Uint32(size[:]))
 	if n == 0 || n > 132<<20 {
-		return errReply
+		return nil, errReply
 	}
 	if cap(*buf) < n {
 		*buf = make([]byte, n, n+n/8)
 	}
 	frame := (*buf)[:n]
 	if _, err := io.ReadFull(p, frame); err != nil {
-		return errContact
+		return nil, errContact
+	}
+	return frame, nil
+}
+
+func (p *packet) read(buf *[]byte, dst any) error {
+	frame, err := p.frame(buf)
+	if err != nil {
+		return err
 	}
 	if json.Unmarshal(frame, dst) != nil {
 		return errReply
