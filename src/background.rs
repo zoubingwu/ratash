@@ -272,9 +272,7 @@ impl BackgroundRuntime {
             Arc::clone(&core),
         );
         let (refresh_sender, refresh_receiver) = sync_channel(PROFILE_REFRESH_CONCURRENCY);
-        let (probe_sender, probe_receiver) = sync_channel(PROBE_WORKER_COUNT);
         let refresh_receiver = Arc::new(Mutex::new(refresh_receiver));
-        let probe_receiver = Arc::new(Mutex::new(probe_receiver));
 
         for worker in 0..PROFILE_REFRESH_CONCURRENCY {
             let application = Arc::clone(&application);
@@ -286,19 +284,6 @@ impl BackgroundRuntime {
                 move || refresh_worker(application, receiver, shutdown),
             )?;
         }
-        for worker in 0..PROBE_WORKER_COUNT {
-            let application = Arc::clone(&application);
-            let core = Arc::clone(&core);
-            let clock = Arc::clone(&clock);
-            let receiver = Arc::clone(&probe_receiver);
-            let shutdown = Arc::clone(&shutdown);
-            spawn_owned(
-                start_guard.threads_mut(),
-                format!("ratash-probe-{worker}"),
-                move || probe_worker(application, core, clock, receiver, shutdown),
-            )?;
-        }
-
         spawn_traffic_thread(
             start_guard.threads_mut(),
             Arc::clone(&application),
@@ -324,6 +309,16 @@ impl BackgroundRuntime {
             timing,
         )?;
 
+        let probes = ProbePool {
+            runtime: tokio::runtime::Builder::new_current_thread()
+                .thread_name("ratash-probe")
+                .max_blocking_threads(PROBE_WORKER_COUNT)
+                .thread_keep_alive(Duration::from_secs(3))
+                .build()?,
+            tasks: tokio::task::JoinSet::new(),
+            core: Arc::clone(&core),
+            clock,
+        };
         let owner_application = Arc::clone(&application);
         let owner_shutdown = Arc::clone(&shutdown);
         spawn_owned(
@@ -333,7 +328,7 @@ impl BackgroundRuntime {
                 scheduler_owner(
                     owner_application,
                     refresh_sender,
-                    probe_sender,
+                    probes,
                     owner_shutdown,
                     timing.scheduler_interval,
                 );
@@ -450,7 +445,7 @@ fn spawn_owned(
 fn scheduler_owner(
     application: Arc<dyn BackgroundApplication>,
     refresh_sender: SyncSender<RefreshTask>,
-    probe_sender: SyncSender<ScheduledProbe>,
+    mut probes: ProbePool,
     shutdown: Arc<ShutdownSignal>,
     interval: Duration,
 ) {
@@ -462,9 +457,7 @@ fn scheduler_owner(
         if !dispatch_refreshes(application.as_ref(), &refresh_sender) {
             return;
         }
-        if !dispatch_probes(application.as_ref(), &probe_sender) {
-            return;
-        }
+        probes.dispatch(&application, &shutdown);
         if shutdown.wait(interval) {
             return;
         }
@@ -476,21 +469,6 @@ fn dispatch_refreshes(
     sender: &SyncSender<RefreshTask>,
 ) -> bool {
     let Ok(tasks) = application.take_due_refreshes() else {
-        return true;
-    };
-    for task in tasks {
-        if sender.send(task).is_err() {
-            return false;
-        }
-    }
-    true
-}
-
-fn dispatch_probes(
-    application: &dyn BackgroundApplication,
-    sender: &SyncSender<ScheduledProbe>,
-) -> bool {
-    let Ok(tasks) = application.take_due_probes() else {
         return true;
     };
     for task in tasks {
@@ -514,26 +492,61 @@ fn refresh_worker(
     }
 }
 
-fn probe_worker(
-    application: Arc<dyn BackgroundApplication>,
+// Blocking Mihomo requests need parallel workers only while a batch is due.
+// The scheduler owns the runtime so shutdown joins its workers after cancellation.
+struct ProbePool {
+    runtime: tokio::runtime::Runtime,
+    tasks: tokio::task::JoinSet<()>,
     core: Arc<dyn BackgroundCorePort>,
     clock: Arc<dyn Clock>,
-    receiver: Arc<Mutex<Receiver<ScheduledProbe>>>,
-    shutdown: Arc<ShutdownSignal>,
-) {
-    while let Some(scheduled) = receive(&receiver) {
-        if shutdown.is_requested() {
+}
+
+impl ProbePool {
+    fn dispatch(
+        &mut self,
+        application: &Arc<dyn BackgroundApplication>,
+        shutdown: &Arc<ShutdownSignal>,
+    ) {
+        while let Some(result) = self.tasks.try_join_next() {
+            if let Err(error) = result {
+                tracing::error!(%error, "Delay Probe worker stopped");
+            }
+        }
+        // Old generations can still be draining. Keep the same bound as the
+        // previous worker queue: one running batch plus one waiting batch.
+        if self.tasks.len() >= PROBE_WORKER_COUNT {
             return;
         }
-        let outcome = execute_probe(application.as_ref(), core.as_ref(), &scheduled);
-        if shutdown.is_requested() {
+        let Ok(tasks) = application.take_due_probes() else {
+            return;
+        };
+        if tasks.is_empty() {
             return;
         }
-        let _ = application.complete_probe(ProbeCompletion {
-            task: scheduled.task,
-            outcome,
-            completed_at_unix_ms: clock.now_unix_ms(),
-        });
+        let managed = application.managed_core().ok().flatten().map(Arc::new);
+        for scheduled in tasks {
+            let application = Arc::clone(application);
+            let shutdown = Arc::clone(shutdown);
+            let core = Arc::clone(&self.core);
+            let clock = Arc::clone(&self.clock);
+            let managed = managed.clone();
+            self.tasks.spawn_blocking_on(
+                move || {
+                    if shutdown.is_requested() {
+                        return;
+                    }
+                    let outcome = execute_probe(managed.as_deref(), core.as_ref(), &scheduled);
+                    if !shutdown.is_requested() {
+                        let _ = application.complete_probe(ProbeCompletion {
+                            task: scheduled.task,
+                            outcome,
+                            completed_at_unix_ms: clock.now_unix_ms(),
+                        });
+                    }
+                },
+                self.runtime.handle(),
+            );
+        }
     }
 }
 
@@ -545,18 +558,14 @@ fn receive<T>(receiver: &Mutex<Receiver<T>>) -> Option<T> {
 }
 
 fn execute_probe(
-    application: &dyn BackgroundApplication,
+    managed: Option<&ManagedCoreHandle>,
     core: &dyn BackgroundCorePort,
     scheduled: &ScheduledProbe,
 ) -> ProbeOutcome {
-    let Some(request) = scheduled.request.as_ref() else {
+    let (Some(managed_core), Some(request)) = (managed, scheduled.request.as_ref()) else {
         return ProbeOutcome::Unavailable;
     };
-    let managed_core = match application.managed_core() {
-        Ok(Some(managed_core)) => managed_core,
-        Ok(None) | Err(_) => return ProbeOutcome::Unavailable,
-    };
-    match core.probe_delay(&managed_core, request) {
+    match core.probe_delay(managed_core, request) {
         Ok(delay_ms) => ProbeOutcome::Success { delay_ms },
         Err(error) if error.kind == MihomoErrorKind::ProbeFailed => ProbeOutcome::TimedOut,
         Err(_) => ProbeOutcome::Unavailable,
@@ -1056,11 +1065,7 @@ impl StartGuard {
             shutdown,
             application,
             core,
-            threads: Vec::with_capacity(
-                PROFILE_REFRESH_CONCURRENCY
-                    .saturating_add(PROBE_WORKER_COUNT)
-                    .saturating_add(4),
-            ),
+            threads: Vec::with_capacity(PROFILE_REFRESH_CONCURRENCY + 4),
             armed: true,
         }
     }
