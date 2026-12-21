@@ -25,7 +25,7 @@ pub const MIHOMO_VALIDATION_TIMEOUT: Duration = Duration::from_secs(10);
 pub const MIHOMO_BINARY_MAX_BYTES: usize = 128 * 1024 * 1024;
 pub const MIHOMO_VALIDATION_OUTPUT_MAX_BYTES: usize = 256 * 1024;
 
-pub const PROBE_WORKER_COUNT: usize = 16;
+pub const PROBE_WORKER_COUNT: usize = 32;
 pub const PROBE_INTERVAL: Duration = Duration::from_secs(5 * 60);
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 pub const LATENCY_FRESHNESS: Duration = Duration::from_secs(10 * 60);

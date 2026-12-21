@@ -20,7 +20,7 @@ fn observable_product_limits_are_frozen_for_the_release_contract() {
     assert_eq!(CORE_PROCESS_STOP_TIMEOUT.as_secs(), 5);
     assert_eq!(MIHOMO_BINARY_MAX_BYTES, 128 * 1_024 * 1_024);
     assert_eq!(MIHOMO_VALIDATION_OUTPUT_MAX_BYTES, 256 * 1_024);
-    assert_eq!(PROBE_WORKER_COUNT, 16);
+    assert_eq!(PROBE_WORKER_COUNT, 32);
     assert_eq!(PROBE_INTERVAL.as_secs(), 300);
     assert_eq!(PROBE_TIMEOUT.as_secs(), 5);
     assert_eq!(LATENCY_FRESHNESS.as_secs(), 600);

@@ -46,7 +46,7 @@
     "profile_redirect_limit": 5,
     "profile_count": 1000,
     "core_restart_limit": 3,
-    "probe_workers": 16,
+    "probe_workers": 32,
     "selection_restore_attempts": 10,
     "active_nodes": 10000,
     "logs": 10000,
