@@ -69,11 +69,16 @@ func city(name string) (region, scene string) {
 	return "", ""
 }
 
+type sceneImages struct {
+	name         string
+	flags, scene *ui.Bitmap
+}
+
 type artwork struct {
+	sceneImages
 	mark              *ui.SVG
 	tray              [2][]byte
-	flags, scene      *ui.Bitmap
-	name, want        string
+	want              string
 	loading, uploaded bool
 }
 
@@ -103,40 +108,50 @@ func (a *artwork) releasePixels() {
 
 func (a *artwork) clear() { a.flags, a.scene, a.want, a.name = nil, nil, "", "" }
 
-func (d *desktop) loadScene() {
-	if !d.visible() || d.tab != proxies || d.catalog == nil {
-		return
-	}
+func sceneName(n *node, dark bool) string {
 	name := "skyline"
-	if n := d.picked(); n != nil {
+	if n != nil {
 		if _, s := city(title(n.Name)); s != "" {
 			name = s
 		}
 	}
-	if d.win != nil && mygo.Theme.IsDark() {
+	if dark {
 		name += "-dark"
 	}
+	return name
+}
+
+func decodeScene(name string, flags *ui.Bitmap) sceneImages {
+	if flags == nil {
+		flags, _ = ui.DecodeBitmap(asset("flags.webp"))
+	}
+	scene, _ := ui.DecodeBitmap(asset("scenes/" + name + ".webp"))
+	return sceneImages{name, flags, scene}
+}
+
+func (d *desktop) loadScene() {
+	if !d.visible() || d.tab != proxies || d.catalog == nil || d.win == nil {
+		return
+	}
+	name := sceneName(d.picked(), mygo.Theme.IsDark())
 	art := &d.art
 	art.want = name
-	if art.loading || name == art.name || d.win == nil {
+	if art.loading || name == art.name {
 		return
 	}
 	art.loading = true
 	flags := art.flags
 	go func() {
-		if flags == nil {
-			flags, _ = ui.DecodeBitmap(asset("flags.webp"))
-		}
-		scene, _ := ui.DecodeBitmap(asset("scenes/" + name + ".webp"))
+		images := decodeScene(name, flags)
 		d.update(func() {
 			art.loading = false
 			if art.want == "" {
 				return
 			}
-			art.flags = flags
 			if name == art.want {
-				art.name, art.scene, art.uploaded = name, scene, false
+				art.sceneImages, art.uploaded = images, false
 			} else {
+				art.flags = images.flags
 				d.loadScene()
 			}
 		})

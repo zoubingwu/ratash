@@ -204,21 +204,22 @@ func TestSidebarReadingsYieldToPollingAndStatusChanges(t *testing.T) {
 
 func TestProxyPageReuseChecksCorrelationAndLatency(t *testing.T) {
 	frame := func(id, delay int) []byte {
-		return fmt.Appendf(nil, `{"protocol_version":1,"request_id":%d,"data":{"output":"proxy_page","data":{"snapshot_id":7,"nodes":[{"delay_ms":%d}]}}}`, id, delay)
+		return fmt.Appendf(nil, `{"protocol_version":1,"request_id":%d,"data":{"output":"proxy_page","data":{"snapshot_id":7,"group":{"id":"primary"},"nodes":[{"delay_ms":%d}]}}}`, id, delay)
 	}
-	old, err := decodeProxyPage(frame(9, 23), header{1, 9}, nil)
+	old, err := decodeProxyPage(frame(9, 23), header{1, 9}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	same, err := decodeProxyPage(frame(10, 23), header{1, 10}, old)
+	same, err := decodeProxyPage(frame(10, 23), header{1, 10}, old, nil)
 	if err != nil || same != old {
 		t.Fatal("unchanged page was decoded again")
 	}
-	if _, err := decodeProxyPage(frame(9, 23), header{1, 11}, old); err != errReply {
+	if _, err := decodeProxyPage(frame(9, 23), header{1, 11}, old, nil); err != errReply {
 		t.Fatal("uncorrelated page accepted")
 	}
-	next, err := decodeProxyPage(frame(12, 45), header{1, 12}, old)
-	if err != nil || next == old || *next.Nodes[0].Delay != 45 || *old.Nodes[0].Delay != 23 {
+	rows := make([]node, 129)
+	next, err := decodeProxyPage(frame(12, 45), header{1, 12}, old, pageSpace(rows, 128))
+	if err != nil || next == old || rows[128].Delay == nil || *rows[128].Delay != 45 || *old.Nodes[0].Delay != 23 {
 		t.Fatal("snapshot reuse lost a latency update")
 	}
 }

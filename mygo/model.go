@@ -204,15 +204,16 @@ func (d *desktop) watch() {
 	// Later reads run only for a visible window. Synchronous delivery bounds
 	// the stream to one pending status even while a native menu is open.
 	var last status
-	go d.client.watch(ctx, full, func(u update) {
+	dark := d.prefs.Appearance == "dark"
+	go d.client.watch(ctx, full, func(u update) bool {
 		// Telemetry alone cannot change a speedless tray. Reopening takes
 		// a new snapshot so the first visible reading is current.
 		if d.trayOnly.Load() && u.err == nil && last.at != 0 && last.sameTray(u.status) {
-			return
+			return true
 		}
 		last = u.status
 		if u.err == nil && !full && d.meter.publish(ctx, u.status) {
-			return
+			return false
 		}
 		select {
 		case <-d.started:
@@ -223,14 +224,24 @@ func (d *desktop) watch() {
 				u.early = &earlyRead{stop, result}
 				go func() {
 					cat, err := d.client.nodes(read, u.status.key(), "")
-					result <- catalogResult{cat, err}
+					r := catalogResult{catalog: cat, err: err}
+					// Reuse startup time for the first visible artwork. Once
+					// the app is ready, never hold a late catalog for images.
+					if cat != nil && read.Err() == nil {
+						select {
+						case <-d.started:
+						default:
+							r.images = decodeScene(sceneName(cat.selected, dark), nil)
+						}
+					}
+					result <- r
 				}()
 			}
 			select {
 			case <-ctx.Done():
-				return
+				return false
 			case d.initial <- u:
-				return
+				return false
 			case <-d.started:
 			}
 		}
@@ -247,11 +258,13 @@ func (d *desktop) watch() {
 				d.redraw()
 			}
 		})
+		return false
 	})
 }
 
 type catalogResult struct {
 	catalog *catalog
+	images  sceneImages
 	err     error
 }
 
@@ -383,6 +396,17 @@ func (d *desktop) setCatalog(cat *catalog) {
 	d.scheduleNodes(cat)
 }
 
+func (d *desktop) usePreview(images sceneImages) {
+	if images.name == "" {
+		return
+	}
+	d.art.flags = images.flags
+	// System appearance becomes authoritative only when the app is ready.
+	if strings.HasSuffix(images.name, "-dark") == mygo.Theme.IsDark() {
+		d.art.sceneImages = images
+	}
+}
+
 func (d *desktop) scheduleNodes(cat *catalog) {
 	d.nextRead = time.Now().Add(10 * time.Second)
 	if d.status.Probes.Testing > 0 || time.Now().Before(d.pollUntil) || slices.ContainsFunc(cat.nodes[:min(96, len(cat.nodes))], node.testing) {
@@ -405,6 +429,7 @@ func (d *desktop) loadFrom(early *earlyRead) {
 		case r := <-early.result:
 			d.cancelRead()
 			if r.err == nil {
+				d.usePreview(r.images)
 				d.setCatalog(r.catalog)
 			} else {
 				d.loadError = r.err.Error()
@@ -418,6 +443,7 @@ func (d *desktop) loadFrom(early *earlyRead) {
 	previous := d.catalog
 	go func() {
 		var cat *catalog
+		var images sceneImages
 		var data *page
 		var batch *tail
 		var err error
@@ -430,7 +456,7 @@ func (d *desktop) loadFrom(early *earlyRead) {
 				case <-ctx.Done():
 					return
 				case r := <-early.result:
-					cat, err = r.catalog, r.err
+					cat, images, err = r.catalog, r.images, r.err
 				}
 			}
 		case rules:
@@ -465,6 +491,7 @@ func (d *desktop) loadFrom(early *earlyRead) {
 			d.loadError = ""
 			switch t {
 			case proxies:
+				d.usePreview(images)
 				d.setCatalog(cat)
 			case profiles:
 				d.profiles = data.Profiles

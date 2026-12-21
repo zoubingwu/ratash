@@ -28,7 +28,7 @@ func (d *desktop) checkLogin(toggle bool) {
 		if toggle {
 			err = mygo.App.SetOpenAtLogin(desired)
 		}
-		enabled := mygo.App.OpenAtLogin()
+		enabled := openAtLogin()
 		d.update(func() {
 			d.savingLogin, d.login = false, enabled
 			if err != nil {

@@ -118,34 +118,25 @@ func validPage(offset, total, received, limit int) bool {
 	return offset >= 0 && offset <= total && total <= limit && received == min(total-offset, 128)
 }
 
-func getPage[T any](ctx context.Context, cl *client, kind string, params fields, buf *[]byte) (*T, error) {
-	r, err := call[output[T]](ctx, cl, kind+"_list_page", params, 15*time.Second, buf)
-	if err != nil {
-		return nil, err
+// Limit the decoder to this page. Only the first page needs scratch space
+// before the server supplies the total size of the catalog.
+func pageSpace[T any](rows []T, offset int) []T {
+	if offset >= cap(rows) {
+		return nil
 	}
-	if r.Output != kind+"_page" || r.Data == nil {
-		return nil, errReply
-	}
-	return r.Data, nil
+	return rows[offset:offset:min(cap(rows), offset+128)]
+}
+
+type nodeOffsets struct {
+	Group  string `json:"group"`
+	Groups int    `json:"groups_offset"`
+	Nodes  int    `json:"nodes_offset"`
 }
 
 // Snapshot IDs cover membership but omit live probe results. Check every
 // page, including its observations. Only reuse a validated page when the
 // current request header matches and the entire remaining frame is identical.
-func (cl *client) proxyPage(ctx context.Context, params fields, buf *[]byte, old *nodePage) (*nodePage, error) {
-	p, err := cl.open(ctx, "proxy_list_page", params, 15*time.Second)
-	if err != nil {
-		return nil, err
-	}
-	defer p.close()
-	frame, err := p.frame(buf)
-	if err != nil {
-		return nil, err
-	}
-	return decodeProxyPage(frame, p.header, old)
-}
-
-func decodeProxyPage(frame []byte, want header, old *nodePage) (*nodePage, error) {
+func decodeProxyPage(frame []byte, want header, old *nodePage, dest []node) (*nodePage, error) {
 	var digest [sha256.Size]byte
 	prefix := strconv.AppendUint([]byte(`{"protocol_version":1,"request_id":`), want.ID, 10)
 	if body, ok := bytes.CutPrefix(frame, append(prefix, ',')); ok {
@@ -155,13 +146,14 @@ func decodeProxyPage(frame []byte, want header, old *nodePage) (*nodePage, error
 		}
 	}
 	var r response[output[nodePage]]
+	r.Data.Data = &nodePage{Nodes: dest}
 	if json.Unmarshal(frame, &r) != nil || r.header != want {
 		return nil, errReply
 	}
 	if r.Error != nil {
 		return nil, r.Error
 	}
-	if r.Data.Output != "proxy_page" || r.Data.Data == nil {
+	if r.Data.Output != "proxy_page" || r.Data.Data == nil || r.Data.Data.Group.ID == "" {
 		return nil, errReply
 	}
 	r.Data.Data.digest = digest
@@ -175,6 +167,7 @@ func (cl *client) nodes(ctx context.Context, key scope, id string) (*catalog, er
 func (cl *client) refreshNodes(ctx context.Context, key scope, id string, previous *catalog) (*catalog, error) {
 	var buf []byte
 	var pages []nodePage
+	var nodes []node
 	reuse := previous != nil && previous.owner == key && previous.group.ID == id
 	unchanged := reuse
 	for g, n := 0, 0; ; {
@@ -183,11 +176,15 @@ func (cl *client) refreshNodes(ctx context.Context, key scope, id string, previo
 		if reuse && i < len(previous.pages) {
 			old = &previous.pages[i]
 		}
-		p, err := cl.proxyPage(ctx, fields{"group": id, "groups_offset": g, "nodes_offset": n}, &buf, old)
+		h, frame, err := cl.readPage(ctx, "proxy_list_page", nodeOffsets{id, g, n}, &buf)
 		if err != nil {
 			return nil, err
 		}
-		if p.Group.ID == "" || p.GroupsOffset != g || p.NodesOffset != n ||
+		p, err := decodeProxyPage(frame, h, old, pageSpace(nodes, n))
+		if err != nil {
+			return nil, err
+		}
+		if p.GroupsOffset != g || p.NodesOffset != n ||
 			!validPage(g, p.GroupsTotal, len(p.Groups), 10000) || !validPage(n, p.NodesTotal, len(p.Nodes), 10000) {
 			return nil, errReply
 		}
@@ -200,6 +197,9 @@ func (cl *client) refreshNodes(ctx context.Context, key scope, id string, previo
 			}
 		}
 		unchanged = unchanged && p == old
+		if !unchanged && nodes == nil {
+			nodes = make([]node, p.NodesTotal)
+		}
 		pages = append(pages, *p)
 		g += len(p.Groups)
 		n += len(p.Nodes)
@@ -213,7 +213,7 @@ func (cl *client) refreshNodes(ctx context.Context, key scope, id string, previo
 	first := &pages[0]
 	c := &catalog{
 		owner: key, group: first.Group, pages: pages,
-		groups: make([]group, 0, first.GroupsTotal), nodes: make([]node, first.NodesTotal),
+		groups: make([]group, 0, first.GroupsTotal), nodes: nodes,
 	}
 	for i := range pages {
 		p := &pages[i]
@@ -244,19 +244,33 @@ func (cl *client) list(ctx context.Context, kind string) (*page, error) {
 	var buf []byte
 	var all *page
 	for offset := 0; ; {
-		p, err := getPage[page](ctx, cl, kind, fields{"offset": offset}, &buf)
+		params := struct {
+			Offset int `json:"offset"`
+		}{offset}
+		h, frame, err := cl.readPage(ctx, kind+"_list_page", params, &buf)
 		if err != nil {
 			return nil, err
 		}
-		if p.Offset != offset {
+		var r response[output[page]]
+		if all != nil {
+			r.Data.Data = &page{Offset: -1, Rules: pageSpace(all.Rules, offset), Profiles: pageSpace(all.Profiles, offset)}
+		}
+		if json.Unmarshal(frame, &r) != nil || r.header != h {
+			return nil, errReply
+		}
+		if r.Error != nil {
+			return nil, r.Error
+		}
+		p := r.Data.Data
+		if r.Data.Output != kind+"_page" || p == nil || p.Offset != offset {
 			return nil, errReply
 		}
 		if kind == "profile" {
-			if !validPage(offset, p.Total, len(p.Profiles), 1000) {
+			if len(p.Rules) != 0 || !validPage(offset, p.Total, len(p.Profiles), 1000) {
 				return nil, errReply
 			}
 		} else {
-			if !validPage(offset, p.Total, len(p.Rules), 20000) || p.Initialized != (p.Revision != nil) || !p.Initialized && p.Total != 0 {
+			if len(p.Profiles) != 0 || !validPage(offset, p.Total, len(p.Rules), 20000) || p.Initialized != (p.Revision != nil) || !p.Initialized && p.Total != 0 {
 				return nil, errReply
 			}
 			for i := range p.Rules {

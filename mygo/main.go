@@ -98,7 +98,11 @@ func (d *desktop) openWindow() {
 	}
 	d.win = mygo.NewWindow(opts)
 	d.meter.native = newMeter(d.win.NativeHandle())
-	d.trimLater()
+	// A preloaded window has a single presentation and no superseded
+	// artwork. Keep cleanup for later navigation, reopening and closing.
+	if d.art.scene == nil {
+		d.trimLater()
+	}
 	d.win.OnClosed(func() {
 		d.pauseMeter()
 		d.nativeSidebar = false
@@ -207,7 +211,6 @@ func (d *desktop) show(t tab) {
 	d.hidden = false
 	if reopen {
 		d.trayOnly.Store(false)
-		d.openWindow()
 	}
 	if t != d.tab {
 		if reopen && t != connections && d.tab != connections {
@@ -217,6 +220,11 @@ func (d *desktop) show(t tab) {
 	} else if reopen {
 		d.watch()
 		d.load()
+	}
+	// Fetch the fresh snapshot and catalog while the native window opens.
+	if reopen {
+		d.openWindow()
+		d.loadScene()
 		if d.tab == settings {
 			d.checkLogin(false)
 		}

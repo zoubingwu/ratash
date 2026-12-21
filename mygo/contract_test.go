@@ -55,7 +55,7 @@ func TestRustContract(t *testing.T) {
 		read, stop := context.WithCancel(ctx)
 		var first update
 		var delay time.Duration
-		err = cl.stream(read, full, func(u update) { first = u; stop() }, &delay)
+		err = cl.stream(read, full, func(u update) bool { first = u; stop(); return false }, &delay)
 		stop()
 		if first.status.Core.Lifecycle != "unconfigured" || first.status.Tun.Reason.Value != "no_active_profile" {
 			t.Fatalf("subscription full=%v: %v, %v", full, err, first.err)

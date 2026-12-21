@@ -104,9 +104,9 @@ type packet struct {
 
 func (p *packet) close() { p.stop(); p.Close() }
 
-func (cl *client) open(ctx context.Context, op string, payload any, timeout time.Duration) (*packet, error) {
+func (cl *client) encode(op string, payload any) (header, []byte, error) {
 	if cl.root == "" {
-		return nil, errors.New("Could not locate Ratash state.")
+		return header{}, nil, errors.New("Could not locate Ratash state.")
 	}
 	h := header{1, cl.seq.Add(1)}
 	if payload == nil {
@@ -114,7 +114,15 @@ func (cl *client) open(ctx context.Context, op string, payload any, timeout time
 	}
 	data, err := json.Marshal(request{h, op, payload})
 	if err != nil || len(data) > 256<<10 {
-		return nil, errReply
+		return header{}, nil, errReply
+	}
+	return h, data, nil
+}
+
+func (cl *client) open(ctx context.Context, op string, payload any, timeout time.Duration) (*packet, error) {
+	h, data, err := cl.encode(op, payload)
+	if err != nil {
+		return nil, err
 	}
 	dial, cancel := context.WithTimeout(ctx, min(timeout, 15*time.Second))
 	defer cancel()
@@ -137,9 +145,9 @@ func (cl *client) open(ctx context.Context, op string, payload any, timeout time
 }
 
 // One buffer per in-flight read. A paginated read reuses it across requests.
-func (p *packet) frame(buf *[]byte) ([]byte, error) {
+func readFrame(r io.Reader, buf *[]byte) ([]byte, error) {
 	var size [4]byte
-	if _, err := io.ReadFull(p, size[:]); err != nil {
+	if _, err := io.ReadFull(r, size[:]); err != nil {
 		return nil, errContact
 	}
 	n := int(binary.BigEndian.Uint32(size[:]))
@@ -150,14 +158,14 @@ func (p *packet) frame(buf *[]byte) ([]byte, error) {
 		*buf = make([]byte, n, n+n/8)
 	}
 	frame := (*buf)[:n]
-	if _, err := io.ReadFull(p, frame); err != nil {
+	if _, err := io.ReadFull(r, frame); err != nil {
 		return nil, errContact
 	}
 	return frame, nil
 }
 
 func (p *packet) read(buf *[]byte, dst any) error {
-	frame, err := p.frame(buf)
+	frame, err := readFrame(p, buf)
 	if err != nil {
 		return err
 	}

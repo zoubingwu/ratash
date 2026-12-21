@@ -184,7 +184,7 @@ type update struct {
 	stopped bool
 }
 
-func (cl *client) stream(ctx context.Context, full bool, emit func(update), delay *time.Duration) error {
+func (cl *client) stream(ctx context.Context, full bool, emit func(update) bool, delay *time.Duration) error {
 	op := "subscribe_summary"
 	if full {
 		op = "subscribe_status"
@@ -231,11 +231,17 @@ func (cl *client) stream(ctx context.Context, full bool, emit func(update), dela
 			}
 		}
 		s.Connections = nil
-		emit(update{status: s, rows: rows})
+		// A speedless tray can coalesce telemetry until a structural
+		// change. Restoring the window starts a fresh subscription.
+		if emit(update{status: s, rows: rows}) && !full {
+			if err := p.waitForChange(ctx, &w, limit); err != nil {
+				return err
+			}
+		}
 	}
 }
 
-func (cl *client) watch(ctx context.Context, full bool, emit func(update)) {
+func (cl *client) watch(ctx context.Context, full bool, emit func(update) bool) {
 	delay := 500 * time.Millisecond
 	for ctx.Err() == nil {
 		err := cl.stream(ctx, full, emit, &delay)

@@ -18,7 +18,7 @@ python3 mygo/build.py darwin/arm64 linux/amd64 linux/arm64 windows/amd64
 
 The Linux outputs under `target/mygo/linux-{amd64,arm64}/` require a graphical desktop and GTK. The Windows output is `target/mygo/windows-amd64/Ratash.exe`. These builds leave the installed application and services alone. They embed the original artwork and platform update helper from a temporary build directory. Production flags omit debug symbols, the inspector, the developer library downloader and the Windows WebView backend.
 
-The macOS build uses cgo for a small AppKit view that draws the sidebar readings and traffic chart. MyGo still controls layout and input. This lets Metal release idle window buffers while the readings stay live. Other platforms draw the same readings in MyGo.
+The macOS build uses cgo for a small AppKit view that draws the sidebar readings and traffic chart. MyGo controls layout and input. This lets Metal release idle window buffers while the readings stay live. When the window is closed or minimized and the menu bar shows no speeds, a native reader combines traffic updates until the next status change. Restoring the window requests a fresh snapshot. Other platforms draw the same readings in MyGo and use the Go stream reader throughout.
 
 ## Using the desktop
 
@@ -40,7 +40,7 @@ cargo build --locked --lib
 rustc --edition=2024 --extern ratash=target/debug/libratash.rlib \
   -L dependency=target/debug/deps mygo/bench/contract.rs -o target/mygo/contract
 cd mygo
-tags=ratash_contract,mygo_nowebview,mygo_noinspector,mygo_nodownload
+tags=ratash_contract,mygo_nowebview,mygo_noinspector,mygo_nodownload,netgo
 go test -race -tags="$tags" ./...
 go vet -tags="$tags" ./...
 ```
