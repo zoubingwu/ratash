@@ -17,7 +17,7 @@ use crate::windows::pipe::Waker;
 use mio::Waker;
 use serde::Serialize;
 
-use crate::application::ApplicationError;
+use crate::application::{ApplicationError, ProxyUpdate};
 use crate::constants::{
     CORE_LOG_LINE_MAX_BYTES, IPC_FRAME_MAX_BYTES, LOG_BROKER_RECOVERY_CAPACITY,
     LOG_BROKER_RECOVERY_MAX_BYTES, LOG_SUBSCRIBER_CAPACITY, LOG_TAIL_MAX_BYTES,
@@ -493,8 +493,15 @@ struct LogBrokerState {
     subscribers: Vec<Weak<LogSubscription>>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum StatusFeed {
+    Full,
+    Summary,
+    Proxies,
+}
+
 pub(super) struct StatusSubscription {
-    summary: bool,
+    feed: StatusFeed,
     queue: Mutex<StatusSubscriber>,
     ready: Waker,
 }
@@ -554,6 +561,27 @@ impl IpcStreamBroker {
         timestamp_unix_ms: u64,
         snapshot: StatusSnapshot,
     ) -> Result<(), StreamBrokerError> {
+        self.publish_status_with_proxies(sequence, timestamp_unix_ms, snapshot, None)
+    }
+
+    #[must_use]
+    pub(crate) fn watches_proxies(&self) -> bool {
+        self.status
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .subscribers
+            .iter()
+            .filter_map(Weak::upgrade)
+            .any(|sub| sub.feed == StatusFeed::Proxies)
+    }
+
+    pub fn publish_status_with_proxies(
+        &self,
+        sequence: u64,
+        timestamp_unix_ms: u64,
+        snapshot: StatusSnapshot,
+        update: Option<ProxyUpdate>,
+    ) -> Result<(), StreamBrokerError> {
         let snapshot = encode_status_snapshot(snapshot)?;
         ensure_stream_item_size(&snapshot)?;
         let mut state = self
@@ -572,6 +600,15 @@ impl IpcStreamBroker {
         }
         let patch = json_merge_patch(&state.snapshot, &snapshot);
         ensure_stream_item_size(&patch)?;
+        // Updates are events, never sticky fields of the next snapshot.
+        let projected = if let Some(update) = update {
+            let mut event = status_projection(&patch, true);
+            event["proxy_update"] = super::wire::encode_proxy_update(update);
+            ensure_stream_item_size(&event)?;
+            Some(event)
+        } else {
+            None
+        };
         state.sequence = sequence;
         state.timestamp_unix_ms = timestamp_unix_ms;
         state.snapshot = snapshot;
@@ -579,11 +616,11 @@ impl IpcStreamBroker {
             let Some(subscriber) = subscriber.upgrade() else {
                 return false;
             };
-            subscriber.publish(
-                sequence,
-                timestamp_unix_ms,
-                status_projection(&patch, subscriber.summary),
-            );
+            let event = match (&projected, subscriber.feed) {
+                (Some(event), StatusFeed::Proxies) => event.clone(),
+                (_, feed) => status_projection(&patch, feed != StatusFeed::Full),
+            };
+            subscriber.publish(sequence, timestamp_unix_ms, event);
             true
         });
         Ok(())
@@ -698,7 +735,7 @@ impl IpcStreamBroker {
 
     pub(super) fn subscribe_status(
         &self,
-        summary: bool,
+        feed: StatusFeed,
         ready: Waker,
     ) -> Result<(StatusStreamItem, Arc<StatusSubscription>), StreamBrokerError> {
         let mut state = self
@@ -708,16 +745,23 @@ impl IpcStreamBroker {
         state
             .subscribers
             .retain(|subscriber| subscriber.strong_count() > 0);
+        // A probe pass can change up to MAX_ACTIVE_NODES readings. Bound the
+        // slow consumer backlog tightly and use the regular resync marker.
+        let capacity = if feed == StatusFeed::Proxies {
+            4
+        } else {
+            STATUS_SUBSCRIBER_CAPACITY
+        };
         let mut queue = StatusSubscriber::new(
-            STATUS_SUBSCRIBER_CAPACITY,
+            capacity,
             state.sequence,
             state.timestamp_unix_ms,
-            status_projection(&state.snapshot, summary),
+            status_projection(&state.snapshot, feed != StatusFeed::Full),
         )
         .map_err(|_| StreamBrokerError::InvalidCapacity)?;
         let initial = queue.pop_front().ok_or(StreamBrokerError::Encoding)?;
         let subscriber = Arc::new(StatusSubscription {
-            summary,
+            feed,
             queue: Mutex::new(queue),
             ready,
         });

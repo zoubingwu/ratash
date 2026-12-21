@@ -8,8 +8,8 @@ use crate::application::{
     ApplicationClient, ApplicationError, ApplicationOperation, ApplicationOutput, Clock,
     LatencyListOutcome, LatencyShowOutcome, ProfileListOutcome, ProfileListPageOutcome,
     ProfileMutationAction, ProfileMutationOutcome, ProxyListOutcome, ProxyListPageOutcome,
-    ProxySelectionOutcome, RecoveryOutcome as ApplicationRecoveryOutcome, RecoveryStatus,
-    RuleListOutcome, RuleListPageOutcome, RuleMutationAction, RuleMutationOutcome,
+    ProxySelectionOutcome, ProxyUpdate, RecoveryOutcome as ApplicationRecoveryOutcome,
+    RecoveryStatus, RuleListOutcome, RuleListPageOutcome, RuleMutationAction, RuleMutationOutcome,
     SelectorIdentity,
 };
 use crate::config::{
@@ -118,6 +118,12 @@ impl CachedProxyView {
 
     fn fresh(&self, generation: CoreInstanceGeneration, now: u64) -> bool {
         self.generation == generation && now.saturating_sub(self.fetched_at_ms) < 5_000
+    }
+
+    fn snapshot_id(&self) -> u64 {
+        *self
+            .snapshot_id
+            .get_or_init(|| proxy_list_snapshot_id(&self.view, self.generation))
     }
 }
 
@@ -238,6 +244,7 @@ pub struct ScheduledProbe {
 pub(crate) struct StatusObservation {
     pub sampled_at: u64,
     pub snapshot: StatusSnapshot,
+    pub proxies: Option<ProxyUpdate>,
     pub runtime: Option<crate::core::CoreRuntimeStatus>,
 }
 
@@ -860,14 +867,22 @@ impl Supervisor {
     }
 
     fn status(&self) -> Result<StatusSnapshot, ApplicationError> {
-        self.status_snapshot(false).map(|sample| sample.snapshot)
+        self.status_snapshot(false, || false)
+            .map(|sample| sample.snapshot)
     }
 
-    pub(crate) fn sampled_status(&self) -> Result<StatusObservation, ApplicationError> {
-        self.status_snapshot(true)
+    pub(crate) fn sampled_status(
+        &self,
+        watching: impl FnOnce() -> bool,
+    ) -> Result<StatusObservation, ApplicationError> {
+        self.status_snapshot(true, watching)
     }
 
-    fn status_snapshot(&self, sampled: bool) -> Result<StatusObservation, ApplicationError> {
+    fn status_snapshot(
+        &self,
+        sampled: bool,
+        watching: impl FnOnce() -> bool,
+    ) -> Result<StatusObservation, ApplicationError> {
         let mut state = match self.state.try_lock() {
             Ok(state) => state,
             // Join the queue behind routine work instead of missing the same
@@ -895,6 +910,7 @@ impl Supervisor {
                 return Ok(StatusObservation {
                     sampled_at,
                     snapshot: status,
+                    proxies: None,
                     runtime: None,
                 });
             }
@@ -968,7 +984,35 @@ impl Supervisor {
             .telemetry
             .as_ref()
             .map_or_else(Vec::new, |telemetry| telemetry.connections().to_vec());
-        let probe_queue = probe_queue_status(state.probes.metrics(self.clock.now_unix_ms()));
+        // Check demand under the same lock as page reads. A new reader either
+        // receives the change or starts its baseline after this observation.
+        let (metrics, proxies) = if sampled && state.cached_proxy_view.is_some() {
+            let watching = watching();
+            let (metrics, changed) = state.probes.observe(now, watching);
+            let proxies = if watching {
+                state
+                    .cached_proxy_view
+                    .as_ref()
+                    .zip(metrics.generation)
+                    .map(|(cached, generation)| ProxyUpdate {
+                        snapshot_id: cached.snapshot_id(),
+                        probe_generation: generation,
+                        samples: changed
+                            .into_iter()
+                            .filter_map(|id| {
+                                let node = cached.view.nodes.get(&id)?;
+                                Some(latency_summary(&state, id, &node.name, generation, now))
+                            })
+                            .collect(),
+                    })
+            } else {
+                None
+            };
+            (metrics, proxies)
+        } else {
+            (state.probes.metrics(now), None)
+        };
+        let probe_queue = probe_queue_status(metrics);
         let runtime_apply = self.current_runtime_apply();
         let status = StatusSnapshot {
             supervisor: SupervisorStatus {
@@ -1008,6 +1052,7 @@ impl Supervisor {
         Ok(StatusObservation {
             sampled_at: now,
             snapshot: status,
+            proxies,
             runtime,
         })
     }
@@ -1398,9 +1443,7 @@ impl Supervisor {
             .map_err(map_selection_error)?;
         let groups_total = view.groups.len();
         Ok(ApplicationOutput::ProxyPage(ProxyListPageOutcome {
-            snapshot_id: *cached
-                .snapshot_id
-                .get_or_init(|| proxy_list_snapshot_id(view, cached.generation)),
+            snapshot_id: cached.snapshot_id(),
             group: proxy_group_summary(view, group),
             groups_total,
             groups_offset,

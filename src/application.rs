@@ -437,6 +437,15 @@ pub struct LatencyListOutcome {
     pub samples: Vec<LatencySummary>,
 }
 
+/// Changes since the previous observation, scoped to one Proxy View and
+/// Probe Generation. A new view requires a new paginated baseline.
+#[derive(Debug)]
+pub struct ProxyUpdate {
+    pub snapshot_id: u64,
+    pub probe_generation: ProbeGeneration,
+    pub samples: Vec<LatencySummary>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LatencyShowOutcome {
     pub sample: LatencySummary,

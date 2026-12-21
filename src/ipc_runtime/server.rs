@@ -47,7 +47,7 @@ pub use crate::windows::SameUserPeerAuthorizer;
 #[cfg(windows)]
 use crate::windows::pipe::{Listener, Pipe as UnixStream};
 
-use super::stream::IpcStreamBroker;
+use super::stream::{IpcStreamBroker, StatusFeed};
 use super::wire::encode_application_output;
 
 const DEFAULT_SERVER_WORKERS: usize = IPC_STREAM_CAPACITY + 1;
@@ -716,8 +716,14 @@ fn handle_connection(
     }
     let request_id = request.request_id;
     let operation = match request.operation {
-        kind @ (RequestOperation::SubscribeStatus(_) | RequestOperation::SubscribeSummary(_)) => {
-            let summary = matches!(kind, RequestOperation::SubscribeSummary(_));
+        kind @ (RequestOperation::SubscribeStatus(_)
+        | RequestOperation::SubscribeSummary(_)
+        | RequestOperation::SubscribeProxies(_)) => {
+            let feed = match kind {
+                RequestOperation::SubscribeProxies(_) => StatusFeed::Proxies,
+                RequestOperation::SubscribeSummary(_) => StatusFeed::Summary,
+                _ => StatusFeed::Full,
+            };
             let Some(streams) = streams else {
                 write_response(
                     &mut stream,
@@ -732,14 +738,7 @@ fn handle_connection(
                 write_response(&mut stream, &stream_capacity_response(request_id));
                 return;
             };
-            serve_status_stream(
-                &mut stream,
-                request_id,
-                streams,
-                io_timeout,
-                shutdown,
-                summary,
-            );
+            serve_status_stream(&mut stream, request_id, streams, io_timeout, shutdown, feed);
             return;
         }
         RequestOperation::FollowLogs(LogSubscriptionPayload { after_sequence }) => {
@@ -877,13 +876,13 @@ fn serve_status_stream(
     streams: &IpcStreamBroker,
     io_timeout: Duration,
     shutdown: &AtomicBool,
-    summary: bool,
+    feed: StatusFeed,
 ) {
     let Ok(ready) = stream.update_waker() else {
         write_response(stream, &stream_initialization_response(request_id));
         return;
     };
-    let Ok((initial, subscription)) = streams.subscribe_status(summary, ready) else {
+    let Ok((initial, subscription)) = streams.subscribe_status(feed, ready) else {
         write_response(stream, &stream_initialization_response(request_id));
         return;
     };

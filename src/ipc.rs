@@ -80,6 +80,7 @@ pub enum RequestOperation {
     GetStatus(EmptyPayload),
     SubscribeStatus(StatusSubscriptionPayload),
     SubscribeSummary(EmptyPayload),
+    SubscribeProxies(EmptyPayload),
     ProfileAdd(ProfileAddPayload),
     ProfileRefresh(ProfileSelectorPayload),
     ProfileList(EmptyPayload),
@@ -162,6 +163,7 @@ impl RequestOperation {
                 rule: payload.rule,
             },
             Self::SubscribeSummary(_)
+            | Self::SubscribeProxies(_)
             | Self::SubscribeStatus(_)
             | Self::FollowLogs(_)
             | Self::LogTail(_) => {

@@ -323,6 +323,9 @@ pub struct ProbeScheduler {
     requested: VecDeque<NodeRecordId>,
     in_flight: BTreeMap<NodeRecordId, InFlightProbe>,
     samples: BTreeMap<NodeRecordId, StoredProbeSample>,
+    // One entry per active Node, even if several attempts finish in one tick.
+    changed: BTreeSet<NodeRecordId>,
+    observed_at: Option<u64>,
     next_attempt_id: u64,
 }
 
@@ -344,6 +347,8 @@ impl ProbeScheduler {
             requested: VecDeque::new(),
             in_flight: BTreeMap::new(),
             samples: BTreeMap::new(),
+            changed: BTreeSet::new(),
+            observed_at: None,
             next_attempt_id: 1,
         }
     }
@@ -378,6 +383,8 @@ impl ProbeScheduler {
         self.generation = Some(generation);
         self.last_generation = Some(generation);
         self.active_nodes = active_nodes;
+        self.changed.clear();
+        self.observed_at = None;
         self.queue.clear();
         self.queued_deadlines.clear();
         self.requested.clear();
@@ -395,6 +402,8 @@ impl ProbeScheduler {
 
     pub fn deactivate(&mut self) {
         self.generation = None;
+        self.changed.clear();
+        self.observed_at = None;
         self.active_nodes.clear();
         self.queue.clear();
         self.queued_deadlines.clear();
@@ -437,10 +446,13 @@ impl ProbeScheduler {
             // The initial pass can contain thousands of equally due Nodes.
             // Promote one batch of individual clicks within the existing queue.
             if !self.requested.contains(id) {
-                if self.requested.len() == PROBE_WORKER_COUNT {
-                    self.requested.pop_front();
+                if self.requested.len() == PROBE_WORKER_COUNT
+                    && let Some(displaced) = self.requested.pop_front()
+                {
+                    self.changed.insert(displaced);
                 }
                 self.requested.push_back(id.clone());
+                self.changed.insert(id.clone());
             }
         } else {
             for (id, deadline) in &mut self.queued_deadlines {
@@ -474,6 +486,7 @@ impl ProbeScheduler {
             };
             self.queue.remove(&entry);
             self.queued_deadlines.remove(&entry.node_id);
+            self.changed.insert(entry.node_id.clone());
             let attempt_id = self.take_attempt_id();
             self.in_flight.insert(
                 entry.node_id.clone(),
@@ -505,6 +518,7 @@ impl ProbeScheduler {
             return ProbeCompletionStatus::UnknownTask;
         }
         self.in_flight.remove(&completion.task.node_id);
+        self.changed.insert(completion.task.node_id.clone());
 
         self.samples.insert(
             completion.task.node_id.clone(),
@@ -541,6 +555,37 @@ impl ProbeScheduler {
 
     #[must_use]
     pub fn metrics(&self, now_unix_ms: u64) -> ProbeMetrics {
+        self.measure(now_unix_ms, |_, _| {})
+    }
+
+    // Only the status observer consumes changes. A CLI query must never
+    // acknowledge a pending update on behalf of a desktop subscriber.
+    pub(crate) fn observe(
+        &mut self,
+        now: u64,
+        watching: bool,
+    ) -> (ProbeMetrics, BTreeSet<NodeRecordId>) {
+        let mut changed = std::mem::take(&mut self.changed);
+        let previous = self.observed_at.replace(now);
+        if !watching {
+            return (self.metrics(now), BTreeSet::new());
+        }
+        // Detect expiry during the existing freshness count, including when
+        // no new probe has completed or the wall clock has moved backwards.
+        let metrics = self.measure(now, |id, sample| {
+            if previous.is_some_and(|then| sample_state(sample, then) != sample_state(sample, now))
+            {
+                changed.insert(id.clone());
+            }
+        });
+        (metrics, changed)
+    }
+
+    fn measure(
+        &self,
+        now_unix_ms: u64,
+        mut visit: impl FnMut(&NodeRecordId, &StoredProbeSample),
+    ) -> ProbeMetrics {
         let active_node_count = self.active_nodes.len();
         let oldest_due_age_ms = self
             .queue
@@ -548,15 +593,16 @@ impl ProbeScheduler {
             .map(|entry| now_unix_ms.saturating_sub(entry.due_at_unix_ms));
         let estimated_full_pass_duration_ms = batches(active_node_count, PROBE_WORKER_COUNT)
             .saturating_mul(duration_ms(PROBE_TIMEOUT));
-        let stale_count = self
-            .active_nodes
+        // Samples belong exclusively to active Nodes in this generation.
+        let fresh_count = self
+            .samples
             .iter()
-            .filter(|node_id| {
-                self.samples
-                    .get(node_id)
-                    .is_none_or(|sample| sample_state(sample, now_unix_ms) != SampleState::Fresh)
+            .filter(|(id, sample)| {
+                visit(id, sample);
+                sample_state(sample, now_unix_ms) == SampleState::Fresh
             })
             .count();
+        let stale_count = active_node_count - fresh_count;
         let stale_ratio = if active_node_count == 0 {
             0.0
         } else {
@@ -654,4 +700,45 @@ fn batches(item_count: usize, worker_count: usize) -> u64 {
 fn next_nonzero(value: u64) -> u64 {
     let next = value.wrapping_add(1);
     if next == 0 { 1 } else { next }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn probe_observer_coalesces_changes_and_reports_expiry_once() {
+        let mut probes = ProbeScheduler::new();
+        let node = NodeRecordId::for_core("Tokyo");
+        let expected = BTreeSet::from([node.clone()]);
+        probes
+            .reset(ProbeGeneration(1), expected.clone(), 0)
+            .unwrap();
+        let task = probes.take_due(0).pop().unwrap();
+        let completion = ProbeCompletion {
+            task,
+            outcome: ProbeOutcome::Success { delay_ms: 72 },
+            completed_at_unix_ms: 1,
+        };
+        probes.complete(completion.clone());
+        assert_eq!(probes.metrics(1).stale_node_count, 0);
+        assert_eq!(probes.observe(1, true).1, expected);
+        let deadline = 1 + duration_ms(LATENCY_FRESHNESS);
+        assert!(probes.observe(deadline, true).1.is_empty());
+        assert_eq!(probes.observe(deadline + 1, true).1, expected);
+        assert!(probes.observe(deadline + 2, true).1.is_empty());
+        assert!(probes.request_now(Some(&node), deadline + 3));
+        assert_eq!(probes.observe(deadline + 3, true).1, expected);
+        assert_eq!(probes.take_due(deadline + 3).len(), 1);
+        assert!(probes.observe(deadline + 4, false).1.is_empty());
+        assert!(probes.observe(deadline + 5, true).1.is_empty());
+        probes
+            .reset(ProbeGeneration(2), [node], deadline + 6)
+            .unwrap();
+        assert_eq!(
+            probes.complete(completion),
+            ProbeCompletionStatus::LateGeneration
+        );
+        assert!(probes.observe(deadline + 7, true).1.is_empty());
+    }
 }

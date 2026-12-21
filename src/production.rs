@@ -814,7 +814,7 @@ fn run_owned_supervisor(
         })
         .map_err(|_| startup_internal("The Supervisor state could not be opened"))?,
     );
-    let initial = supervisor.sampled_status().map_err(|_| {
+    let initial = supervisor.sampled_status(|| false).map_err(|_| {
         StartupError::new(
             StartupStage::CoreReadiness,
             StartupFailureCategory::Readiness,
@@ -1454,19 +1454,38 @@ fn wait_until_thread_finished<T>(thread: &JoinHandle<T>, deadline: Instant) -> b
 fn status_loop(dependencies: ObserverDependencies, shutdown: Arc<WakeSignal>) {
     let mut status_sequence = 0_u64;
     let mut previous_status = None;
+    let mut previous_view = None;
     loop {
         // A write during sampling must also trigger a fresh observation.
         let checkpoint = shutdown.waker.checkpoint();
         if shutdown.is_requested() {
             break;
         }
-        if let Ok(sample) = dependencies.supervisor.sampled_status() {
+        if let Ok(sample) = dependencies
+            .supervisor
+            .sampled_status(|| dependencies.broker.watches_proxies())
+        {
             let status = sample.snapshot;
+            let view = sample
+                .proxies
+                .as_ref()
+                .map(|p| (p.snapshot_id, p.probe_generation));
+            let changes = sample
+                .proxies
+                .filter(|p| view != previous_view || !p.samples.is_empty());
+            if view.is_none() {
+                previous_view = None;
+            }
             let published = status_sequence.checked_add(1).filter(|&next| {
-                previous_status.as_ref() != Some(&status)
+                (changes.is_some() || previous_status.as_ref() != Some(&status))
                     && dependencies
                         .broker
-                        .publish_status(next, sample.sampled_at, status.clone())
+                        .publish_status_with_proxies(
+                            next,
+                            sample.sampled_at,
+                            status.clone(),
+                            changes,
+                        )
                         .is_ok()
             });
             // Cached progress and failed reads have no fresh process identity.
@@ -1475,6 +1494,7 @@ fn status_loop(dependencies: ObserverDependencies, shutdown: Arc<WakeSignal>) {
             }
             if let Some(next) = published {
                 status_sequence = next;
+                previous_view = view;
                 #[cfg(target_os = "macos")]
                 if previous_status.as_ref().and_then(|s| s.runtime_generation)
                     != status.runtime_generation

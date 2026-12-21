@@ -485,6 +485,30 @@ wire_enum!(
     [NotSampled, Queued, InFlight, Succeeded, Failed]
 );
 
+// Only volatile fields cross the stream. Names, providers and selection
+// belong to the paginated view identified by snapshot_id.
+pub(super) fn encode_proxy_update(update: crate::application::ProxyUpdate) -> serde_json::Value {
+    let nodes = update
+        .samples
+        .into_iter()
+        .map(|sample| {
+            serde_json::json!({
+                "id": sample.node_id.as_str(),
+                "delay_ms": sample.delay_ms,
+                "sampled_at_unix_ms": sample.sampled_at_unix_ms,
+                "freshness": WireLatencyFreshness::from(sample.freshness),
+                "probe_status": WireLatencyProbeStatus::from(sample.probe_status),
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut event = serde_json::json!({
+        "snapshot_id": update.snapshot_id,
+        "probe_generation": update.probe_generation.0,
+    });
+    event["nodes"] = serde_json::Value::Array(nodes);
+    event
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 struct WireProxyNodeRow {
     id: Option<String>,
