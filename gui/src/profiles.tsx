@@ -1,9 +1,9 @@
-import { cleanup, effect, List, signal, Text, View } from "nsh";
+import { effect, List, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { Profile } from "ratash-native";
 import { Icon } from "./icons";
 import { dateTime, errorText, type WithModel } from "./model";
-import { Actions, Button, centered, colors, Crossfade, ellipsis, Empty, Header, Message, row, Sheet, surface } from "./ui";
+import { Actions, Button, centered, colors, Fade, ellipsis, Empty, Header, Message, row, Sheet, surface } from "./ui";
 
 export function AddProfile(props: WithModel & { close: () => void }) {
   const { model, close } = props;
@@ -104,9 +104,13 @@ export function Profiles(props: ProfileViewProps) {
   const removeError = signal("");
   const loadError = signal("");
   const now = signal(0);
-  const timer = setInterval(() => now.update((n) => n + 1), 15000);
-  cleanup(() => clearInterval(timer));
   effect(() => {
+    if (!model.onScreen()) return;
+    const timer = setInterval(() => now.update((n) => n + 1), 15000);
+    return () => clearInterval(timer);
+  });
+  effect(() => {
+    if (!model.onScreen()) return;
     model.session();
     model.reload();
     model.revision();
@@ -162,7 +166,7 @@ export function Profiles(props: ProfileViewProps) {
       >
         {(item) => (
           <View style={{ ...surface(), gap: 6, paddingVertical: 13, paddingHorizontal: 16 }}>
-            <Crossfade value={item().active} style={{ ...row, gap: 10 }}>
+            <Fade value={item().active} style={{ ...row, gap: 10 }}>
               <View
                 style={{ ...centered, width: 33, height: 33, backgroundColor: colors().wash, borderRadius: 10 }}
               >
@@ -216,7 +220,7 @@ export function Profiles(props: ProfileViewProps) {
                   }}
                 />
               )}
-            </Crossfade>
+            </Fade>
             <Text style={{ ...ellipsis, marginLeft: 43, fontSize: 13, color: colors().secondary }}>
               {item().url}
             </Text>

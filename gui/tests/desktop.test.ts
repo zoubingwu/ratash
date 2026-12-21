@@ -2,6 +2,19 @@ import { expect, open, test } from "nsh/test";
 
 const window = { width: 980, height: 748, platform: "macos" } as const;
 
+test("Switching pages leaves only the selected sidebar item highlighted", async () => {
+  const app = await open("./Fixture.tsx", window);
+  await app.waitFor("id:node-0");
+  await app.hover("id:nav-Proxies");
+  await app.keyboard.press("Meta+3");
+  await app.waitFor("id:search");
+  expect(!!app.viewStyle("id:nav-Proxies")?.backgroundColor).toBe(false);
+  expect(!!app.viewStyle("id:nav-Rules")?.backgroundColor).toBe(true);
+  await app.press("id:nav-Profiles");
+  expect(!!app.viewStyle("id:nav-Rules")?.backgroundColor).toBe(false);
+  expect(!!app.viewStyle("id:nav-Profiles")?.backgroundColor).toBe(true);
+});
+
 test("The first profile requires connection consent and a valid URL", async () => {
   const app = await open("./FirstRun.tsx", window);
   await app.waitFor("Add your first subscription");

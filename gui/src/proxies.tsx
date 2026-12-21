@@ -1,11 +1,11 @@
-import { batch, Canvas, cleanup, computed, effect, keymap, List, reduceMotion, signal, Text, untracked, View } from "nsh";
+import { batch, Canvas, computed, effect, keymap, List, reduceMotion, signal, Text, untracked, View } from "nsh";
 import { Menu } from "nsh/desktop";
 import type { Node, NodePage } from "ratash-native";
 import { Icon } from "./icons";
 import { dateTime, type WithModel } from "./model";
 import { windowed } from "./list";
 import { Panorama, place, Region } from "./places";
-import { Button, centered, colors, Crossfade, ellipsis, Empty, figures, Hint, Message, row, surface, transition } from "./ui";
+import { Button, centered, colors, Fade, ellipsis, Empty, figures, Hint, Message, row, surface, transition } from "./ui";
 
 const orders = ["Default", "Latency", "Name"] as const;
 
@@ -22,7 +22,7 @@ function Summary(props: { node?: Node | null; online: boolean; height: number; l
     !props.node?.failed &&
     !props.node?.issue;
   return (
-    <Crossfade
+    <Fade
       value={name()}
       duration={190}
       desktop={{ windowDrag: true }}
@@ -81,8 +81,15 @@ function Summary(props: { node?: Node | null; online: boolean; height: number; l
           </View>
         )}
       </View>
-    </Crossfade>
+    </Fade>
   );
+}
+
+// A catalog refresh returns new objects even for unchanged visible cells.
+function sameNode(a?: Node, b?: Node) {
+  if (!a || !b) return a === b;
+  const keys = Object.keys(a) as (keyof Node)[];
+  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 
 function Latency(props: {
@@ -221,18 +228,18 @@ export function Proxies(props: WithModel) {
   const isSelected = (node?: Node) => (node?.id && picked()?.id ? node.id === picked()?.id : !!node?.selected);
   let lastPoll = Date.now();
   let pollUntil = 0;
-  const timer = setInterval(() => {
-    if (model.link() !== "live") return;
-    const testing =
-      Date.now() < pollUntil ||
-      model.status()?.testing ||
-      data.head()?.rows.some((node) => node.testing || node.queued);
-    if (!data.refreshing() && !model.busy() && Date.now() - lastPoll >= (testing ? 1600 : 10000)) {
-      lastPoll = Date.now();
-      tick.update((n) => n + 1);
-    }
-  }, 1000);
-  cleanup(() => clearInterval(timer));
+  effect(() => {
+    if (!model.onScreen() || model.link() !== "live") return;
+    const status = model.status();
+    untracked(() => {
+      const now = Date.now();
+      const testing = now < pollUntil || status?.testing || data.head()?.rows.some((n) => n.testing || n.queued);
+      if (!data.refreshing() && !model.busy() && now - lastPoll >= (testing ? 1600 : 10000)) {
+        lastPoll = now;
+        tick.update((n) => n + 1);
+      }
+    });
+  });
   let owner = profile();
   effect(() => {
     if (profile() !== owner) {
@@ -474,7 +481,7 @@ export function Proxies(props: WithModel) {
           estimatedItemSize={cardHeight()}
         >
           {(index) => {
-            const node = computed(() => data.row(index()));
+            const node = computed<Node | undefined>(() => data.row(index()), { equals: sameNode });
             const name = computed(() => node()?.name ?? "");
             const location = computed(() => place(name()));
             const selected = computed(() => isSelected(node()));

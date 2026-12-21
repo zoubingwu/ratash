@@ -27,7 +27,7 @@ use update::UpdateInfo;
 #[native_module("ratash-native")]
 fn native(registry: &mut Registry) {
     // Keep room for the flag atlas and a few decoded panoramas during transitions.
-    nsh_core::image::budget().set_limit(16 << 20);
+    nsh_core::image::budget().set_limit(6 << 20);
     registry.module::<Ratash>();
 }
 
@@ -308,9 +308,13 @@ impl Ratash {
         previous.cancel.cancel();
     }
 
-    /// Give unused window allocations back to macOS after AppKit has closed it.
+    /// Release unleased images and idle heap pages after navigation or window close.
     pub async fn release_window_caches() {
-        let _ = blocking(|| nsh_core::image::budget().clear()).await;
+        let _ = blocking(|| {
+            nsh_core::image::loader::loader().clear();
+            nsh_core::image::budget().clear();
+        })
+        .await;
     }
 
     /// Return only after the Supervisor has acknowledged the action.

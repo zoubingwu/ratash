@@ -1,14 +1,15 @@
 import {
   colorScheme,
+  createAnimatedValue,
   createMotion,
+  effect,
   Image,
   reduceMotion,
-  ShaderTransition,
   Text,
   View,
   type InputRef,
   type JSX,
-  type ShaderTransitionProps,
+  type ViewProps,
   type Signal,
   type TextStyle,
   type ViewStyle,
@@ -89,20 +90,25 @@ export const transition = (property: string, duration = 140) => ({
   transitionTimingFunction: "cubic-bezier(0.23, 1, 0.32, 1)" as const,
 });
 
-// Key the fade to a visible state change, never to a sample or a timer tick.
-export function Crossfade(
-  props: Pick<ShaderTransitionProps, "value" | "duration" | "style" | "desktop" | "children">,
-) {
+// Animate the live view without capturing the previous and next subtrees.
+export function Fade(props: Pick<ViewProps, "desktop" | "children"> & {
+  value: string | boolean;
+  duration?: number;
+  style: ViewStyle;
+}) {
+  const opacity = createAnimatedValue(1);
+  let previous = props.value;
+  effect(() => {
+    if (previous === props.value) return;
+    previous = props.value;
+    if (!reduceMotion()) {
+      void opacity.keyframes([0.72, 1], { duration: props.duration ?? 160, easing: [0.23, 1, 0.32, 1] });
+    }
+  });
   return (
-    <ShaderTransition
-      value={props.value}
-      duration={props.duration ?? 160}
-      fallback={reduceMotion() ? "none" : "fade"}
-      style={props.style}
-      desktop={props.desktop}
-    >
+    <View desktop={props.desktop} style={{ ...props.style, opacity }}>
       {props.children}
-    </ShaderTransition>
+    </View>
   );
 }
 

@@ -40,7 +40,6 @@ export function installDesktop(model: Model) {
   function hide() {
     if (platform.os === "linux") return Application.quit();
     model.visible.set(false);
-    model.history.set([]);
   }
   cleanup(Application.on("reopen", () => show()));
 

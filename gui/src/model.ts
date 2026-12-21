@@ -1,4 +1,4 @@
-import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
+import { batch, cleanup, computed, effect, lifecycle, signal, untracked } from "nsh";
 import type { Action, Group, Node, Overview, RatashModule } from "ratash-native";
 import { updates } from "./updates";
 
@@ -49,6 +49,8 @@ export function dateTime(ms?: number | null) {
 export function desktop(port: RatashModule) {
   const page = signal<Page>("Proxies");
   const visible = signal(true);
+  // A covered or minimized window keeps its UI state and the menu bar summary.
+  const onScreen = computed(() => visible() && lifecycle() !== "background");
   const appearance = signal<Appearance>("system");
   const showTraffic = signal(true);
   const favorites = signal<Favorite[]>([]);
@@ -70,13 +72,18 @@ export function desktop(port: RatashModule) {
   const hasStatus = computed(() => status() !== null);
   const online = computed(() => !!status()?.tun);
   const connectedAt = signal(0);
-  const elapsed = signal("");
+  const delayedTick = signal(0);
+  const elapsed = computed<string>((previous) => {
+    if (!onScreen() || !online()) return previous ?? "";
+    status()?.sampledAt;
+    delayedTick();
+    return duration(Date.now() - connectedAt());
+  });
   effect(() => {
-    if (!visible() || !online()) return;
-    const start = connectedAt();
-    const tick = () => elapsed.set(duration(Date.now() - start));
-    tick();
-    const timer = setInterval(tick, 1000);
+    if (!onScreen() || !online()) return;
+    // Paint elapsed time with each live sample. Only tick separately during delays.
+    status()?.sampledAt;
+    const timer = setInterval(() => delayedTick.update((tick) => tick + 1), 1050);
     return () => clearInterval(timer);
   });
   const browsing = computed(() => link() === "stopped" && !!catalog());
@@ -93,8 +100,11 @@ export function desktop(port: RatashModule) {
     () => link() === "stale" || link() === "connecting",
   );
   const busy = computed(() => changing() || update.installing());
-  const details = computed(() => visible() && page() === "Connections");
+  const details = computed(() => onScreen() && page() === "Connections");
   const history = signal<{ up: number; down: number }[]>([]);
+  effect(() => {
+    if (!onScreen() || !showTraffic()) history.set([]);
+  });
 
   // Preserve Connect if the hint is unavailable. A live snapshot always wins.
   void port.hasConfiguration().catch(() => true).then((exists) => {
@@ -166,7 +176,7 @@ export function desktop(port: RatashModule) {
               connectedAt.set(next.sampledAt);
             }
             if (status()?.session !== next.session) history.set([]);
-            if (visible() && showTraffic() && next.trafficLive && status()?.sampledAt !== next.sampledAt) {
+            if (onScreen() && showTraffic() && next.trafficLive && status()?.sampledAt !== next.sampledAt) {
               history.update((values) => [...values.slice(-44), { up: next.upload, down: next.download }]);
             }
             saved.set(!!next.profileId);
@@ -229,8 +239,10 @@ export function desktop(port: RatashModule) {
   cleanup(() => port.clear(false));
 
   effect(() => {
-    if (visible()) return;
-    const timer = setTimeout(() => void port.releaseWindowCaches(), 600);
+    // Wait for transitions and idle collection. Rapid navigation only trims once.
+    const open = visible();
+    if (open) page();
+    const timer = setTimeout(() => void port.releaseWindowCaches(), open ? 2500 : 1200);
     return () => clearTimeout(timer);
   });
 
@@ -304,6 +316,7 @@ export function desktop(port: RatashModule) {
     update,
     page,
     visible,
+    onScreen,
     appearance,
     showTraffic,
     favorites,

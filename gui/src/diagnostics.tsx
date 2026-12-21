@@ -55,6 +55,7 @@ export function Connections(props: WithModel) {
   const detail = signal<Connection | null>(null);
   const error = signal("");
   effect(() => {
+    if (!model.onScreen()) return;
     const query = search.query();
     model.status()?.sampledAt;
     let disposed = false;
@@ -231,6 +232,7 @@ export function Logs(props: WithModel) {
     }
   }
   effect(() => {
+    if (!model.onScreen()) return;
     model.status()?.sampledAt;
     if (!paused()) untracked(() => void read());
   });
