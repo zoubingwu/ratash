@@ -1,10 +1,22 @@
-import { Canvas, colorScheme, computed, mount, platform, signal, Text, View } from "nsh";
+import {
+  Canvas,
+  colorScheme,
+  computed,
+  createAnimatedValue,
+  effect,
+  mount,
+  platform,
+  reduceMotion,
+  signal,
+  Text,
+  View,
+} from "nsh";
 import { Window } from "nsh/desktop";
 import type { RatashModule } from "ratash-native";
 import { canToggle, installDesktop, stateLabel, toggle } from "./desktop";
 import { Icon, type Glyph } from "./icons";
 import { bytes, desktop, pages, type Model, type Page, type WithModel } from "./model";
-import { Button, colors, Fade, Empty, figures, Mark, Message, row, Toggle, transition } from "./ui";
+import { Button, colors, Empty, figures, Mark, Message, row, Toggle, transition } from "./ui";
 import { Proxies } from "./proxies";
 import { AddProfile, Profiles, Welcome } from "./profiles";
 import { Rules } from "./rules";
@@ -148,17 +160,27 @@ function Connection(props: WithModel) {
   const { model } = props;
   const connected = computed(() => model.online() && model.pending()?.kind !== "stop");
   const label = computed(() => stateLabel(model));
+  const opacity = createAnimatedValue(1);
+  let previous = label();
+  effect(() => {
+    if (label() === previous) return;
+    previous = label();
+    if (!reduceMotion()) {
+      void opacity.keyframes([0.72, 1], { duration: 160, easing: [0.23, 1, 0.32, 1] });
+    }
+  });
   return (
     <View style={{ ...row, gap: 10, height: 40 }}>
-      <Fade value={label()} style={{ flex: 1, height: 40, justifyContent: "center", gap: 2 }}>
+      <View style={{ flex: 1, height: 40, justifyContent: "center", gap: 2, opacity }}>
         <Text style={{ fontSize: 13.5, fontWeight: 620, color: colors().ink }}>{label()}</Text>
         {connected() && (
           <Text testID="elapsed" style={{ ...figures, fontSize: 12, color: colors().muted }}>
             {model.elapsed()}
           </Text>
         )}
-      </Fade>
+      </View>
       <Toggle
+        animated
         label={connected() ? "Disconnect Ratash" : "Connect Ratash"}
         id="connection"
         checked={connected()}
@@ -211,6 +233,7 @@ function Sidebar(props: WithModel) {
       {model.update.ready() && (
         <View style={{ marginHorizontal: 6, marginBottom: 12 }}>
           <Button
+            animated
             primary
             small
             label="Restart to Update"
@@ -226,6 +249,7 @@ function Sidebar(props: WithModel) {
           <Navigation name="Settings" model={model} />
         </View>
         <Button
+          animated
           id="appearance"
           quiet
           icon={dark() ? "sun" : "moon"}
@@ -262,7 +286,7 @@ function Content(props: WithModel) {
     return model.page();
   });
   return (
-    <Fade value={screen()} style={{ flex: 1, minWidth: 0, backgroundColor: colors().background }}>
+    <View style={{ flex: 1, minWidth: 0, backgroundColor: colors().background }}>
       {!!model.error() && (
         <View style={{ paddingHorizontal: 24, paddingTop: 14 }}>
           <Message text={model.error()} dismiss={() => model.error.set("")} />
@@ -277,7 +301,7 @@ function Content(props: WithModel) {
       {screen() === "Logs" && <Logs model={model} />}
       {screen() === "Settings" && <Settings model={model} />}
       {adding() && <AddProfile model={model} close={() => adding.set(false)} />}
-    </Fade>
+    </View>
   );
 }
 

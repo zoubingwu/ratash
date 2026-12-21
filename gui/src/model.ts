@@ -239,7 +239,7 @@ export function desktop(port: RatashModule) {
   cleanup(() => port.clear(false));
 
   effect(() => {
-    // Wait for transitions and idle collection. Rapid navigation only trims once.
+    // Trim once after rapid navigation and idle collection.
     const open = visible();
     if (open) page();
     const timer = setTimeout(() => void port.releaseWindowCaches(), open ? 2500 : 1200);

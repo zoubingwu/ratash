@@ -1,6 +1,6 @@
-import { colorScheme, computed, Image, reduceMotion, Text, View } from "nsh";
+import { colorScheme, computed, Image, Text, View } from "nsh";
 import { Icon } from "./icons";
-import { centered, colors, transition } from "./ui";
+import { centered, colors } from "./ui";
 import flags from "../assets/flags.webp";
 import tokyo from "../assets/scenes/tokyo.webp";
 import tokyoNight from "../assets/scenes/tokyo-dark.webp";
@@ -99,7 +99,6 @@ export function Panorama(props: { name: string; online: boolean }) {
         alignItems: "flex-end",
         backgroundColor: dark() ? "#17213d" : "#f3f8ff",
         opacity: props.online ? 1 : 0.56,
-        ...transition("opacity, background-color", 190),
       }}
     >
       <Image
@@ -112,7 +111,7 @@ export function Panorama(props: { name: string; online: boolean }) {
           objectPosition: "right center",
           maskImage: "linear-gradient(to right, transparent, black 18%)",
         }}
-        fadeDuration={reduceMotion() ? 0 : 150}
+        fadeDuration={0}
       />
     </View>
   );

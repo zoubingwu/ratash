@@ -2,18 +2,18 @@ import { platform, Scroll, signal, Text, View } from "nsh";
 import { Application } from "nsh/desktop";
 import { stateLabel } from "./desktop";
 import { errorText, type WithModel } from "./model";
-import { Button, centered, colors, Fade, ellipsis, Header, Mark, Message, row, surface, Toggle, transition } from "./ui";
+import { Button, centered, colors, ellipsis, Header, Mark, Message, row, surface, Toggle } from "./ui";
 
 function Information(props: { label: string; value: string; color?: string }) {
   return (
-    <Fade value={props.value} style={{ ...row, height: 37, gap: 16 }}>
+    <View style={{ ...row, height: 37, gap: 16 }}>
       <Text style={{ fontSize: 14, color: colors().ink }}>{props.label}</Text>
       <Text
         style={{ ...ellipsis, flex: 1, textAlign: "right", fontSize: 13, color: props.color ?? colors().muted }}
       >
         {props.value}
       </Text>
-    </Fade>
+    </View>
   );
 }
 
@@ -37,7 +37,6 @@ function Appearance(props: WithModel) {
             backgroundColor: colors().surface,
             boxShadow: "0 1px 4px " + colors().shadow,
             translate: [width * schemes.indexOf(model.appearance()), 0],
-            ...transition("translate", 180),
           }}
         />
         {schemes.map((scheme) => (
@@ -95,11 +94,11 @@ function GeoData(props: WithModel) {
     }
   }
   return (
-    <Fade value={checking()} style={{ ...row, minHeight: 37, gap: 12 }}>
+    <View style={{ ...row, minHeight: 37, gap: 12 }}>
       <Text style={{ fontSize: 14, color: colors().ink }}>Geo data</Text>
       <Text style={{ flex: 1, textAlign: "right", fontSize: 12, color: colors().muted }}>{detail()}</Text>
       <Button small label={checking() ? "Checking…" : "Update Now"} disabled={checking()} onPress={() => void refresh()} />
-    </Fade>
+    </View>
   );
 }
 
@@ -199,7 +198,7 @@ export function Settings(props: WithModel) {
             <Message text={model.connectError()} retry={model.retry} />
           )}
         </View>
-        <Fade value={model.update.phase()} style={{ ...row, paddingTop: 20, paddingLeft: 4, gap: 10 }}>
+        <View style={{ ...row, paddingTop: 20, paddingLeft: 4, gap: 10 }}>
           <Mark size={38} />
           <View style={{ flex: 1, gap: 3 }}>
             <Text style={{ color: colors().ink, fontSize: 14, fontWeight: 600 }}>
@@ -215,7 +214,7 @@ export function Settings(props: WithModel) {
             disabled={model.update.ready() ? !model.update.canRestart() : model.update.phase() !== "idle"}
             onPress={() => void (model.update.ready() ? model.update.restart() : model.update.check())}
           />
-        </Fade>
+        </View>
       </Scroll>
     </View>
   );

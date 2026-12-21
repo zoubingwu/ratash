@@ -1,11 +1,11 @@
-import { batch, Canvas, computed, effect, keymap, List, reduceMotion, signal, Text, untracked, View } from "nsh";
+import { batch, Canvas, computed, effect, keymap, List, signal, Text, untracked, View } from "nsh";
 import { Menu } from "nsh/desktop";
 import type { Node, NodePage } from "ratash-native";
 import { Icon } from "./icons";
 import { dateTime, type WithModel } from "./model";
 import { windowed } from "./list";
 import { Panorama, place, Region } from "./places";
-import { Button, centered, colors, Fade, ellipsis, Empty, figures, Hint, Message, row, surface, transition } from "./ui";
+import { Button, centered, colors, ellipsis, Empty, figures, Hint, Message, row, surface } from "./ui";
 
 const orders = ["Default", "Latency", "Name"] as const;
 
@@ -22,9 +22,7 @@ function Summary(props: { node?: Node | null; online: boolean; height: number; l
     !props.node?.failed &&
     !props.node?.issue;
   return (
-    <Fade
-      value={name()}
-      duration={190}
+    <View
       desktop={{ windowDrag: true }}
       style={{
         ...surface(),
@@ -81,7 +79,7 @@ function Summary(props: { node?: Node | null; online: boolean; height: number; l
           </View>
         )}
       </View>
-    </Fade>
+    </View>
   );
 }
 
@@ -139,7 +137,6 @@ function Latency(props: {
         height: 19,
         paddingHorizontal: 4,
         borderRadius: 6,
-        ...transition("background-color", 110),
       }}
       hoverStyle={{ backgroundColor: props.selected ? "#ffffff33" : colors().hover }}
     >
@@ -399,7 +396,6 @@ export function Proxies(props: WithModel) {
           onPress={pickGroup}
           style={{
             ...row,
-            ...transition("opacity", 110),
             gap: 5,
             borderRadius: 7,
             height: 30,
@@ -512,7 +508,6 @@ export function Proxies(props: WithModel) {
                   outlineColor: colors().blue,
                   outlineOffset: 1,
                   boxShadow: selected() ? "0 2px 5px #0874ea28" : "0 1px 3px " + colors().shadow,
-                  ...transition("border-color, box-shadow"),
                 }}
                 hoverStyle={{
                   borderColor: selected() ? colors().primary : colors().border,
@@ -535,7 +530,7 @@ export function Proxies(props: WithModel) {
                     !node() || !!problem() || (opensGroup(node()) ? offline() : !current()?.selectable) || busy()
                   }
                   onPress={() => choose(node())}
-                  activeStyle={{ scale: reduceMotion() ? 1 : 0.98, opacity: 0.8 }}
+                  activeStyle={{ opacity: 0.8 }}
                   style={{
                     ...row,
                     flex: 1,
@@ -543,7 +538,6 @@ export function Proxies(props: WithModel) {
                     gap: narrow() ? 7 : 9,
                     paddingHorizontal: narrow() ? 8 : 11,
                     opacity: problem() ? 0.7 : 1,
-                    ...transition("scale, opacity", 110),
                   }}
                 >
                   <Region location={location()} size={narrow() ? 25 : 28} group={!!node()?.group} />
@@ -620,7 +614,6 @@ export function Proxies(props: WithModel) {
                       width: 23,
                       height: 23,
                       borderRadius: 12,
-                      ...transition("background-color", 110),
                     }}
                     hoverStyle={{ backgroundColor: selected() ? "#ffffff33" : colors().hover }}
                   >
