@@ -122,6 +122,31 @@ def observe(lib, server, pid, kind, seconds, screenshots):
     return {key: round(value, 3) for key, value in result.items()}
 
 
+def timeline(lib, server, pid, seconds):
+    """Capture both quiet ticks and periodic catalog refreshes."""
+    wid = wait(lambda: lib.findWindow(pid))
+    wait(lambda: server.ends.get("proxy_list_page") and lib.painted(wid, 0))
+    time.sleep(.5)
+    samples = []
+    start = previous = NOW()
+    first_cpu, _, _, first_wake, _ = measure(lib, pid)
+    cpu, wake = first_cpu, first_wake
+    offset = len(server.events)
+    for second in range(1, seconds + 1):
+        time.sleep(max(0, start + second - NOW()))
+        current, rss, physical, wakes, peak = measure(lib, pid)
+        now = NOW()
+        end = len(server.events)
+        pages = sum(op == "proxy_list_page" for _, op, _ in server.events[offset:end])
+        samples.append(dict(second=second, pages=pages, cpu_percent=100 * (current - cpu) / (now - previous),
+                            wakeups=wakes - wake, rss_mib=rss, footprint_mib=physical))
+        previous, cpu, wake, offset = now, current, wakes, end
+    return dict(samples=samples, seconds=previous - start, peak_mib=peak,
+                cpu_percent=100 * (cpu - first_cpu) / (previous - start),
+                wakeups_per_s=(wake - first_wake) / (previous - start),
+                median_footprint_mib=statistics.median(s["footprint_mib"] for s in samples))
+
+
 def window_cycles(lib, pid, count):
     """Keep the process and tray alive across a burst of closes and reopens."""
     samples = []
@@ -143,13 +168,15 @@ def window_cycles(lib, pid, count):
     return dict(samples=samples, final_rss_mib=rss, final_footprint_mib=physical)
 
 
-def run(lib, kind, count, seconds, screenshots, cycles=0):
+def run(lib, kind, count, seconds, screenshots, cycles=0, duration=0):
     with tempfile.TemporaryDirectory(dir="/tmp") as home, Fixture(Path(home), count) as server:
         env = dict(os.environ, HOME=home, CFFIXED_USER_HOME=home, RATASH_STATE_DIR=home)
         with (WORK / f"{kind}.log").open("wb") as log:
             server.launched = NOW()
             p = subprocess.Popen([APPS[kind] / EXE], cwd=home, env=env, stdout=log, stderr=log)
             try:
+                if duration:
+                    return timeline(lib, server, p.pid, duration)
                 if cycles:
                     return window_cycles(lib, p.pid, cycles)
                 return observe(lib, server, p.pid, kind, seconds, screenshots)
@@ -171,9 +198,14 @@ def main():
     parser.add_argument("--nodes", type=int, choices=[32, 10000], default=10000)
     parser.add_argument("--seconds", type=float, default=5)
     parser.add_argument("--screenshots", action="store_true")
-    parser.add_argument("--cycles", type=int, default=0,
-                        help="Run a separate window retention test instead of timing page navigation")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--timeline", type=int, default=0, metavar="SECONDS",
+                      help="Observe Proxies in one-second intervals, including periodic refreshes")
+    mode.add_argument("--cycles", type=int, default=0,
+                      help="Run a separate window retention test instead of timing page navigation")
     args = parser.parse_args()
+    if not 0 <= args.timeline <= 600:
+        parser.error("Choose up to 600 seconds for the timeline")
     if not 0 <= args.cycles <= 1000:
         parser.error("Choose up to 1000 window cycles")
     if args.runs < 1 or not 0 <= args.seconds <= 600:
@@ -183,9 +215,10 @@ def main():
     if len(versions) != 1:
         parser.error("Build both apps at the same version")
     lib = observer()
-    if args.cycles:
-        results = {k: run(lib, k, args.nodes, 0, False, args.cycles) for k in APPS}
-        path = WORK / f"window-cycles-{args.nodes}.json"
+    if args.cycles or args.timeline:
+        results = {k: run(lib, k, args.nodes, 0, False, args.cycles, args.timeline) for k in APPS}
+        name = "timeline" if args.timeline else "window-cycles"
+        path = WORK / f"{name}-{args.nodes}.json"
         path.write_text(json.dumps(results, indent=2) + "\n")
         print(path)
         return
