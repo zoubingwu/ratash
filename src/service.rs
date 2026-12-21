@@ -1368,15 +1368,16 @@ impl CoreRuntime for PrivilegedCoreRuntimeService {
             self.require_owned_process(&record)?;
             self.drain_logs(&mut state, &record)?;
         }
-        let limit = limit.min(self.log_capacity);
+        let start = after_sequence.map_or(0, |after| {
+            state
+                .logs
+                .partition_point(|record| record.sequence <= after)
+        });
+        let available = state.logs.len() - start;
+        let limit = limit.min(available);
         let mut records = Vec::with_capacity(limit);
         let mut message_bytes = 0_usize;
-        for record in state
-            .logs
-            .iter()
-            .filter(|record| after_sequence.is_none_or(|after| record.sequence > after))
-            .take(limit)
-        {
+        for record in state.logs.range(start..start + limit) {
             if message_bytes.saturating_add(record.message.len()) > CORE_LOG_FORWARD_BATCH_MAX_BYTES
             {
                 break;
@@ -1388,10 +1389,7 @@ impl CoreRuntime for PrivilegedCoreRuntimeService {
             .last()
             .map(|record| record.sequence)
             .or(after_sequence);
-        let has_more_records = state
-            .logs
-            .iter()
-            .any(|record| page_cursor.is_none_or(|cursor| record.sequence > cursor));
+        let has_more_records = records.len() < available;
         let sequence_horizon = (state.next_log_sequence > 1).then(|| state.next_log_sequence - 1);
         let next_sequence = if has_more_records {
             page_cursor

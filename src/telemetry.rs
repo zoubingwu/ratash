@@ -245,14 +245,14 @@ impl LogBuffer {
         let retained_earliest_sequence = self.records.front().map(CoreLogRecord::sequence);
         let latest_sequence = self.records.back().map(CoreLogRecord::sequence);
         let sequence_horizon = (self.next_sequence > 1).then(|| self.next_sequence - 1);
-        let mut records = Vec::with_capacity(LOG_TAIL_MAX_RECORDS.min(self.records.len()));
+        let mut records = Vec::new();
         let mut delivery_bytes = LOG_TAIL_ENVELOPE_MAX_BYTES;
         let mut truncated = false;
         for record in self
             .records
             .iter()
             .rev()
-            .filter(|record| after_sequence.is_none_or(|after| record.sequence() > after))
+            .take_while(|record| after_sequence.is_none_or(|after| record.sequence() > after))
         {
             let record_bytes = encoded_record_upper_bound(record);
             if records.len() == LOG_TAIL_MAX_RECORDS

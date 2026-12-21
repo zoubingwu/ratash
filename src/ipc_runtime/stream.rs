@@ -778,14 +778,14 @@ impl IpcStreamBroker {
         let earliest_sequence = state.records.front().map(CoreLogRecord::sequence);
         let latest_sequence = state.records.back().map(CoreLogRecord::sequence);
         let sequence_horizon = state.sequence_horizon;
-        let mut records = Vec::with_capacity(LOG_TAIL_MAX_RECORDS);
+        let mut records = Vec::new();
         let mut encoded_bytes = LOG_TAIL_ENVELOPE_MAX_BYTES;
         let mut truncated = false;
         for record in state
             .records
             .iter()
             .rev()
-            .filter(|record| after_sequence.is_none_or(|after| record.sequence() > after))
+            .take_while(|record| after_sequence.is_none_or(|after| record.sequence() > after))
         {
             let projected = crate::ipc::LogRecordV1::from(record);
             let record_bytes = serde_json::to_vec(&projected)
