@@ -66,7 +66,7 @@ def snapshot(server, full):
                 primary_proxy_group=GROUP["name"], selected_node=GROUP["selected_node"],
                 traffic=traffic(1), connection_count=256, connections=flows,
                 runtime_generation=1, apply_state="idle",
-                probe_queue=dict(active_node_count=server.count, queue_depth=0, in_flight_count=0,
+                probe_queue=dict(active_node_count=server.count, queue_depth=0, in_flight_count=32 if server.probing else 0,
                                  overloaded=False, estimated_full_pass_duration_ms=0, stale_node_count=1),
                 stream_health=dict(traffic="healthy", connections="healthy", logs="healthy"))
 
@@ -91,14 +91,20 @@ class Handler(socketserver.StreamRequestHandler):
                 frame = head + b"," + body[1:]
                 self.wfile.write(struct.pack(">I", len(frame)) + frame)
 
-            if op in ("subscribe_summary", "subscribe_status"):
+            if op in ("subscribe_summary", "subscribe_status", "subscribe_proxies"):
                 data = snapshot(server, op == "subscribe_status")
+                last = None
                 for i in range(1, 3601):
                     item = dict(sequence=i, timestamp_unix_ms=now())
                     if i == 1:
                         item.update(kind="snapshot", snapshot=data)
                     else:
                         item.update(kind="event", event={"traffic": traffic(i)})
+                        if server.probing:
+                            server.advance_probes(i - 2)
+                        update = server.proxy_update
+                        if op == "subscribe_proxies" and update is not last:
+                            item["event"]["proxy_update"] = last = update
                     send(encoded(dict(stream="status", item=item)))
                     if server.done.wait(1):
                         return
@@ -129,6 +135,8 @@ class Fixture(socketserver.ThreadingUnixStreamServer):
         super().__init__(str(root / "supervisor.sock"), Handler)
         self.done = threading.Event()
         self.count = count
+        self.probing = False
+        self.proxy_update = dict(snapshot_id=1, probe_generation=1, nodes=[])
         self.events, self.ends, self.pages, self.total = [], {}, {}, {}
         GROUP["selected_node"] = {k: node(2)[k] for k in ("id", "name")}
         for kind, total, make in (("proxy", count, node), ("rule", 20000, rule),
@@ -149,6 +157,20 @@ class Fixture(socketserver.ThreadingUnixStreamServer):
                 table[offset] = encoded(dict(data=dict(output=kind + "_page", data=data)))
         self.started = now()
         threading.Thread(target=self.serve_forever, args=(.05,), daemon=True).start()
+
+    def advance_probes(self, batch):
+        """Update the same 32 readings for paginated and streaming clients."""
+        start = batch % (self.count // 32) * 32
+        offset = start // 128 * 128
+        pages = self.pages["proxy_list_page"]
+        page = json.loads(pages[offset])
+        rows = page["data"]["data"]["nodes"][start - offset:start - offset + 32]
+        readings = []
+        for row in rows:
+            row.update(delay_ms=row["delay_ms"] % 500 + 1, sampled_at_unix_ms=now(), freshness="fresh")
+            readings.append({k: row[k] for k in ("id", "delay_ms", "sampled_at_unix_ms", "freshness", "probe_status")})
+        pages[offset] = encoded(page)
+        self.proxy_update = dict(snapshot_id=1, probe_generation=1, nodes=readings)
 
     def server_close(self):
         self.done.set()

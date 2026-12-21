@@ -173,8 +173,9 @@ def window_cycles(lib, pid, count):
     return dict(samples=samples, final_rss_mib=rss, final_footprint_mib=physical)
 
 
-def run(lib, kind, count, seconds, screenshots, cycles=0, duration=0, tray=False):
+def run(lib, kind, count, seconds, screenshots, cycles=0, duration=0, tray=False, probes=False):
     with tempfile.TemporaryDirectory(dir="/tmp") as home, Fixture(Path(home), count) as server:
+        server.probing = probes
         env = dict(os.environ, HOME=home, CFFIXED_USER_HOME=home, RATASH_STATE_DIR=home)
         with (WORK / f"{kind}.log").open("wb") as log:
             server.launched = NOW()
@@ -205,6 +206,7 @@ def main():
     parser.add_argument("--screenshots", action="store_true")
     parser.add_argument("--previous", metavar="APP", help="Include an earlier MyGo bundle in the timeline")
     parser.add_argument("--tray", action="store_true", help="Record the timeline after closing Proxies")
+    parser.add_argument("--probes", action="store_true", help="Change 32 Node readings per second on Proxies")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--timeline", type=int, default=0, metavar="SECONDS",
                       help="Observe Proxies or the tray in one-second intervals")
@@ -215,6 +217,8 @@ def main():
         parser.error("Choose up to 600 seconds for the timeline")
     if (args.previous or args.tray) and not args.timeline:
         parser.error("--previous and --tray require --timeline")
+    if args.probes and (not args.timeline or args.tray):
+        parser.error("--probes requires a visible Proxies timeline")
     if args.previous:
         APPS["before"] = Path(args.previous).resolve()
         if not (APPS["before"] / EXE).is_file():
@@ -229,10 +233,12 @@ def main():
         parser.error("Build all apps at the same version")
     lib = observer()
     if args.cycles or args.timeline:
-        results = {k: run(lib, k, args.nodes, 0, False, args.cycles, args.timeline, args.tray) for k in APPS}
+        results = {k: run(lib, k, args.nodes, 0, False, args.cycles, args.timeline, args.tray, args.probes) for k in APPS}
         name = "timeline" if args.timeline else "window-cycles"
         if args.tray:
             name = "tray"
+        elif args.probes:
+            name = "probes"
         path = WORK / f"{name}-{args.nodes}.json"
         path.write_text(json.dumps(results, indent=2) + "\n")
         print(path)

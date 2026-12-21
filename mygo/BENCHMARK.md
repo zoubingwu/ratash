@@ -1,5 +1,94 @@
 # Desktop comparison
 
+## Incremental Node updates
+
+Ratash 0.2.5 on an Apple M1 Pro with 32 GiB of RAM, macOS 15.7.3, a 980 × 748 point window at 2× scale and 10,000 Nodes. Native Shell is `a516f05`. MyGo polling is `d0aad32`. MyGo push is `9ce9f3e` paired with the new V1 operation from `6b5433f`. All clients used ad hoc signed arm64 bundles and a private synthetic Supervisor. Only the desktop process was measured. Each cell comes from one timeline per build and scenario. Treat small differences and launch peaks as single observations. Percentages use unrounded values.
+
+### Steady catalog over 48 seconds
+
+Sampling started half a second after the selected Node appeared. A traffic reading arrived every second. After the initial 79 pages, both polling clients read the same 10,000 Nodes four more times.
+
+| Desktop metric | NSH | MyGo polling | MyGo push | vs. polling | vs. NSH |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Node pages after startup | 316 | 316 | 0 | -100.0% | -100.0% |
+| Interrupt wakeups/s | 9.25 | 26.58 | 13.12 | -50.6% | +41.9% |
+| Mean CPU (% of one core) | 2.775 | 0.644 | 0.593 | -7.8% | -78.6% |
+| Median physical footprint (MiB) | 59.42 | 60.34 | 60.38 | +0.1% | +1.6% |
+| Median RSS (MiB) | 143.88 | 102.73 | 104.95 | +2.2% | -27.1% |
+| Peak footprint since launch (MiB) | 62.38 | 70.96 | 82.74 | +16.6% | +32.6% |
+
+MyGo removed four bursts of catalog IPC. Average interrupt wakeups fell by half relative to polling and remained above Native Shell. Median physical footprint hardly moved. MyGo still stores the complete current group for filtering, selection and sorting. The peak includes launch and graphics buffers, so eliminating subsequent reads cannot guarantee a lower peak.
+
+### Continuous Delay Probes over 48 seconds
+
+The fixture reported 32 probes in flight. On each one-second tick it advanced through the catalog in batches of 32, changed the delays and observation timestamps in the affected page, and delivered those same readings to the opted-in stream. The first batch included the selected Node. Most subsequent updates were outside the visible grid. Every client received the same traffic cadence. This measures foreground handling of synthetic results. It excludes actual network probes and Supervisor CPU.
+
+| Desktop metric | NSH | MyGo polling | MyGo push | vs. polling | vs. NSH |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Node pages after startup | 1,896 | 1,896 | 0 | -100.0% | -100.0% |
+| Interrupt wakeups/s | 11.79 | 92.05 | 20.89 | -77.3% | +77.2% |
+| Mean CPU (% of one core) | 6.254 | 2.088 | 0.657 | -68.5% | -89.5% |
+| Median physical footprint (MiB) | 59.26 | 97.60 | 60.67 | -37.8% | +2.4% |
+| Median RSS (MiB) | 153.15 | 125.33 | 105.46 | -15.9% | -31.1% |
+| Peak footprint since launch (MiB) | 65.11 | 110.58 | 93.75 | -15.2% | +44.0% |
+
+The default sort keeps the same row order. On macOS, offscreen readings can wait for the next foreground operation, coalesced by Node ID. Changing a visible card or the banner requires an immediate update. Latency sorting can move offscreen rows into view and bypasses this optimization. A separate fixture changed the selected delay from 72 to 999 ms. The banner and card both updated with the request count still at 79. A new snapshot ID and then closing and reopening the window each added one 79-page baseline. A legacy V1 rejection restored polling in a separate 32-Node run.
+
+### Tray over 24 seconds
+
+The window closed half a second after the first card appeared. Sampling started two seconds later with menu bar speeds disabled. The peak column still includes the open window.
+
+| Desktop metric | NSH | MyGo polling | MyGo push | vs. polling | vs. NSH |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Node pages after startup | 0 | 0 | 0 | — | — |
+| Interrupt wakeups/s | 1.29 | 0.75 | 0.67 | -11.1% | -48.4% |
+| Mean CPU (% of one core) | 0.140 | 0.031 | 0.027 | -14.2% | -80.9% |
+| Median physical footprint (MiB) | 32.78 | 39.46 | 37.88 | -4.0% | +15.5% |
+| Median RSS (MiB) | 130.38 | 102.98 | 103.03 | +0.0% | -21.0% |
+| Peak footprint since launch (MiB) | 66.27 | 70.28 | 81.78 | +16.4% | +23.4% |
+
+### Launch and navigation
+
+These medians cover four fresh launches per app in alternating order after one discarded warmup each. The run skipped the steady sampling intervals and reopened Proxies 250 ms after closing Settings. It used a stable catalog. Window appearance and the first usable card are separate milestones.
+
+| Milestone (ms) | NSH | MyGo push |
+| --- | ---: | ---: |
+| Window on screen | 174.6 | 200.9 |
+| Last Node page sent | 155.0 | 41.9 |
+| Selected card on screen | 259.0 | 213.7 |
+| CPU through first card | 331.4 | 195.1 |
+| Rules | 129.6 | 87.0 |
+| Profiles | 40.6 | 42.1 |
+| Connections | 84.7 | 66.2 |
+| Logs | 57.6 | 66.1 |
+| Settings | 55.5 | 60.2 |
+| Reopen Proxies | 118.4 | 145.5 |
+| CPU through Settings | 860.5 | 506.6 |
+
+### Build and release costs
+
+The signed macOS desktop executables were 37,540,384 bytes for NSH, 11,146,912 for MyGo polling and 11,163,456 for MyGo push. The push client grew by 16,544 bytes and was 70.3% smaller than NSH. The full installer also includes the shared service, CLI, Core and Geo data.
+
+A local `python3 -B mygo/build.py darwin/arm64` run with Go 1.27.3 and an empty `GOCACHE` took 8.34 seconds. Repeating it with that cache took 1.11 seconds. Both runs included icon generation, bundle assembly, ad hoc signing and verification. Modules were already downloaded. Each measurement used one run.
+
+The [v0.2.5 release](https://github.com/zoubingwu/ratash/actions/runs/50752032062/job/156617106342) took 14 minutes 53 seconds. Its macOS input job took 10 minutes 36 seconds, including 1 minute 54 seconds for the root Rust executable and two NSH build steps of 1 minute 47 seconds and 5 minutes 38 seconds. Those two steps account for 7 minutes 25 seconds on that run's critical path. Other platform jobs ran concurrently, including Windows at 5 minutes 20 seconds. Release signing, notarization, verification and publication remain separate. The local foreground timings cannot predict the complete duration on a hosted runner. Release automation still packages NSH. Routine push and pull request checks still target the Rust package.
+
+### Reproducing the push comparison
+
+Use the macOS preparation steps at the end of this document. Provide an independently built polling app from `d0aad32` to include all three clients.
+
+```sh
+previous=/path/to/polling/Ratash.app
+python3 -B mygo/bench/compare.py --timeline 48 --nodes 10000 --previous "$previous"
+python3 -B mygo/bench/compare.py --timeline 48 --nodes 10000 --previous "$previous" --probes
+python3 -B mygo/bench/compare.py --timeline 24 --nodes 10000 --previous "$previous" --tray
+python3 -B mygo/bench/compare.py --runs 4 --seconds 0 --nodes 10000
+```
+
+The observer writes the three time series to `target/mygo/timeline-10000.json`, `target/mygo/probes-10000.json` and `target/mygo/tray-10000.json`. The polling runs below predate the new operation.
+
+## Earlier polling comparison
+
 Ratash 0.2.5 on an Apple M1 Pro with 32 GiB of RAM, macOS 15.7.3 and a 980 × 748 point window at 2× scale. NSH is revision `a516f05` using Native Shell 0.10.1. The two MyGo builds are `fce6fe8` (before) and `d0aad32` (after), both using Go 1.27.3 and MyGo 0.11.1. All three arm64 bundles were ad hoc signed with the hardened runtime.
 
 ## Proxies over 48 seconds
