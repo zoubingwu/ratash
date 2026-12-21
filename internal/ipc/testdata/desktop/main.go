@@ -1,0 +1,71 @@
+// The desktop contract uses the production transport with a read-only,
+// isolated handler. No installed service or live Core participates.
+package main
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/zoubingwu/ratash/internal/ipc"
+	"github.com/zoubingwu/ratash/internal/mihomo"
+)
+
+type object = ipc.Object
+
+func main() {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	listener, err := ipc.Listen(filepath.Join(os.Args[1], "supervisor.sock"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	probe := make(chan struct{})
+	go func() {
+		defer cancel()
+		in := bufio.NewScanner(os.Stdin)
+		if in.Scan() && in.Text() == "probe" {
+			close(probe)
+			in.Scan()
+		}
+	}()
+	fmt.Println("ready")
+	err = ipc.Serve(ctx, listener, func(ctx context.Context, op string, _ object, reply func(object) error) {
+		now := time.Now().UnixMilli()
+		switch op {
+		case "subscribe_proxies", "subscribe_status", "subscribe_summary":
+			send := func(i int, kind string, body object) error {
+				return reply(object{"stream": "status", "item": object{"sequence": i, "timestamp_unix_ms": now, "kind": kind, kind: body}})
+			}
+			if send(1, "snapshot", object{"supervisor": object{"lifecycle": "ready", "started_at_unix_ms": now}, "core": object{"lifecycle": "unconfigured"}, "tun": object{"reason": "no_active_profile"}}) != nil {
+				return
+			}
+			select {
+			case <-probe:
+			case <-ctx.Done():
+				return
+			}
+			event := object{}
+			if op == "subscribe_proxies" {
+				event["proxy_update"] = object{"snapshot_id": ^uint64(0), "probe_generation": 7,
+					"nodes": []object{{"id": mihomo.NodeID("core", "Tokyo"), "delay_ms": 999, "sampled_at_unix_ms": now, "freshness": "fresh", "probe_status": "succeeded"}}}
+			}
+			if send(2, "event", event) == nil {
+				_ = send(3, "event", object{})
+			}
+		case "log_tail":
+			_ = reply(object{"data": object{"records": []object{{"sequence": 1, "timestamp_unix_ms": now, "level": "info", "source": "stdout", "message": "fixture"}}, "latest_sequence": 1, "sequence_horizon": 1}})
+		case "proxy_list_page", "profile_list_page", "rule_list_page", "profile_add", "profile_refresh", "profile_use", "profile_remove", "proxy_select", "delay_probe", "rule_add", "rule_replace", "rule_remove":
+			_ = reply(object{"error": object{"code": "operation_unavailable", "message": "The lifecycle service is not connected", "retryable": false}})
+		default:
+			log.Fatalf("unexpected desktop operation %q", op)
+		}
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+}

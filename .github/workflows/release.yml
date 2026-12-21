@@ -65,10 +65,10 @@ jobs:
             echo "::error::Push a version tag or supply an existing tag to retry."
             exit 1
           fi
-          version=$(git show "$revision:Cargo.toml" | sed -n 's/^version = "\([^"]*\)"/\1/p' | head -1)
+          version=$(git show "$revision:VERSION")
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ -z "$TAG" || "$TAG" == "v$version" ]] || {
-            echo "::error::Tag $TAG does not match Cargo version $version."
+            echo "::error::Tag $TAG does not match VERSION $version."
             exit 1
           }
           echo "revision=$revision" >>"$GITHUB_OUTPUT"
@@ -104,7 +104,7 @@ jobs:
       actions: read
     strategy:
       matrix:
-        artifact: [macos-submission, macos-receipt, ratash-ui, ratash-linux-x64, ratash-linux-arm64, ratash-windows-x64]
+        artifact: [macos-submission, macos-receipt, ratash-linux-x64, ratash-linux-arm64, ratash-windows-x64]
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -132,35 +132,21 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.revision }}
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Cache Cargo and Native Shell dependencies
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: macos-15-${{ env.TARGET }}-${{ hashFiles('gui/nsh.lock', 'scripts/desktop-macos.sh') }}
-          workspaces: |
-            .
-            gui/ext/ratash-native
-          # Native Shell generates its own Cargo workspace during the build.
-          cache-all-crates: true
-          cache-bin: false
-          cache-directories: |
-            gui/target/*/deps
-            gui/target/*/build
-            gui/target/*/.fingerprint
-      - name: Cache the pinned Native Shell archive
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/tools/nsh-*.tar.gz
-          key: nsh-${{ env.TARGET }}-${{ hashFiles('scripts/desktop-macos.sh') }}
-      - name: Build the release executable
-        run: cargo build --locked --release --target "$TARGET"
-      - name: Prepare the native release inputs
+      - uses: ./.github/actions/setup-go
+      - name: Prepare the signed release inputs without signing credentials
+        env:
+          CGO_ENABLED: '1'
+          MACOSX_DEPLOYMENT_TARGET: '14.0'
         run: |
-          ./scripts/desktop-macos.sh build
+          set -euo pipefail
           inputs="$RUNNER_TEMP/inputs"
-          ./scripts/prepare-macos-assets.sh "$TARGET" "$inputs"
-          cp "target/$TARGET/release/ratash" "$inputs/"
-          mv target/desktop/Ratash.app "$inputs/"
+          mkdir -p "$inputs"
+          ./scripts/prepare-macos-assets.sh "$TARGET" "$inputs" &
+          assets=$!
+          go build -mod=readonly -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o "$inputs/ratash" ./cmd/ratash
+          ./scripts/desktop-macos.sh build
+          mv target/mygo/Ratash.app "$inputs/"
+          wait "$assets"
           cd "$inputs"
           tar -cf "$RUNNER_TEMP/$TARGET.tar" \
             ratash Ratash.app mihomo.gz geodata *.txt
@@ -172,31 +158,10 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  ui:
-    name: Sign the desktop update
-    needs: prepare
-    if: inputs.resume_run == ''
-    runs-on: macos-15
-    environment: release
-    steps:
-      - *checkout
-      - name: Sign the compatible desktop UI and its update manifest
-        env:
-          NSH_RELEASE_KEY: ${{ secrets.NSH_RELEASE_KEY }}
-          NSH_RELEASE_CERT: ${{ secrets.NSH_RELEASE_CERT }}
-          NSH_UPDATE_KEY: ${{ secrets.NSH_UPDATE_KEY }}
-        run: ./scripts/desktop-macos.sh ota
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: ${{ !inputs.check_only }}
-        with:
-          name: ratash-ui
-          path: ${{ runner.temp }}/ratash-ui/
-          if-no-files-found: error
-
   sign:
     if: inputs.resume_run == ''
     name: Sign the Apple Silicon installer
-    needs: [prepare, macos, ui]
+    needs: [prepare, macos]
     runs-on: macos-15
     environment: release
     env:
@@ -208,6 +173,14 @@ jobs:
         with:
           name: macos-inputs
           path: ${{ runner.temp }}/inputs
+      - uses: ./.github/actions/setup-go
+        if: inputs.check_only
+      - name: Check the desktop manifest identity
+        if: inputs.check_only
+        working-directory: mygo
+        env:
+          RATASH_UPDATE_KEY: ${{ secrets.RATASH_UPDATE_KEY || secrets.NSH_UPDATE_KEY }}
+        run: go run -mod=readonly ./cmd/sign-update --check
       - name: Import Developer ID identities and sign in a temporary keychain
         env:
           MACOS_APPLICATION_P12: ${{ secrets.MACOS_APPLICATION_P12 }}
@@ -335,6 +308,7 @@ jobs:
       !cancelled() && !inputs.check_only && needs.prepare.result == 'success' &&
       needs.verify.result == 'success' && (needs.desktop.result == 'success' || needs.restore.result == 'success')
     runs-on: ubuntu-24.04
+    environment: release
     env:
       RELEASE_SHA: ${{ needs.prepare.outputs.revision }}
       TAG_OBJECT: ${{ needs.prepare.outputs.tag_object }}
@@ -342,6 +316,7 @@ jobs:
       contents: write
     steps:
       - *checkout
+      - uses: ./.github/actions/setup-go
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: ratash-*
@@ -363,19 +338,18 @@ jobs:
           collect ratash-linux-x64 x86_64-unknown-linux-gnu.tar.gz
           collect ratash-linux-arm64 aarch64-unknown-linux-gnu.tar.gz
           collect ratash-windows-x64 x86_64-pc-windows-msvc.zip
-          read -r build native < <(python3 scripts/desktop-build.py)
-          stem="ratash-ui-$native"
-          cp "artifacts/ratash-ui/$stem".{json,nshpkg} artifacts/ratash-ui/latest.json.sig dist/
-          jq -e --arg version "$VERSION" --argjson build "$build" \
-            --arg digest "$(sha256sum "dist/$stem.nshpkg" | cut -d' ' -f1)" \
-            '.id == "io.ratash.desktop" and .package.version == $version and
-             .package.build == $build and .package.sha256 == $digest' "dist/$stem.json"
+          # An incompatible native ID sends V1 desktops through the full installer.
           for checksum in dist/ratash-*.sha256; do
             package=${checksum%.sha256}
             jq -n --arg name "${package##*/}" --argjson size "$(wc -c <"$package")" \
               --arg sha256 "$(cut -d' ' -f1 "$checksum")" '{name: $name, size: $size, sha256: $sha256}'
-          done | jq -es --arg version "$VERSION" --arg native "$native" \
+          done | jq -es --arg version "$VERSION" --arg native mygo-v1 \
             'select(length == 4) | {version: $version, native: $native, installers: .}' >dist/desktop.json
+      - name: Sign the verified installer manifest
+        working-directory: mygo
+        env:
+          RATASH_UPDATE_KEY: ${{ secrets.RATASH_UPDATE_KEY || secrets.NSH_UPDATE_KEY }}
+        run: go run -mod=readonly ./cmd/sign-update ../dist/desktop.json
       - name: Attach installer and release contracts
         run: |
           cp install.sh fixtures/release/product-contract-v1.json packaging/macos/package-contract-v1.json dist/

@@ -3,7 +3,7 @@ from xml.etree import ElementTree as ET
 
 svg = "http://www.w3.org/2000/svg"
 ET.register_namespace("", svg)
-icon = ET.parse("gui/assets/ratash.svg").getroot()
+icon = ET.parse("mygo/assets/ratash.svg").getroot()
 defs = icon.find(f"{{{svg}}}defs")
 shape = defs.find(".//*[@id='ratashsquircle']")
 # Continuous corners on a 100-unit tile, with straight sides between corners.

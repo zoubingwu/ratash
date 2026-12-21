@@ -14,7 +14,7 @@ import time
 from fixture import Fixture, WORK
 
 NOW = time.perf_counter
-APPS = {"nsh": WORK / "nsh/Ratash.app", "mygo": WORK / "Ratash.app"}
+APPS = {"mygo": WORK / "Ratash.app"}
 EXE = Path("Contents/MacOS/Ratash")
 
 
@@ -204,7 +204,8 @@ def main():
     parser.add_argument("--nodes", type=int, choices=[32, 10000], default=10000)
     parser.add_argument("--seconds", type=float, default=5)
     parser.add_argument("--screenshots", action="store_true")
-    parser.add_argument("--previous", metavar="APP", help="Include an earlier MyGo bundle in the timeline")
+    parser.add_argument("--legacy", metavar="APP", help="Compare with a previous Native Shell bundle")
+    parser.add_argument("--previous", metavar="APP", help="Compare with an earlier MyGo bundle")
     parser.add_argument("--tray", action="store_true", help="Record the timeline after closing Proxies")
     parser.add_argument("--probes", action="store_true", help="Change 32 Node readings per second on Proxies")
     mode = parser.add_mutually_exclusive_group()
@@ -215,25 +216,27 @@ def main():
     args = parser.parse_args()
     if not 0 <= args.timeline <= 600:
         parser.error("Choose up to 600 seconds for the timeline")
-    if (args.previous or args.tray) and not args.timeline:
-        parser.error("--previous and --tray require --timeline")
+    if args.tray and not args.timeline:
+        parser.error("--tray requires --timeline")
     if args.probes and (not args.timeline or args.tray):
         parser.error("--probes requires a visible Proxies timeline")
-    if args.previous:
-        APPS["before"] = Path(args.previous).resolve()
-        if not (APPS["before"] / EXE).is_file():
-            parser.error("--previous requires a built Ratash.app")
+    for kind, app in (("before", args.previous), ("nsh", args.legacy)):
+        if app:
+            path = Path(app).resolve()
+            if not (path / EXE).is_file() or path == Path("/Applications/Ratash.app"):
+                parser.error("Use a built Ratash.app outside the installation path")
+            APPS[kind] = path
     if not 0 <= args.cycles <= 1000:
         parser.error("Choose up to 1000 window cycles")
     if args.runs < 1 or not 0 <= args.seconds <= 600:
         parser.error("Choose at least one run and a sampling interval of 0 to 600 seconds")
-    versions = {plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleShortVersionString"]
-                for app in APPS.values()}
-    if len(versions) != 1:
-        parser.error("Build all apps at the same version")
+    versions = {kind: plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleShortVersionString"]
+                for kind, app in APPS.items()}
     lib = observer()
     if args.cycles or args.timeline:
         results = {k: run(lib, k, args.nodes, 0, False, args.cycles, args.timeline, args.tray, args.probes) for k in APPS}
+        for kind in APPS:
+            results[kind]["version"] = versions[kind]
         name = "timeline" if args.timeline else "window-cycles"
         if args.tray:
             name = "tray"
@@ -259,7 +262,7 @@ def main():
         med["binary_bytes"] = (app / EXE).stat().st_size
         med["bundle_bytes"] = sum(p.stat().st_size for p in app.rglob("*") if p.is_file())
         medians[kind] = med
-    report = dict(version=versions.pop(), macos=platform.mac_ver()[0], arch=platform.machine(),
+    report = dict(version=versions["mygo"], versions=versions, macos=platform.mac_ver()[0], arch=platform.machine(),
                   options=vars(args), medians=medians, samples=results)
     (WORK / f"comparison-{args.nodes}.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(medians, indent=2))

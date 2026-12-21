@@ -2,10 +2,10 @@
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Set-Location (Split-Path $PSScriptRoot)
-if ((rustc -vV) -notcontains 'host: x86_64-pc-windows-msvc') {
-    throw 'Use the x64 Windows MSVC toolchain.'
+if ((go env GOHOSTOS) -ne 'windows' -or (go env GOHOSTARCH) -ne 'amd64') {
+    throw 'Use an x64 Windows host.'
 }
-$version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+$version = (Get-Content -Raw VERSION).Trim()
 $name = "ratash-$version-x86_64-pc-windows-msvc"
 $tools = Join-Path $PWD 'target\tools'
 $work = Join-Path $PWD "target\package-$([guid]::NewGuid())"
@@ -22,24 +22,13 @@ function Get-PinnedFile($url, $file, $digest) {
     Move-Item -Force -LiteralPath "$file.partial" -Destination $file
 }
 
-$nsh = 'nsh-windows-x86_64.zip'
-$nshArchive = Join-Path $tools "0.10.1-$nsh"
-Get-PinnedFile "https://github.com/longbridge/nsh/releases/download/v0.10.1/$nsh" $nshArchive '85f8fd4be215834b92863a0fe882bab6fd4a35873017730331e6d3f253d0b896'
-Expand-Archive -LiteralPath $nshArchive -DestinationPath "$work\tool"
-$tool = (Get-ChildItem "$work\tool" -File -Recurse -Filter 'nsh.exe' | Select-Object -First 1).FullName
-if (!$tool) { throw 'Native Shell was not found.' }
-
-cargo build --locked --release --bin ratash
-$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
-Copy-Item "$target\release\ratash.exe" $out
-$env:CARGO_PROFILE_RUNNER_OPT_LEVEL = 's'
-$env:CARGO_PROFILE_RUNNER_LTO = 'off'
-$env:CARGO_PROFILE_RUNNER_CODEGEN_UNITS = '8'
-$build, $env:RATASH_NATIVE_ID = (python scripts/desktop-build.py) -split ' '
-& $tool package gui --target windows --build $build --app-version $version --icon "$PWD\gui\assets\ratash.svg" --out "$work\gui"
-Move-Item "$work\gui\Ratash" "$out\desktop"
-if (!(Test-Path "$out\desktop\Ratash.exe") -or !(Test-Path "$out\desktop\nsh")) {
-    throw 'Native Shell did not produce the desktop application.'
+$env:CGO_ENABLED = '0'
+go build -mod=readonly -trimpath -buildvcs=false -ldflags '-s -w -buildid=' -o "$out\ratash.exe" ./cmd/ratash
+python mygo/build.py windows/amd64
+New-Item -ItemType Directory -Path "$out\desktop" | Out-Null
+Copy-Item -LiteralPath "target\mygo\windows-amd64\Ratash.exe" -Destination "$out\desktop"
+if ((Get-Item "$out\desktop\Ratash.exe").VersionInfo.ProductVersion -ne $version) {
+    throw 'The desktop version does not match the release.'
 }
 
 $core = 'v1.19.28'

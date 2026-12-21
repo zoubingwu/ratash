@@ -33,8 +33,9 @@ if [ -f /etc/ratash/owner ] && ! grep -qx "OWNER_UID=$owner" /etc/ratash/owner; 
 fi
 if [ "$action" != uninstall ]; then
     sha256sum --check --quiet SHA256SUMS
-    if ldd desktop/Ratash | grep -q 'not found'; then
-        echo 'Install GTK 4.14 or later and the missing runtime libraries before installing Ratash.' >&2
+    # MyGo resolves GTK at runtime and has no link-time GTK dependency.
+    if ! /sbin/ldconfig -p | grep -q 'libgtk-3\.so\.0 '; then
+        echo 'Install GTK 3 before installing Ratash.' >&2
         exit 1
     fi
 fi
@@ -62,10 +63,9 @@ printf 'OWNER_UID=%s\n' "$owner" | as_root tee /etc/ratash/owner >/dev/null
 as_root install -Dm 0755 ratash /usr/local/bin/ratash
 as_root install -m 0755 ratash-mihomo /usr/local/lib/ratash/ratash-mihomo
 as_root install -m 0755 desktop/Ratash /usr/local/lib/ratash/desktop/Ratash
-as_root cp -R desktop/nsh /usr/local/lib/ratash/desktop/
 as_root cp -R geodata licenses /usr/local/share/ratash/
 as_root install -Dm 0644 ratash.desktop /usr/local/share/applications/io.ratash.desktop.desktop
-as_root install -Dm 0644 desktop/io.ratash.desktop.png /usr/local/share/icons/hicolor/256x256/apps/io.ratash.desktop.png
+as_root install -Dm 0644 io.ratash.desktop.png /usr/local/share/icons/hicolor/256x256/apps/io.ratash.desktop.png
 as_root install -m 0644 ratash.service /etc/systemd/system/ratash.service
 as_root systemctl daemon-reload
 as_root systemctl enable --now ratash.service

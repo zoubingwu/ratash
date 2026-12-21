@@ -1,4 +1,4 @@
-//go:build ratash_contract && (darwin || linux)
+//go:build ratash_contract
 
 package main
 
@@ -10,25 +10,30 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
 
-// Exercise the repository's actual Rust codecs. The fixture has no lifecycle
+// Exercise the repository's production Go transport. The fixture has no lifecycle
 // adapter, Profile source, Core, privileged service or installed CLI.
-func TestRustContract(t *testing.T) {
-	path, err := filepath.Abs("../target/mygo/contract")
+func TestSupervisorContract(t *testing.T) {
+	name, base := "contract", "/tmp"
+	if runtime.GOOS == "windows" {
+		name, base = "contract.exe", ""
+	}
+	path, err := filepath.Abs(filepath.Join("../target/mygo", name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := os.MkdirTemp("/tmp", "ratash-ipc-")
+	root, err := os.MkdirTemp(base, "ratash-ipc-")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(root)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path)
+	cmd := exec.CommandContext(ctx, path, root)
 	cmd.Dir, cmd.Stderr = root, os.Stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {

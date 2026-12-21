@@ -1,0 +1,5 @@
+{
+  "name": "Ratash",
+  "identifier": "io.ratash.desktop",
+  "icon": "../packaging/linux/io.ratash.desktop.png"
+}

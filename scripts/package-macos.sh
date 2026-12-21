@@ -179,7 +179,7 @@ verify_geodata_asset 2 'GeoIP.dat'
 verify_geodata_asset 3 'GeoSite.dat'
 
 if [ ! -d "$app" ] || [ -L "$app" ] || [ ! -x "$app/Contents/MacOS/Ratash" ] ||
-   [ ! -f "$app/Contents/Info.plist" ] || [ ! -f "$app/Contents/Resources/nsh/bundle.nshc" ] ||
+   [ ! -f "$app/Contents/Info.plist" ] || [ ! -f "$app/Contents/Resources/AppIcon.icns" ] ||
    [ -n "$(/usr/bin/find "$app" ! -type d ! -type f -print -quit)" ]; then
     echo 'The Ratash desktop bundle is incomplete or contains unsupported files.' >&2
     exit 1

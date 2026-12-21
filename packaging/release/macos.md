@@ -1,15 +1,15 @@
 # Publish Ratash from GitHub Actions
 
-Commit the version bump and both Rust lockfiles on `main`. Push the branch and matching stable tag together. For example, to publish version 0.2.1 from the current commit, run
+Update `VERSION` and the manual page versions on `main`. Push the branch and matching stable tag together. For example, to publish version 0.3.0 from the current commit, run
 
 ```sh
-git tag v0.2.1
-git push --atomic origin main v0.2.1
+git tag v0.3.0
+git push --atomic origin main v0.3.0
 ```
 
 **Release tag** automatically starts [Release](https://github.com/zoubingwu/ratash/actions/workflows/release.yml) on `main`. Both lightweight and annotated tags work. All packages use the tagged commit, even if the branch advances. A tag outside the main branch history, a version mismatch or an already published release stops the workflow before signing.
 
-Release builds directly from the tagged commit, independently of earlier CI runs and their artifacts. Automatic CI runs a Linux `cargo check --locked --all-targets` for changes to the root Rust package. Use **Actions → CI → Run workflow** for the full test, lint, compatibility and benchmark suites.
+Release builds directly from the tagged commit, independently of earlier CI runs and their artifacts. Automatic CI checks formatting and runs the Go, MyGo and desktop IPC suites on Linux. Use **Actions → CI → Run workflow** for the full test, lint, compatibility and benchmark suites.
 
 ## Signing and notarization
 
@@ -22,25 +22,21 @@ Keep the GitHub Actions environment named `release` restricted to the `main` bra
 | `MACOS_P12_PASSWORD` | Shared password protecting the two PKCS#12 files |
 | `APPLE_ID` | Apple developer account email |
 | `APPLE_APP_SPECIFIC_PASSWORD` | App-specific password dedicated to Ratash notarization |
-| `NSH_RELEASE_KEY` | NSH UI package signing key |
-| `NSH_RELEASE_CERT` | Root certificate for the release key scoped to `io.ratash.desktop` |
-| `NSH_UPDATE_KEY` | NSH manifest signing key matching the public key in `gui/nsh.json` |
+| `RATASH_UPDATE_KEY` | Base64 Ed25519 signing seed for the public key pinned in `mygo/internal/manifest/verify.go`. The previous `NSH_UPDATE_KEY` secret is accepted until it is renamed. |
 
-Use **Run workflow** with `check_only` enabled after rotating credentials. This builds the Apple Silicon inputs, signs the installer in a temporary keychain, signs the UI package and manifest, and checks access to Apple's notary service. It skips submission, uploads of signed artifacts, other platform builds and publication. It also works for a version that is already public.
+Use **Run workflow** with `check_only` enabled after rotating credentials. This builds the Apple Silicon inputs, signs the installer in a temporary keychain, checks the manifest signing identity, and checks access to Apple's notary service. It skips submission, uploads of signed artifacts, other platform builds and publication. It also works for a version that is already public.
 
 Keep five additional environments restricted to `main` with no secrets. Set each wait timer to the number of minutes in its name (`notary-3m`, `notary-15m`, `notary-90m`, `notary-360m`, `notary-720m`). Release checks these settings before signing.
 
 ## Desktop updates
 
-Each release includes complete installers plus a signed NSH UI package. The build number is `major * 1000000 + minor * 1000 + patch`. Minor and patch must stay below 1000. Keep the fingerprint inputs in `scripts/desktop-build.py` aligned with changes to native packaging. A version bump alone must not change the fingerprint.
+Each release includes four complete installers. The build number is `major * 1000000 + minor * 1000 + patch`. Minor and patch must stay below 1000.
 
-The app reads `releases/latest/download/latest.json` and fetches `desktop.json` from the specific newer tag for installer sizes, SHA-256 hashes and the native fingerprint. A matching fingerprint selects the signed `ratash-ui-<fingerprint>.json` package. NSH resolves its signature at the sibling `latest.json.sig`, even for a custom manifest filename. Keep the separate version-only `latest.json` for existing shell installers. The desktop falls back to the full archive for an incompatible native host. Signature verification errors stop the update.
-
-Keep the root private key offline. Renew the release certificate before its expiration with `nsh certify` for `io.ratash.desktop` and replace `NSH_RELEASE_CERT`. A replacement manifest key or trust root requires a full release.
+Keep `latest.json` version-only for the shell installer and earlier desktops. Each tag supplies `desktop.json` with the version, the native identifier `mygo-v1`, and the installer names, sizes and SHA-256 digests. Its native identifier forces pre-0.3 clients to use the full installer. MyGo verifies the detached `desktop.json.sig` before trusting the installer metadata. The signature covers a fixed Ratash prefix followed by the exact bytes of the manifest. A signing key rotation requires clients to receive the new trust key before switching signers. Keep the previous package root key offline.
 
 ## Publication and recovery
 
-The Apple Silicon, Linux x64, Linux ARM64 and Windows x64 builds start alongside the signed UI update. The Apple Silicon job builds the CLI and desktop and fetches the pinned assets without signing credentials. A separate signing runner downloads `macos-inputs` from the same run, signs the installer and submits it to Apple. The runner deletes its signing keychain after packaging. The workflow saves the submitted package, its checksum and the Apple receipt for seven days.
+The Apple Silicon, Linux x64, Linux ARM64 and Windows x64 builds start in parallel. The Apple Silicon job builds the CLI and desktop and fetches the pinned assets without signing credentials. A separate signing runner downloads `macos-inputs` from the same run, signs the installer and submits it to Apple. The runner deletes its signing keychain after packaging. The workflow saves the submitted package, its checksum and the Apple receipt for seven days.
 
 When the desktop builds finish, Release checks the original receipt. If Apple is still processing it, GitHub waits 3, 15, 90, 360 and 720 minutes between successive checks. Waiting does not occupy a runner. Acceptance skips the remaining delays. The stapling job verifies the original checksum, source revision and Apple acceptance again before stapling.
 
@@ -48,6 +44,6 @@ Release checks Developer ID signatures, hardened runtime, trusted timestamps, ve
 
 If the last check still reports a pending submission, select **Re-run failed jobs** on the same Release run after acceptance. This reuses the saved package and submission ID and shortens the final timer to three minutes. For a rejection, inspect the Apple log using the ID from `macos-receipt/receipt.json` and correct the build before submitting again. A publication retry can reuse a draft for the same commit. Moving or deleting the tag blocks publication.
 
-If dispatch failed before submission, use `./scripts/release.sh v0.2.1` or select **Run workflow** on `main` and supply the existing tag. Leave `revision` blank for manual retries.
+If dispatch failed before submission, use `./scripts/release.sh v0.3.0` or select **Run workflow** on `main` and supply the existing tag. Leave `revision` blank for manual retries.
 
-If the workflow itself needed a fix after submission, run the corrected workflow on `main` with the original `tag` and the failed run ID in `resume_run`. The original run must have started on main at the tagged commit and still have all six artifacts, including the receipt and submitted installer. This skips building, signing and submitting again. The workflow checks the original receipt with Apple before stapling and publishing.
+If the workflow itself needed a fix after submission, run the corrected workflow on `main` with the original `tag` and the failed run ID in `resume_run`. The original run must have started on main at the tagged commit and still have all five artifacts, including the receipt and submitted installer. This reuses the builds and Apple submission. The installer manifest is signed again after verification. The workflow checks the original receipt with Apple before stapling and publishing.

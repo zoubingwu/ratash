@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/zoubingwu/ratash/mygo/internal/manifest"
 )
 
 const releases = "https://github.com/zoubingwu/ratash/releases"
@@ -85,17 +85,20 @@ func stable(v string) ([3]uint64, error) {
 	return parts, nil
 }
 
-func metadata(ctx context.Context, url string, v any) error {
-	return fetch(ctx, url, 15*time.Second, func(r io.Reader) error {
-		b, err := io.ReadAll(io.LimitReader(r, 1<<20+1))
+func metadata(ctx context.Context, url string, limit int64) ([]byte, error) {
+	var b []byte
+	err := fetch(ctx, url, 15*time.Second, func(r io.Reader) error {
+		var err error
+		b, err = io.ReadAll(io.LimitReader(r, limit+1))
 		if err != nil {
 			return networkError
 		}
-		if len(b) > 1<<20 || json.Unmarshal(b, v) != nil {
+		if int64(len(b)) > limit {
 			return invalidRelease
 		}
 		return nil
 	})
+	return b, err
 }
 
 func canUpdate() bool {
@@ -104,16 +107,20 @@ func canUpdate() bool {
 	return err == nil && installed != "" && exe == installed
 }
 
-// NSH packages contain bytecode for another runtime. Only a verified
-// platform installer from the tag-pinned manifest is compatible.
+// latest.json is only a discovery hint. The signed manifest binds the
+// target version to the complete installer for this platform.
 func check(ctx context.Context) (string, *installer, error) {
 	_, suffix := releaseTarget()
 	if !canUpdate() {
 		return "", nil, errors.New("Open the installed copy of Ratash to update it.")
 	}
 	var latest struct{ Version string }
-	if err := metadata(ctx, releases+"/latest/download/latest.json", &latest); err != nil {
+	body, err := metadata(ctx, releases+"/latest/download/latest.json", 4096)
+	if err != nil {
 		return "", nil, err
+	}
+	if json.Unmarshal(body, &latest) != nil {
+		return "", nil, invalidRelease
 	}
 	next, err := stable(latest.Version)
 	if err != nil {
@@ -134,18 +141,27 @@ func check(ctx context.Context) (string, *installer, error) {
 			return "", nil, nil
 		}
 	}
-	var manifest struct {
+	url := releases + "/download/v" + latest.Version + "/desktop.json"
+	body, err = metadata(ctx, url, 1<<20)
+	if err != nil {
+		return "", nil, err
+	}
+	sig, err := metadata(ctx, url+".sig", 64)
+	if err != nil {
+		return "", nil, err
+	}
+	if !manifest.Verify(body, sig) {
+		return "", nil, verificationFailed
+	}
+	var release struct {
 		Version    string
 		Installers []installer
 	}
-	if err := metadata(ctx, releases+"/download/v"+latest.Version+"/desktop.json", &manifest); err != nil {
-		return "", nil, err
-	}
-	if manifest.Version != latest.Version {
+	if json.Unmarshal(body, &release) != nil || release.Version != latest.Version {
 		return "", nil, invalidRelease
 	}
-	for _, a := range manifest.Installers {
-		if a.Name != "ratash-"+manifest.Version+"-"+suffix {
+	for _, a := range release.Installers {
+		if a.Name != "ratash-"+release.Version+"-"+suffix {
 			continue
 		}
 		digest, err := hex.DecodeString(a.SHA256)
@@ -153,7 +169,7 @@ func check(ctx context.Context) (string, *installer, error) {
 			return "", nil, invalidRelease
 		}
 		a.SHA256 = strings.ToLower(a.SHA256)
-		return manifest.Version, &a, nil
+		return release.Version, &a, nil
 	}
 	return "", nil, invalidRelease
 }
@@ -267,7 +283,7 @@ func (a installer) install(resume bool) error {
 	if runtime.GOOS == "windows" {
 		helper = "update.ps1"
 	}
-	script, err := fs.ReadFile(resources, "ext/ratash-native/src/"+helper)
+	script, err := resources.ReadFile(helper)
 	if err != nil {
 		return invalidRelease
 	}

@@ -1,9 +1,6 @@
 package main
 
-import (
-	"io/fs"
-	"os"
-)
+import "embed"
 
-// Development runs use the original artwork. Packaged builds embed it.
-var resources fs.FS = os.DirFS("../gui")
+//go:embed assets update.sh update.ps1
+var resources embed.FS

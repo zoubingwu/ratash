@@ -1,6 +1,5 @@
-"""Build the independent MyGo desktop into target/mygo without installing it."""
+"""Build the Ratash desktop into target/mygo without installing it."""
 import argparse
-import json
 import os
 from pathlib import Path
 import plistlib
@@ -12,7 +11,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = ROOT / "target/mygo"
-VERSION = json.loads((ROOT / "gui/nsh.json").read_text())["version"]
+VERSION = (ROOT / "VERSION").read_text().strip()
 TARGETS = ("darwin/arm64", "linux/amd64", "linux/arm64", "windows/amd64")
 
 
@@ -22,7 +21,7 @@ def mac_bundle(app, work):
     resources.mkdir(parents=True, exist_ok=True)
     major, minor, patch = map(int, VERSION.split("."))
     info = dict(
-        CFBundleIdentifier="io.ratash.desktop.mygo", CFBundleName="Ratash",
+        CFBundleIdentifier="io.ratash.desktop", CFBundleName="Ratash",
         CFBundleDisplayName="Ratash", CFBundleExecutable="Ratash",
         CFBundlePackageType="APPL", CFBundleShortVersionString=VERSION,
         CFBundleVersion=str(major * 1000000 + minor * 1000 + patch),
@@ -49,29 +48,25 @@ def build(target, work):
     system, arch = target.split("/")
     name = "Ratash.exe" if system == "windows" else "Ratash"
     dest = OUT / target.replace("/", "-") / name
-    app = OUT / "Ratash.app"
+    app = work / "Ratash.app"
     if system == "darwin":
         dest = app / "Contents/MacOS/Ratash"
     dest.parent.mkdir(exist_ok=True, parents=True)
-    # Stage a small module so go:embed can use the original artwork and update
-    # helper without writing generated sources or assets into either client.
-    for src in [HERE / "go.mod", HERE / "go.sum", *HERE.glob("*.go")]:
-        if not src.name.endswith("_test.go"):
-            shutil.copyfile(src, work / src.name)
-    if system == "darwin":
-        for src in HERE.glob("*_darwin.[hm]"):
-            shutil.copyfile(src, work / src.name)
-    shutil.copytree(ROOT / "gui/assets", work / "assets")
-    helper = "ext/ratash-native/src/update." + ("ps1" if system == "windows" else "sh")
-    (work / helper).parent.mkdir(parents=True)
-    shutil.copyfile(ROOT / "gui" / helper, work / helper)
-    (work / "resources.go").write_text(
-        'package main\nimport "embed"\n//go:embed assets ' + helper + '\nvar resources embed.FS\n'
-    )
-    flags = f"-s -w -buildid= -X main.version={VERSION}"
-    flags += " -X github.com/egoist/mygo.production=1 -X github.com/egoist/mygo.packageIdentifier=io.ratash.desktop.mygo"
     if system == "windows":
-        flags += " -H=windowsgui"
+        # MyGo adds the application icon, version and per-monitor DPI manifest.
+        module = subprocess.check_output(
+            ["go", "list", "-mod=readonly", "-m", "-f", "{{.Path}}/cmd/mygo@{{.Version}}",
+             "github.com/egoist/mygo"], cwd=HERE, text=True).strip()
+        env = dict(os.environ, GOWORK="off", CGO_ENABLED="0",
+                   GOFLAGS="-buildvcs=false -tags=mygo_nowebview,netgo",
+                   MYGO_LDFLAGS=f"-buildid= -X main.version={VERSION}")
+        subprocess.run(["go", "run", module, "build", "-platform", target, "-version", VERSION,
+                        "-skip-installer", "-o", work], cwd=HERE, env=env, check=True)
+        (work / "windows-amd64" / name).replace(dest)
+        print(dest, dest.stat().st_size, "bytes", flush=True)
+        return
+    flags = f"-s -w -buildid= -X main.version={VERSION}"
+    flags += " -X github.com/egoist/mygo.production=1 -X github.com/egoist/mygo.packageIdentifier=io.ratash.desktop"
     env = dict(os.environ, GOOS=system, GOARCH=arch, CGO_ENABLED="0", GOWORK="off")
     if system == "darwin":
         env.update(CGO_ENABLED="1", MACOSX_DEPLOYMENT_TARGET="14.0")
@@ -82,9 +77,14 @@ def build(target, work):
     shell_flags = ["-gcflags=-l", "-gcflags=github.com/egoist/mygo=-l"] if system == "darwin" else []
     subprocess.run(["go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", *shell_flags,
                     "-tags=mygo_nowebview,mygo_noinspector,mygo_nodownload,netgo", "-ldflags", flags, "-o", dest, "."],
-                   cwd=work, check=True, env=env)
+                   cwd=HERE, check=True, env=env)
     if system == "darwin":
         mac_bundle(app, work)
+        target_app = OUT / app.name
+        if target_app.exists():
+            shutil.rmtree(target_app)
+        app.replace(target_app)
+        dest = target_app / dest.relative_to(app)
     print(dest, dest.stat().st_size, "bytes", flush=True)
 
 

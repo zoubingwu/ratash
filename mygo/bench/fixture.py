@@ -3,7 +3,6 @@ import hashlib
 import json
 import math
 from pathlib import Path
-import re
 import socketserver
 import struct
 import threading
@@ -12,9 +11,41 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / "target/mygo"
-MOCK = (ROOT / "gui/tests/mock.ts").read_text()
-PLACES = re.findall('"([^"]+)"', MOCK.split("const places = [")[1].split("];")[0])
-DELAYS = [int(n) for n in re.findall(r"\d+", MOCK.split("const delays = [")[1].split("];")[0])]
+PLACES = [
+    '🇭🇰  Hong Kong 01',
+    '🇭🇰  Hong Kong 02',
+    '🇯🇵  Tokyo 01',
+    '🇯🇵  Tokyo 02',
+    '🇸🇬  Singapore 01',
+    '🇸🇬  Singapore 02',
+    '🇺🇸  San Francisco',
+    '🇺🇸  Los Angeles',
+    '🇨🇦  Vancouver',
+    '🇬🇧  London',
+    '🇨🇭  Zurich',
+    '🇳🇱  Amsterdam',
+    '🇯🇵  Osaka',
+    '🇰🇷  Seoul',
+    '🇹🇼  Taipei',
+    '🇹🇭  Bangkok',
+    '🇲🇾  Kuala Lumpur',
+    '🇻🇳  Hanoi',
+    '🇮🇩  Jakarta',
+    '🇮🇳  Mumbai',
+    '🇦🇺  Sydney',
+    '🇳🇿  Auckland',
+    '🇺🇸  Seattle',
+    '🇺🇸  New York',
+    '🇨🇦  Toronto',
+    '🇩🇪  Frankfurt',
+    '🇫🇷  Paris',
+    '🇮🇹  Milan',
+    '🇸🇪  Stockholm',
+    '🇫🇮  Helsinki',
+    '🇪🇸  Madrid',
+    '🇵🇹  Lisbon',
+]
+DELAYS = [42, 58, 72, 85, 63, 102, 188, 202, 197, 286, 304, 259, 81, 67, 53, 98, 118, 79, 124, 158, 188, 231, 179, 215, 218, 243, 281, 290, 234, 198, 320, 291]
 GROUP = dict(id="group_v1_" + "1" * 64, name="Primary", proxy_type="Selector", selectable=True)
 PROFILE = dict(id=str(uuid.UUID(int=123)), name="Work")
 

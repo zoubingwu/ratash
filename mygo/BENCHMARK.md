@@ -71,7 +71,7 @@ The signed macOS desktop executables were 37,540,384 bytes for NSH, 11,146,912 f
 
 A local `python3 -B mygo/build.py darwin/arm64` run with Go 1.27.3 and an empty `GOCACHE` took 8.34 seconds. Repeating it with that cache took 1.11 seconds. Both runs included icon generation, bundle assembly, ad hoc signing and verification. Modules were already downloaded. Each measurement used one run.
 
-The [v0.2.5 release](https://github.com/zoubingwu/ratash/actions/runs/50752032062/job/156617106342) took 14 minutes 53 seconds. Its macOS input job took 10 minutes 36 seconds, including 1 minute 54 seconds for the root Rust executable and two NSH build steps of 1 minute 47 seconds and 5 minutes 38 seconds. Those two steps account for 7 minutes 25 seconds on that run's critical path. Other platform jobs ran concurrently, including Windows at 5 minutes 20 seconds. Release signing, notarization, verification and publication remain separate. The local foreground timings cannot predict the complete duration on a hosted runner. Release automation still packages NSH. Routine push and pull request checks still target the Rust package.
+The [v0.2.5 release](https://github.com/zoubingwu/ratash/actions/runs/50752032062/job/156617106342) took 14 minutes 53 seconds. Its macOS input job took 10 minutes 36 seconds, including 1 minute 54 seconds for the root Rust executable and two NSH build steps of 1 minute 47 seconds and 5 minutes 38 seconds. Those two steps account for 7 minutes 25 seconds on that run's critical path. Other platform jobs ran concurrently, including Windows at 5 minutes 20 seconds. Release signing, notarization, verification and publication remain separate. The local foreground timings cannot predict the complete duration on a hosted runner. These figures predate the switch to Go for all release targets.
 
 ### Reproducing the push comparison
 
@@ -235,15 +235,12 @@ In the new MyGo run the footprint dropped from 64.14 MiB at the last checkpoint 
 
 ## Reproduce on macOS
 
-Use a light appearance with an unobstructed desktop. The observer requires existing Accessibility and screen capture access and a macOS release that exports the window capture API. It targets only the launched fixture PID. Keep both apps outside installation paths.
+Use a light appearance with an unobstructed desktop. The observer requires existing Accessibility and screen capture access and a macOS release that exports the window capture API. It targets only the launched fixture PID. Keep all apps outside installation paths.
 
-Run from the repository root with the normal NSH build prerequisites, Python 3, Xcode command line tools and Go.
+Run from the repository root with Python 3, Xcode command line tools and Go. To compare the released legacy client, append `--legacy /path/to/legacy/Ratash.app` to each observer command. Results record the version of each bundle.
 
 ```sh
 python3 mygo/build.py
-scripts/desktop-macos.sh build
-mkdir -p target/mygo/nsh
-ditto target/desktop/Ratash.app target/mygo/nsh/Ratash.app
 python3 -B mygo/bench/compare.py --runs 6 --seconds 6 --nodes 10000
 python3 -B mygo/bench/compare.py --runs 6 --seconds 0 --nodes 32 --screenshots
 python3 -B mygo/bench/compare.py --cycles 24 --nodes 10000

@@ -34,7 +34,7 @@ case $(/usr/bin/uname -m) in
         ;;
 esac
 
-for command in cargo curl jq; do
+for command in go python3 curl jq; do
     command -v "$command" >/dev/null 2>&1 || {
         echo "$command is required to build the personal package." >&2
         exit 1
@@ -43,7 +43,7 @@ done
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 project_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
-version=$(/usr/bin/sed -n 's/^version = "\([^"]*\)"/\1/p' "$project_root/Cargo.toml" | /usr/bin/head -n 1)
+version=$(cat "$project_root/VERSION")
 [ -n "$version" ] || {
     echo 'The Ratash version is unavailable.' >&2
     exit 1
@@ -83,12 +83,9 @@ geodata_directory="$work_dir/geodata"
 
 (
     CDPATH= cd -- "$project_root"
-    cargo build --locked --release --target "$target" --no-default-features \
-        --features local-unsigned --bin ratash
+    CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=14.0 go build -mod=readonly -trimpath -buildvcs=false \
+        -ldflags='-s -w -buildid=' -tags=local_unsigned -o "$work_dir/ratash" ./cmd/ratash
 )
-/usr/bin/install -m 0755 \
-    "$project_root/target/$target/release/ratash" \
-    "$work_dir/ratash"
 
 /usr/bin/codesign --force --options runtime --identifier 'ratash' --sign - "$work_dir/ratash"
 /usr/bin/codesign --force --options runtime --identifier 'mihomo' --sign - "$work_dir/mihomo"
@@ -102,7 +99,7 @@ unset RATASH_TEST_ALLOW_CUSTOM_GEODATA_MANIFEST
     --version "$version" \
     --target "$target" \
     --ratash "$work_dir/ratash" \
-    --app "$project_root/target/desktop/Ratash.app" \
+    --app "$project_root/target/mygo/Ratash.app" \
     --mihomo "$work_dir/mihomo" \
     --mihomo-sha256 "$mihomo_sha256" \
     --mihomo-license "$work_dir/Mihomo-GPL-3.0.txt" \
