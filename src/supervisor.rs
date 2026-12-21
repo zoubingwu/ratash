@@ -235,6 +235,7 @@ pub struct Supervisor {
     authoritative: AuthoritativeConfig,
     staging_root: PathBuf,
     state: Mutex<SupervisorState>,
+    background_core_check: Mutex<()>,
     activation: Mutex<ActivationQueue>,
     apply_in_progress: AtomicBool,
     last_runtime_apply: Mutex<RuntimeApplySnapshot>,
@@ -380,6 +381,7 @@ impl Supervisor {
                 wrapper_diagnostics: WrapperDiagnosticRing::new(WRAPPER_DIAGNOSTIC_CAPACITY)
                     .map_err(|_| internal_error())?,
             }),
+            background_core_check: Mutex::new(()),
             activation: Mutex::new(ActivationQueue::default()),
             apply_in_progress: AtomicBool::new(false),
             last_runtime_apply: Mutex::new(startup_runtime_apply),
@@ -582,9 +584,17 @@ impl Supervisor {
     }
 
     pub fn managed_core(&self) -> Result<Option<ManagedCoreHandle>, ApplicationError> {
-        let mut state = self.state.lock().map_err(|_| internal_error())?;
-        if state.profiles.active_profile_id().is_none() {
-            return Ok(None);
+        // Serialize probe and telemetry lookups without holding the state lock
+        // across service IPC. Otherwise a busy stream can starve every status tick.
+        let _check = self
+            .background_core_check
+            .lock()
+            .map_err(|_| internal_error())?;
+        {
+            let state = self.state.lock().map_err(|_| internal_error())?;
+            if state.profiles.active_profile_id().is_none() {
+                return Ok(None);
+            }
         }
         let managed_core = self
             .core
@@ -592,6 +602,14 @@ impl Supervisor {
             .map_err(|_| core_error("The Managed Core is unavailable"))?
             .managed_core;
         if let Some(core) = &managed_core {
+            let mut state = self.state.lock().map_err(|_| internal_error())?;
+            // A Runtime Apply or Core replacement may have won the race.
+            if state.runtime_generation != Some(core.runtime_generation)
+                || state.observed_core_generation > Some(core.instance_generation)
+                || state.telemetry_generation > Some(core.instance_generation)
+            {
+                return Ok(None);
+            }
             ensure_telemetry(&mut state, core.instance_generation)?;
         }
         Ok(managed_core)
@@ -833,6 +851,13 @@ impl Supervisor {
     fn status_snapshot(&self, sampled: bool) -> Result<(u64, StatusSnapshot), ApplicationError> {
         let mut state = match self.state.try_lock() {
             Ok(state) => state,
+            // Join the queue behind routine work instead of missing the same
+            // lock every second. Keep one-shot reads and Apply progress responsive.
+            Err(TryLockError::WouldBlock)
+                if sampled && !self.apply_in_progress.load(Ordering::Acquire) =>
+            {
+                self.state.lock().map_err(|_| internal_error())?
+            }
             Err(TryLockError::WouldBlock) => {
                 // Uptime and Apply progress can advance while the last observed
                 // Core and TUN state ages. Keep that observation's timestamp.

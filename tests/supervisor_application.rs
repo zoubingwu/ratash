@@ -292,6 +292,7 @@ struct FakeCoreState {
 
 struct FakeCore {
     state: Mutex<FakeCoreState>,
+    next_status_gate: Mutex<Option<Arc<WorkGate>>>,
 }
 
 impl FakeCore {
@@ -338,10 +339,16 @@ impl SupervisorCorePort for FakeCore {
                 "injected runtime status failure",
             ));
         }
-        Ok(state
+        let status = state
             .status_override
             .clone()
-            .unwrap_or_else(|| CoreRuntimeStatus::from_managed_core(state.managed_core.clone())))
+            .unwrap_or_else(|| CoreRuntimeStatus::from_managed_core(state.managed_core.clone()));
+        drop(state);
+        let gate = self.next_status_gate.lock().unwrap().take();
+        if let Some(gate) = gate {
+            gate.enter_and_wait();
+        }
+        Ok(status)
     }
 
     fn proxy_view(
@@ -585,6 +592,7 @@ impl Harness {
                 .expect("the state store should open"),
         );
         let core = Arc::new(FakeCore {
+            next_status_gate: Mutex::default(),
             state: Mutex::new(FakeCoreState {
                 managed_core: None,
                 status_override: None,
@@ -1999,6 +2007,39 @@ fn supervisor_wrapper_diagnostics_retain_the_bounded_latest_tail_and_report_a_ga
     assert!(diagnostics.gap);
     assert_eq!(diagnostics.earliest_sequence, Some(3));
     assert_eq!(diagnostics.latest_sequence, Some(transitions as u64));
+}
+
+#[test]
+fn background_core_checks_do_not_block_status_or_restore_an_old_generation() {
+    let harness = Harness::new("background-status");
+    harness.queue_profile("Primary", "node-a");
+    let supervisor = Arc::new(harness.open());
+    add_profile(&supervisor, "https://example.test/primary.yaml");
+    let initial = get_status(&supervisor);
+    let gate = Arc::new(WorkGate::default());
+    *harness.core.next_status_gate.lock().unwrap() = Some(gate.clone());
+    let worker = supervisor.clone();
+    let lookup = thread::spawn(move || worker.managed_core());
+    gate.wait_until_entered();
+
+    harness.core.applied(initial.runtime_generation.unwrap());
+    let current = get_status(&supervisor);
+    gate.release();
+    let late = lookup.join().unwrap().unwrap();
+    assert_ne!(
+        current.core.instance_generation,
+        initial.core.instance_generation
+    );
+    assert!(late.is_none());
+    assert!(
+        supervisor
+            .set_stream_state(
+                current.core.instance_generation.unwrap(),
+                TelemetryStream::Traffic,
+                StreamState::Healthy,
+            )
+            .unwrap()
+    );
 }
 
 #[test]
