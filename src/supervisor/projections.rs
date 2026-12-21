@@ -523,14 +523,14 @@ pub(super) fn probe_eligible_node(node: &crate::core::ProxyNode) -> bool {
     !node.core_internal
 }
 
-pub(super) struct CoreHealthProjection {
-    pub(super) managed_core: Option<ManagedCoreHandle>,
+pub(super) struct CoreHealthProjection<'a> {
+    pub(super) managed_core: Option<&'a ManagedCoreHandle>,
     pub(super) core: CoreStatus,
     pub(super) tun: TunStatus,
     pub(super) degraded: bool,
 }
 
-impl CoreHealthProjection {
+impl<'a> CoreHealthProjection<'a> {
     pub(super) fn unconfigured() -> Self {
         Self {
             managed_core: None,
@@ -569,18 +569,19 @@ impl CoreHealthProjection {
         }
     }
 
-    pub(super) fn from_runtime(status: CoreRuntimeStatus) -> Self {
-        let (lifecycle, managed_core, degraded) = match (status.lifecycle, status.managed_core) {
-            (CoreRuntimeLifecycle::Owned, None) => (CoreLifecycle::Stopped, None, false),
-            (CoreRuntimeLifecycle::Running, Some(core)) => {
-                (CoreLifecycle::Ready, Some(core), false)
-            }
-            (CoreRuntimeLifecycle::RestartPending, _) => (CoreLifecycle::Starting, None, false),
-            (CoreRuntimeLifecycle::Degraded, _) => (CoreLifecycle::Degraded, None, true),
-            (CoreRuntimeLifecycle::Owned | CoreRuntimeLifecycle::Running, _) => {
-                (CoreLifecycle::Degraded, None, true)
-            }
-        };
+    pub(super) fn from_runtime(status: &'a CoreRuntimeStatus) -> Self {
+        let (lifecycle, managed_core, degraded) =
+            match (status.lifecycle, status.managed_core.as_ref()) {
+                (CoreRuntimeLifecycle::Owned, None) => (CoreLifecycle::Stopped, None, false),
+                (CoreRuntimeLifecycle::Running, Some(core)) => {
+                    (CoreLifecycle::Ready, Some(core), false)
+                }
+                (CoreRuntimeLifecycle::RestartPending, _) => (CoreLifecycle::Starting, None, false),
+                (CoreRuntimeLifecycle::Degraded, _) => (CoreLifecycle::Degraded, None, true),
+                (CoreRuntimeLifecycle::Owned | CoreRuntimeLifecycle::Running, _) => {
+                    (CoreLifecycle::Degraded, None, true)
+                }
+            };
         let capable = status.tun.capable;
         let effective = lifecycle == CoreLifecycle::Ready && capable;
         let runtime_tun_reason = status.tun.reason.map(|reason| match reason {
@@ -608,8 +609,8 @@ impl CoreHealthProjection {
         Self {
             core: CoreStatus {
                 lifecycle,
-                pid: managed_core.as_ref().map(|core| core.pid),
-                instance_generation: managed_core.as_ref().map(|core| core.instance_generation),
+                pid: managed_core.map(|core| core.pid),
+                instance_generation: managed_core.map(|core| core.instance_generation),
                 restart,
             },
             managed_core,
@@ -659,35 +660,25 @@ pub(super) fn ensure_telemetry(
     state: &mut SupervisorState,
     generation: CoreInstanceGeneration,
 ) -> Result<(), ApplicationError> {
-    let replaced = match (state.telemetry.as_mut(), state.telemetry_generation) {
-        (Some(telemetry), Some(current)) if current != generation => {
+    // A transient interruption suspends writes but keeps the last generation
+    // and its stream health if the same Core is subsequently confirmed.
+    if let Some(telemetry) = &mut state.telemetry {
+        if telemetry.generation() != generation {
             telemetry.replace_core(generation);
-            state.telemetry_generation = Some(generation);
-            true
+            state.stream_health = disconnected_stream_health();
         }
-        (Some(_), Some(_)) => false,
-        (Some(telemetry), None) => {
-            telemetry.replace_core(generation);
-            state.telemetry_generation = Some(generation);
-            true
-        }
-        (None, _) => {
-            state.telemetry = Some(
-                TelemetryStore::new(
-                    generation,
-                    LOG_CAPACITY,
-                    CORE_LOG_LINE_MAX_BYTES,
-                    TRAFFIC_SERIES_CAPACITY,
-                )
-                .map_err(|_| internal_error())?,
-            );
-            state.telemetry_generation = Some(generation);
-            true
-        }
-    };
-    if replaced {
-        state.stream_health = disconnected_stream_health();
+    } else {
+        state.telemetry = Some(
+            TelemetryStore::new(
+                generation,
+                LOG_CAPACITY,
+                CORE_LOG_LINE_MAX_BYTES,
+                TRAFFIC_SERIES_CAPACITY,
+            )
+            .map_err(|_| internal_error())?,
+        );
     }
+    state.telemetry_generation = Some(generation);
     Ok(())
 }
 

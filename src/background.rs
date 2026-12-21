@@ -815,9 +815,9 @@ fn run_stream<T: Send + 'static>(
                 stream.cancel();
                 return;
             }
-            if event.instance_generation != generation
-                || !generation_is_current(application.as_ref(), generation)
-            {
+            // The socket belongs to this Core. Publication checks the current
+            // generation under the Supervisor lock, including across Runtime Apply.
+            if event.instance_generation != generation {
                 publish_failure_state(
                     application.as_ref(),
                     kind,
@@ -870,17 +870,6 @@ fn record_log_gap_once(
     {
         *gap_open = true;
     }
-}
-
-fn generation_is_current(
-    application: &dyn BackgroundApplication,
-    generation: CoreInstanceGeneration,
-) -> bool {
-    application
-        .managed_core()
-        .ok()
-        .flatten()
-        .is_some_and(|core| core.instance_generation == generation)
 }
 
 #[expect(

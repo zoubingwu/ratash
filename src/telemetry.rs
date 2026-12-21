@@ -352,6 +352,10 @@ impl TelemetryStore {
         })
     }
 
+    pub(crate) fn generation(&self) -> CoreInstanceGeneration {
+        self.core_generation
+    }
+
     pub fn replace_core(&mut self, generation: CoreInstanceGeneration) {
         self.core_generation = generation;
         self.latest_traffic = None;

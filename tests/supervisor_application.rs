@@ -3454,6 +3454,48 @@ fn core_instance_generation_change_clears_latest_telemetry() {
 }
 
 #[test]
+fn runtime_apply_rejects_buffered_events_before_the_next_status_sample() {
+    let harness = Harness::new("late-stream-event");
+    harness.queue_profile("Primary", "node-a");
+    let supervisor = harness.open();
+    add_profile(&supervisor, "https://example.test/primary.yaml");
+    let initial = get_status(&supervisor).core.instance_generation.unwrap();
+    let publish = |generation| {
+        supervisor
+            .publish_core_log(
+                generation,
+                12_000,
+                ratash::telemetry::LogLevel::Info,
+                ratash::telemetry::LogSource::CoreApi,
+                "frame",
+            )
+            .unwrap()
+    };
+    assert!(publish(initial));
+    supervisor
+        .execute(ApplicationOperation::RuleAdd {
+            expected_generation: None,
+            rule: "DOMAIN,example.com,DIRECT".to_owned(),
+            placement: ratash::application::RulePlacement::Prepend,
+        })
+        .unwrap();
+    assert!(!publish(initial));
+    supervisor.reconcile_runtime_state().unwrap();
+    let current = harness
+        .core
+        .state
+        .lock()
+        .unwrap()
+        .managed_core
+        .as_ref()
+        .unwrap()
+        .instance_generation;
+    assert!(publish(current));
+    assert!(!publish(initial));
+    assert_eq!(supervisor.core_log_tail(None).unwrap().records.len(), 2);
+}
+
+#[test]
 fn stream_health_is_projected_and_scoped_to_the_core_instance_generation() {
     let harness = Harness::new("stream-health-generation");
     harness.queue_profile("Primary", "node-a");

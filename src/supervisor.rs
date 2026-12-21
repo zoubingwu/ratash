@@ -141,6 +141,17 @@ struct SupervisorState {
     wrapper_diagnostics: WrapperDiagnosticRing,
 }
 
+impl SupervisorState {
+    fn disconnect_telemetry(&mut self) {
+        self.telemetry_generation = None;
+    }
+
+    fn active_telemetry(&mut self) -> Option<&mut TelemetryStore> {
+        self.telemetry_generation?;
+        self.telemetry.as_mut()
+    }
+}
+
 #[derive(Default)]
 struct ActivationQueue {
     running: bool,
@@ -222,6 +233,12 @@ pub enum TelemetryStream {
 pub struct ScheduledProbe {
     pub task: ProbeTask,
     pub request: Option<DelayProbeRequest>,
+}
+
+pub(crate) struct StatusObservation {
+    pub sampled_at: u64,
+    pub snapshot: StatusSnapshot,
+    pub runtime: Option<crate::core::CoreRuntimeStatus>,
 }
 
 pub struct Supervisor {
@@ -606,7 +623,10 @@ impl Supervisor {
             // A Runtime Apply or Core replacement may have won the race.
             if state.runtime_generation != Some(core.runtime_generation)
                 || state.observed_core_generation > Some(core.instance_generation)
-                || state.telemetry_generation > Some(core.instance_generation)
+                || state
+                    .telemetry
+                    .as_ref()
+                    .is_some_and(|t| t.generation() > core.instance_generation)
             {
                 return Ok(None);
             }
@@ -743,8 +763,7 @@ impl Supervisor {
     ) -> Result<bool, ApplicationError> {
         let mut state = self.state.lock().map_err(|_| internal_error())?;
         Ok(state
-            .telemetry
-            .as_mut()
+            .active_telemetry()
             .is_some_and(|telemetry| telemetry.publish_traffic(generation, sample)))
     }
 
@@ -754,7 +773,7 @@ impl Supervisor {
         summary: ConnectionSummary,
     ) -> Result<bool, ApplicationError> {
         let mut state = self.state.lock().map_err(|_| internal_error())?;
-        Ok(state.telemetry.as_mut().is_some_and(|telemetry| {
+        Ok(state.active_telemetry().is_some_and(|telemetry| {
             telemetry.publish_connections(
                 generation,
                 summary.active_connections,
@@ -775,7 +794,7 @@ impl Supervisor {
         message: impl Into<String>,
     ) -> Result<bool, ApplicationError> {
         let mut state = self.state.lock().map_err(|_| internal_error())?;
-        match state.telemetry.as_mut() {
+        match state.active_telemetry() {
             Some(telemetry) => telemetry
                 .publish_log(generation, timestamp_unix_ms, level, source, message)
                 .map_err(|_| internal_error()),
@@ -789,7 +808,7 @@ impl Supervisor {
         count: u64,
     ) -> Result<bool, ApplicationError> {
         let mut state = self.state.lock().map_err(|_| internal_error())?;
-        match state.telemetry.as_mut() {
+        match state.active_telemetry() {
             Some(telemetry) => telemetry
                 .record_log_drop(generation, count)
                 .map_err(|_| internal_error()),
@@ -841,14 +860,14 @@ impl Supervisor {
     }
 
     fn status(&self) -> Result<StatusSnapshot, ApplicationError> {
-        self.status_snapshot(false).map(|(_, status)| status)
+        self.status_snapshot(false).map(|sample| sample.snapshot)
     }
 
-    pub(crate) fn sampled_status(&self) -> Result<(u64, StatusSnapshot), ApplicationError> {
+    pub(crate) fn sampled_status(&self) -> Result<StatusObservation, ApplicationError> {
         self.status_snapshot(true)
     }
 
-    fn status_snapshot(&self, sampled: bool) -> Result<(u64, StatusSnapshot), ApplicationError> {
+    fn status_snapshot(&self, sampled: bool) -> Result<StatusObservation, ApplicationError> {
         let mut state = match self.state.try_lock() {
             Ok(state) => state,
             // Join the queue behind routine work instead of missing the same
@@ -873,22 +892,25 @@ impl Supervisor {
                     / 1_000;
                 status.runtime_apply = self.current_runtime_apply();
                 status.apply_state = status.runtime_apply.phase.compatibility_state();
-                return Ok((sampled_at, status));
+                return Ok(StatusObservation {
+                    sampled_at,
+                    snapshot: status,
+                    runtime: None,
+                });
             }
             Err(TryLockError::Poisoned(_)) => return Err(internal_error()),
         };
         let active_profile_id = state.profiles.active_profile_id();
-        let core_health = if active_profile_id.is_none() {
-            CoreHealthProjection::unconfigured()
-        } else {
-            match self.core.runtime_status() {
-                Ok(status) => CoreHealthProjection::from_runtime(status),
-                Err(_) => CoreHealthProjection::unavailable(),
-            }
+        let runtime = active_profile_id.and_then(|_| self.core.runtime_status().ok());
+        let core_health = match &runtime {
+            Some(status) => CoreHealthProjection::from_runtime(status),
+            None if active_profile_id.is_none() => CoreHealthProjection::unconfigured(),
+            None => CoreHealthProjection::unavailable(),
         };
-        let managed_core = core_health.managed_core.clone();
-        if let Some(core) = &managed_core {
+        if let Some(core) = core_health.managed_core {
             ensure_telemetry(&mut state, core.instance_generation)?;
+        } else {
+            state.disconnect_telemetry();
         }
         let uptime_seconds = self
             .clock
@@ -896,7 +918,7 @@ impl Supervisor {
             .saturating_sub(self.started_at_unix_ms)
             / 1_000;
         let now = self.clock.now_unix_ms();
-        if let Some(core) = &managed_core
+        if let Some(core) = core_health.managed_core
             && !(sampled
                 && state
                     .cached_proxy_view
@@ -976,10 +998,18 @@ impl Supervisor {
             runtime_apply,
             selection_restore_pending: state.selection_restore_pending,
             probe_queue,
-            stream_health: state.stream_health.clone(),
+            stream_health: if state.telemetry_generation.is_some() {
+                state.stream_health.clone()
+            } else {
+                disconnected_stream_health()
+            },
         };
         *self.last_status.lock().map_err(|_| internal_error())? = (now, status.clone());
-        Ok((now, status))
+        Ok(StatusObservation {
+            sampled_at: now,
+            snapshot: status,
+            runtime,
+        })
     }
 
     fn begin_apply(
@@ -1019,6 +1049,9 @@ impl Supervisor {
         state: &mut SupervisorState,
         result: Result<ConfigTransactionSuccess, SupervisorTransactionFailure>,
     ) -> Result<ConfigTransactionSuccess, ApplicationError> {
+        // Both a successful apply and rollback can replace the process. Reject
+        // buffered frames until the new Core has been observed.
+        state.disconnect_telemetry();
         match result {
             Ok(success) => {
                 self.set_health_reason(
@@ -1316,8 +1349,7 @@ impl Supervisor {
 
     fn proxy_list(&self, group_selector: &str) -> Result<ApplicationOutput, ApplicationError> {
         let mut state = self.state.lock().map_err(|_| internal_error())?;
-        let (core, view) = self.load_proxy_view(&mut state)?;
-        ensure_telemetry(&mut state, core.instance_generation)?;
+        let (_, view) = self.load_proxy_view(&mut state)?;
         let group = list_proxy_group(&view, group_selector)?;
         let observations = probe_observations(&state, &view, self.clock.now_unix_ms());
         let rows = view
@@ -1346,8 +1378,7 @@ impl Supervisor {
     ) -> Result<ApplicationOutput, ApplicationError> {
         let mut state = self.state.lock().map_err(|_| internal_error())?;
         if (groups_offset == 0 && nodes_offset == 0) || state.cached_proxy_view.is_none() {
-            let (core, _) = self.load_proxy_view(&mut state)?;
-            ensure_telemetry(&mut state, core.instance_generation)?;
+            self.load_proxy_view(&mut state)?;
         }
         let cached = state
             .cached_proxy_view
@@ -1711,6 +1742,7 @@ impl Supervisor {
             .map_err(|_| core_error("The Managed Core is unavailable"))?
             .managed_core
             .ok_or_else(|| core_error("The Managed Core is unavailable"))?;
+        ensure_telemetry(state, core.instance_generation)?;
         let order = self.effective_group_order_with_health(state)?;
         let view = self
             .core
@@ -1732,6 +1764,7 @@ impl Supervisor {
 
     fn reconcile_runtime_state_locked(&self, state: &mut SupervisorState) {
         if state.profiles.active_profile_id().is_none() {
+            state.disconnect_telemetry();
             state.observed_core_generation = None;
             state.probe_core_generation = None;
             state.cached_proxy_view = None;
@@ -1760,6 +1793,7 @@ impl Supervisor {
             .ok()
             .and_then(|status| status.managed_core);
         let Some(core) = core else {
+            state.disconnect_telemetry();
             if state.observed_core_generation.take().is_some() {
                 state.probe_core_generation = None;
                 state.cached_proxy_view = None;
@@ -1769,6 +1803,10 @@ impl Supervisor {
             self.consume_selection_restore_attempt(state);
             return;
         };
+        if ensure_telemetry(state, core.instance_generation).is_err() {
+            state.disconnect_telemetry();
+            return;
+        }
         if state.observed_core_generation != Some(core.instance_generation) {
             state.observed_core_generation = Some(core.instance_generation);
             state.probe_core_generation = None;

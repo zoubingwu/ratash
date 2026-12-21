@@ -105,8 +105,7 @@ mod foreground;
 pub use foreground::{IpcForegroundRunner, ProductionApplicationClient, run_public_invocation};
 
 #[cfg(test)]
-use foreground::ShutdownControlPort;
-use foreground::expect_status;
+use foreground::{ShutdownControlPort, expect_status};
 
 #[cfg(windows)]
 mod windows;
@@ -815,25 +814,18 @@ fn run_owned_supervisor(
         })
         .map_err(|_| startup_internal("The Supervisor state could not be opened"))?,
     );
-    let initial_status = supervisor
-        .execute(ApplicationOperation::GetStatus)
-        .and_then(expect_status)
-        .map_err(|_| {
-            StartupError::new(
-                StartupStage::CoreReadiness,
-                StartupFailureCategory::Readiness,
-                "The initial Supervisor status is unavailable",
-            )
-        })?;
-    update_instance_record(
-        &ownership,
-        &initial_status,
-        core_runtime.status(&owner).ok(),
-    )
-    .map_err(|_| startup_internal("The Supervisor instance record could not be updated"))?;
+    let initial = supervisor.sampled_status().map_err(|_| {
+        StartupError::new(
+            StartupStage::CoreReadiness,
+            StartupFailureCategory::Readiness,
+            "The initial Supervisor status is unavailable",
+        )
+    })?;
+    update_instance_record(&ownership, &initial.snapshot, initial.runtime)
+        .map_err(|_| startup_internal("The Supervisor instance record could not be updated"))?;
 
     let broker = Arc::new(
-        IpcStreamBroker::new(0, SystemClock.now_unix_ms(), initial_status)
+        IpcStreamBroker::new(0, initial.sampled_at, initial.snapshot)
             .map_err(|_| startup_internal("The IPC stream broker could not start"))?,
     );
     let drain = Arc::new(DrainController::default());
@@ -1468,16 +1460,19 @@ fn status_loop(dependencies: ObserverDependencies, shutdown: Arc<WakeSignal>) {
         if shutdown.is_requested() {
             break;
         }
-        if let Ok((sampled_at, status)) = dependencies.supervisor.sampled_status() {
+        if let Ok(sample) = dependencies.supervisor.sampled_status() {
+            let status = sample.snapshot;
             let published = status_sequence.checked_add(1).filter(|&next| {
                 previous_status.as_ref() != Some(&status)
                     && dependencies
                         .broker
-                        .publish_status(next, sampled_at, status.clone())
+                        .publish_status(next, sample.sampled_at, status.clone())
                         .is_ok()
             });
-            let core_status = dependencies.core_runtime.status(&dependencies.owner).ok();
-            let _ = update_instance_record(&dependencies.ownership, &status, core_status);
+            // Cached progress and failed reads have no fresh process identity.
+            if sample.runtime.is_some() {
+                let _ = update_instance_record(&dependencies.ownership, &status, sample.runtime);
+            }
             if let Some(next) = published {
                 status_sequence = next;
                 previous_status = Some(status);
@@ -1505,14 +1500,18 @@ fn log_loop(dependencies: ObserverDependencies, shutdown: Arc<WakeSignal>) {
             service_log_sequence,
             OBSERVER_LOG_BATCH,
         ) {
-            let current_core = dependencies
-                .core_runtime
-                .status(&dependencies.owner)
-                .ok()
-                .and_then(|status| status.managed_core);
-            // The status worker initializes generation-scoped telemetry. Leave
-            // unaccepted records at the current cursor until it is ready.
             pending_service_drops = pending_service_drops.saturating_add(batch.dropped_since_after);
+            // An empty batch has no generation to verify. Retain the cursor
+            // until records have been accepted or confirmed obsolete.
+            let current_core = if batch.records.is_empty() && pending_service_drops == 0 {
+                None
+            } else {
+                dependencies
+                    .core_runtime
+                    .status(&dependencies.owner)
+                    .ok()
+                    .and_then(|status| status.managed_core)
+            };
             if pending_service_drops > 0
                 && let Some(core) = &current_core
                 && dependencies
