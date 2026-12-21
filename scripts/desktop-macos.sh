@@ -78,10 +78,11 @@ if [ "$action" = ota ]; then
     mv "$work_dir/latest.json.sig" "$out/latest.json.sig"
     exit 0
 fi
+python3 scripts/desktop-macos-icon.py >"$work_dir/AppIcon.svg"
 # Keep size optimization without reoptimizing every dependency at link time.
 CARGO_PROFILE_RUNNER_OPT_LEVEL=s CARGO_PROFILE_RUNNER_LTO=off CARGO_PROFILE_RUNNER_CODEGEN_UNITS=8 \
     "$nsh" package gui --target macos --arch "$arch" \
-    --build "${metadata%% *}" --app-version "$app_version" --icon "$root/gui/assets/ratash.svg" --out "$work_dir/out"
+    --build "${metadata%% *}" --app-version "$app_version" --icon "$work_dir/AppIcon.svg" --out "$work_dir/out"
 app="$work_dir/out/Ratash.app"
 /usr/bin/codesign --force --options runtime --sign - "$app"
 /usr/bin/codesign --verify --strict --deep "$app"
