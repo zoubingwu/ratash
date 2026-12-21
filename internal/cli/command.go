@@ -1,0 +1,254 @@
+// Package cli implements the public command line and its JSON V1 contract.
+// The executable supplies lifecycle operations and IPC, including cancellation.
+package cli
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/zoubingwu/ratash"
+	"github.com/zoubingwu/ratash/internal/state"
+)
+
+type argument struct {
+	name, description string
+}
+
+var (
+	profileArg = argument{"profile", "Opaque Profile ID or unique case-sensitive display name"}
+	groupArg   = argument{"group", "Opaque Proxy Group ID or unique case-sensitive display name"}
+	nodeArg    = argument{"node", "Source-aware Node ID or unique case-sensitive display name"}
+)
+
+type command struct {
+	path, description string
+	operation, output string
+	args              []argument
+}
+
+// Keep the order used by the installed help and the Agent operation contract.
+var commands = []command{
+	{"", "Manage Ratash, a TUN client powered by Mihomo", "", "", nil},
+	{"start", "Start the background Supervisor and wait until it is ready", "start", "lifecycle", nil},
+	{"stop", "Stop the Supervisor and its Managed Core", "stop", "lifecycle", nil},
+	{"restart", "Restart the Supervisor and restore its committed runtime", "restart", "lifecycle", nil},
+	{"status", "Print one status snapshot", "get_status", "status", nil},
+	{"profile", "Add, list, activate, and remove subscription Profiles", "", "", nil},
+	{"profile add", "Download, validate, and save an HTTP(S) subscription", "profile_add", "profile_mutation", []argument{{"subscription_url", "HTTP(S) subscription URL"}}},
+	{"profile list", "List saved Profiles and their refresh state", "profile_list_page", "profiles", nil},
+	{"profile use", "Activate a validated Profile Snapshot", "profile_use", "profile_mutation", []argument{profileArg}},
+	{"profile remove", "Remove an Inactive Profile", "profile_remove", "profile_mutation", []argument{profileArg}},
+	{"proxy", "List Proxy Groups and select Nodes", "", "", nil},
+	{"proxy list", "List the Nodes exposed by one Proxy Group", "proxy_list_page", "proxies", []argument{groupArg}},
+	{"proxy select", "Select one Node in a Proxy Group", "proxy_select", "proxy_selection", []argument{groupArg, nodeArg}},
+	{"latency", "Inspect latency for Active Profile Nodes", "", "", nil},
+	{"latency list", "List latency samples for all Active Profile Nodes", "latency_list", "latencies", nil},
+	{"latency show", "Show the latency sample for one Active Profile Node", "latency_show", "latency", []argument{nodeArg}},
+	{"rule", "List and atomically mutate the Local Rule Set", "", "", nil},
+	{"rule list", "List Local Rule Set entries in effective order", "rule_list_page", "rules", nil},
+	{"rule add", "Insert one complete Rule String at an explicit position", "rule_add", "rule_mutation", []argument{{"rule", "Complete, case-sensitive Mihomo Rule String to insert"}}},
+	{"rule replace", "Replace one exact, complete Rule String", "rule_replace", "rule_mutation", []argument{{"old_rule", "Exact, complete Rule String to replace"}, {"new_rule", "Complete Rule String to insert in its place"}}},
+	{"rule remove", "Remove one exact, complete Rule String", "rule_remove", "rule_mutation", []argument{{"rule", "Exact, complete Rule String to remove"}}},
+	{"logs", "Follow the live Core Log stream", "follow_logs", "logs", nil},
+	{"help", "Show command help or the AI Agent operation contract", "", "", []argument{{"topic", "Optional audience-specific help topic"}}},
+}
+
+type invocation struct {
+	command
+	payload      object
+	json, follow bool
+	help         string
+}
+
+const helpHint = "\n\nFor more information, try '--help'."
+
+func (c command) usageError(message string) string {
+	return "error: " + message + "\n\nUsage: " + c.usage("[OPTIONS]") + helpHint
+}
+
+func (in invocation) unexpected(value string) string {
+	flag := strings.HasPrefix(value, "-")
+	if flag {
+		value, _, _ = strings.Cut(value, "=")
+	}
+	if in.operation == "profile_add" && (in.payload["subscription_url"] == nil || !flag || strings.ContainsAny(value, ":?")) {
+		value = "[REDACTED]"
+	}
+	msg := fmt.Sprintf("unexpected argument '%s' found", safe(value))
+	if len(in.args) > 0 && flag {
+		msg += fmt.Sprintf("\n\n  tip: to pass '%[1]s' as a value, use '-- %[1]s'", safe(value))
+	}
+	if flag && (len(in.payload) != 0 || in.json || in.follow) {
+		return "error: " + msg + "\n\nUsage: " + in.requiredUsage(in.json) + helpHint
+	}
+	return in.usageError(msg)
+}
+
+func parse(args []string) (invocation, string) {
+	in := invocation{command: commands[0]}
+	for in.operation == "" && in.path != "help" {
+		if len(args) == 0 {
+			if in.path == "" {
+				in.help = in.render(true) + "\n"
+				return in, ""
+			}
+			return in, strings.TrimSpace(in.render(false))
+		}
+		word := args[0]
+		args = args[1:]
+		switch word {
+		case "-h", "--help":
+			in.help = in.render(false)
+			return in, ""
+		case "-V", "--version":
+			if in.path == "" {
+				in.help = "ratash " + ratash.Version + "\n"
+				return in, ""
+			}
+		}
+		if strings.HasPrefix(word, "-") {
+			if word == "--json" && len(args) > 0 {
+				path := strings.TrimPrefix(in.path+" "+args[0], " ")
+				if slices.ContainsFunc(commands, func(c command) bool { return c.path == path && c.operation != "" }) {
+					return in, in.usageError(fmt.Sprintf("unexpected argument '--json' found\n\n  tip: '%s --json' exists", args[0]))
+				}
+			}
+			return in, in.unexpected(word)
+		}
+		path := strings.TrimPrefix(in.path+" "+word, " ")
+		i := slices.IndexFunc(commands, func(c command) bool { return c.path == path })
+		if i < 0 || word == "" || strings.Contains(word, " ") {
+			return in, in.usageError(fmt.Sprintf("unrecognized subcommand '%s'", safe(word)))
+		}
+		in.command = commands[i]
+	}
+	if in.path == "help" {
+		switch {
+		case len(args) == 0:
+			in.help = commands[0].render(true) + "\n"
+		case args[0] == "-h" || args[0] == "--help":
+			in.help = in.render(args[0] == "--help")
+		case strings.HasPrefix(args[0], "-"):
+			return in, in.unexpected(args[0])
+		case args[0] != "agent":
+			return in, fmt.Sprintf("error: invalid value '%s' for '[TOPIC]'\n  [possible values: agent]", safe(args[0])) + helpHint
+		case len(args) > 1 && (args[1] == "-h" || args[1] == "--help"):
+			in.help = in.render(args[1] == "--help")
+		case len(args) > 1:
+			return in, in.unexpected(args[1])
+		default:
+			in.help = agentHelp()
+		}
+		return in, ""
+	}
+	msg := in.parseOptions(args)
+	return in, msg
+}
+
+func (in *invocation) parseOptions(args []string) string {
+	in.payload = make(object, len(in.args)+1)
+	var position string
+	var end bool
+	n := 0
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if end || a == "-" || !strings.HasPrefix(a, "-") {
+			if n >= len(in.args) {
+				return in.unexpected(a)
+			}
+			if in.operation == "profile_add" && !state.ValidURL(a) {
+				return "error: invalid value '[REDACTED]' for '<SUBSCRIPTION_URL>': subscription URL must use HTTP or HTTPS and include a host" + helpHint
+			}
+			in.payload[in.args[n].name] = a
+			n++
+			continue
+		}
+		switch a {
+		case "--":
+			end = true
+			continue
+		case "-h", "--help":
+			in.help = in.render(false)
+			return ""
+		case "--json":
+			if in.json {
+				return in.repeated(a)
+			}
+			in.json = true
+			continue
+		case "--follow":
+			if in.operation != "follow_logs" {
+				return in.unexpected(a)
+			}
+			if in.follow {
+				return in.repeated(a)
+			}
+			in.follow = true
+			continue
+		}
+		if in.operation != "rule_add" {
+			return in.unexpected(a)
+		}
+		flag, anchor, inline := strings.Cut(a, "=")
+		placement := object{"position": strings.TrimPrefix(flag, "--")}
+		switch flag {
+		case "--before", "--after":
+			flag += " <" + strings.ToUpper(flag[2:]) + ">"
+			if !inline {
+				i++
+				if i == len(args) || strings.HasPrefix(args[i], "-") && args[i] != "-" {
+					return fmt.Sprintf("error: a value is required for '%s' but none was supplied", flag) + helpHint
+				}
+				anchor = args[i]
+			}
+			placement["anchor"] = anchor
+		case "--prepend", "--append":
+			if inline {
+				return in.unexpected(a)
+			}
+		default:
+			return in.unexpected(a)
+		}
+		if position == flag {
+			return in.repeated(flag)
+		}
+		if position != "" {
+			return fmt.Sprintf("error: the argument '%s' cannot be used with '%s'\n\nUsage: %s", position, flag, in.requiredUsage(slices.Contains(args, "--json"))) + helpHint
+		}
+		position = flag
+		in.payload["placement"] = placement
+	}
+	var missing []string
+	if in.operation == "rule_add" && position == "" {
+		missing = append(missing, placementUsage)
+	}
+	if in.operation == "follow_logs" && !in.follow {
+		missing = append(missing, "--follow")
+	}
+	for _, a := range in.args[n:] {
+		missing = append(missing, a.label())
+	}
+	if len(missing) == 0 {
+		return ""
+	}
+	msg := "error: the following required arguments were not provided:\n  " + strings.Join(missing, "\n  ") + "\n\nUsage: " + in.requiredUsage(in.json) + helpHint
+	if in.operation == "rule_add" {
+		msg = "A rule placement is required. Choose one of --prepend, --append, --before, or --after.\n\n" + msg
+	}
+	return msg
+}
+
+func (c command) repeated(flag string) string {
+	return c.usageError(fmt.Sprintf("the argument '%s' cannot be used multiple times", flag))
+}
+
+func (c command) requiredUsage(json bool) string {
+	if !json {
+		return c.usage("")
+	}
+	if c.operation == "follow_logs" {
+		return c.usage("") + " --json"
+	}
+	return c.usage("--json")
+}

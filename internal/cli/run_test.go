@@ -1,0 +1,155 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func reply(kind string, data object) object {
+	return object{"data": object{"output": kind, "data": data}}
+}
+
+func TestRulePlacementAndPrivateInput(t *testing.T) {
+	var out, errOut bytes.Buffer
+	for _, args := range [][]string{
+		{"rule", "add", "MATCH,DIRECT", "--json"},
+		{"rule", "add", "--prepend", "--append", "MATCH,DIRECT", "--json"},
+		{"profile", "add", "ftp://example.test/fake?token=private", "--json"},
+	} {
+		code := Run(t.Context(), args, &out, &errOut, nil, nil)
+		var result envelope
+		if code != 2 || out.Len() != 0 || json.Unmarshal(errOut.Bytes(), &result) != nil || result.Error == nil || result.Error.Code != "usage" || result.Error.Retryable || strings.Contains(errOut.String(), "private") {
+			t.Fatal("invalid usage response")
+		}
+		errOut.Reset()
+	}
+	const rule = "AND,((DOMAIN,Example.com),(NETWORK,TCP)),Proxy Group"
+	call := func(ctx context.Context, op string, p object) (object, error) {
+		want := object{"rule": rule, "placement": object{"position": "before", "anchor": "MATCH,DIRECT"}}
+		if op != "rule_add" || !reflect.DeepEqual(p, want) {
+			t.Fatal(op, p)
+		}
+		return object{"error": object{"code": "rule_busy", "message": "Try again", "retryable": true}}, nil
+	}
+	if code := Run(t.Context(), []string{"rule", "add", "--before=MATCH,DIRECT", rule, "--json"}, &out, &errOut, call, nil); code != 4 || out.Len() != 0 || !strings.Contains(errOut.String(), `"retryable":true`) {
+		t.Fatal(code, out.String(), errOut.String())
+	}
+}
+
+func TestLifecycleProjection(t *testing.T) {
+	var out, errOut bytes.Buffer
+	const big = json.Number("18446744073709551614")
+	call := func(ctx context.Context, op string, p object) (object, error) {
+		if op != "stop" || len(p) != 0 {
+			t.Fatal(op, p)
+		}
+		snapshot := object{
+			"supervisor":       object{"lifecycle": "stopped", "started_at_unix_ms": big, "uptime_seconds": 12},
+			"core":             object{"lifecycle": "stopped", "pid": nil},
+			"tun":              object{"requested": true, "capable": false, "effective": false, "reason": "core_unavailable"},
+			"traffic":          object{"state": "unavailable", "upload_bytes_per_second": 0, "download_bytes_per_second": 0},
+			"connection_count": 1, "connections": []any{object{"host": "private"}},
+			"apply_state": "idle", "runtime_generation": big,
+			"probe_queue":   object{"active_node_count": 4, "in_flight_count": 0, "queue_depth": 0, "stale_node_count": 1, "overloaded": false, "estimated_full_pass_duration_ms": 0},
+			"stream_health": object{"connections": "disconnected", "traffic": "disconnected", "logs": "disconnected"},
+		}
+		return reply("lifecycle", object{"action": "stop", "changed": false, "status": snapshot}), nil
+	}
+	code := Run(t.Context(), []string{"stop", "--json"}, &out, &errOut, call, nil)
+	var result envelope
+	if code != 0 || errOut.Len() != 0 || json.Unmarshal(out.Bytes(), &result) != nil || result.Version != 1 || result.Data["changed"] != false {
+		t.Fatal(code, out.String(), errOut.String())
+	}
+	snapshot := obj(result.Data["status"])
+	if strings.Contains(out.String(), "private") || strings.Contains(out.String(), `"pid"`) || snapshot["runtime_generation"] != big.String() || obj(snapshot["probe_queue"])["stale_ratio"] != 0.25 {
+		t.Fatal(out.String())
+	}
+}
+
+func TestProxyPagesAdvanceIndependentlyAndRejectSnapshotChange(t *testing.T) {
+	for _, change := range []bool{false, true} {
+		var out, errOut bytes.Buffer
+		calls := 0
+		call := func(ctx context.Context, op string, p object) (object, error) {
+			if op != "proxy_list_page" || p["group"] != "Manual" || p["groups_offset"] != calls || p["nodes_offset"] != calls*128 {
+				t.Fatal(op, p)
+			}
+			id := uint64(1 << 63)
+			if change {
+				id += uint64(calls)
+			}
+			g := object{"id": "group", "name": "Manual", "proxy_type": "Selector", "selectable": true}
+			groups := []any{}
+			if calls == 0 {
+				groups = append(groups, g)
+			}
+			nodes := make([]any, []int{128, 1}[calls])
+			for i := range nodes {
+				nodes[i] = object{"name": fmt.Sprint(i), "member_kind": "missing", "candidate_ids": []any{}, "availability": "unavailable", "selected": false, "freshness": "unavailable", "probe_status": "not_sampled"}
+			}
+			calls++
+			return reply("proxy_page", object{"group": g, "snapshot_id": id, "groups_offset": p["groups_offset"], "nodes_offset": p["nodes_offset"], "groups_total": 1, "nodes_total": 129, "groups": groups, "nodes": nodes}), nil
+		}
+		code := Run(t.Context(), []string{"proxy", "list", "Manual", "--json"}, &out, &errOut, call, nil)
+		if change {
+			if code != 3 || out.Len() != 0 || !strings.Contains(errOut.String(), "protocol_mismatch") {
+				t.Fatal(code, out.String(), errOut.String())
+			}
+		} else {
+			var result envelope
+			if code != 0 || errOut.Len() != 0 || json.Unmarshal(out.Bytes(), &result) != nil || len(array(result.Data["nodes"])) != 129 || result.Data["snapshot_id"] != nil {
+				t.Fatal(code, errOut.String())
+			}
+		}
+	}
+}
+
+func TestLogGapResumesFromTailHorizon(t *testing.T) {
+	var out, errOut bytes.Buffer
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	row := func(seq uint64) object {
+		return object{"sequence": seq, "timestamp_unix_ms": 123, "level": "info", "source": "core_api", "message": "one\nline"}
+	}
+	call := func(ctx context.Context, op string, p object) (object, error) {
+		if op != "log_tail" || p["after_sequence"] != uint64(1) {
+			t.Fatal(op, p)
+		}
+		return object{"data": object{"records": []any{row(4)}, "sequence_horizon": uint64(6)}}, nil
+	}
+	follow := func(ctx context.Context, op string, p object, emit func(object) error) error {
+		if op != "follow_logs" {
+			t.Fatal(op)
+		}
+		if p["after_sequence"] != nil {
+			if p["after_sequence"] != uint64(6) {
+				t.Fatal(p)
+			}
+			cancel()
+			return ctx.Err()
+		}
+		if err := emit(object{"stream": "heartbeat"}); err != nil {
+			return err
+		}
+		if err := emit(object{"stream": "logs", "item": object{"kind": "record", "record": row(1)}}); err != nil {
+			return err
+		}
+		return emit(object{"stream": "logs", "item": object{"kind": "gap", "after_sequence": 1, "latest_sequence": 6}})
+	}
+	code := Run(ctx, []string{"logs", "--follow", "--json"}, &out, &errOut, call, follow)
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if code != 130 || errOut.Len() != 0 || len(lines) != 2 {
+		t.Fatal(code, out.String(), errOut.String())
+	}
+	for i, line := range lines {
+		var result envelope
+		if json.Unmarshal([]byte(line), &result) != nil || result.Version != 1 || result.Event == nil || result.Event.Sequence != []uint64{1, 4}[i] || result.Event.Message != "one\nline" {
+			t.Fatal(line)
+		}
+	}
+}

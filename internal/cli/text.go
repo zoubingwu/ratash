@@ -1,0 +1,265 @@
+package cli
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"strings"
+	"unicode"
+)
+
+func control(r rune) bool {
+	return unicode.IsControl(r) || r == 0x61c || r == 0x200e || r == 0x200f || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069
+}
+
+func safe(s string) string {
+	if strings.IndexFunc(s, control) < 0 {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		switch r {
+		case '\n':
+			b.WriteString(`\n`)
+		case '\t':
+			b.WriteString(`\t`)
+		case '\r':
+			b.WriteString(`\r`)
+		default:
+			if control(r) {
+				fmt.Fprintf(&b, "\\u{%x}", r)
+			} else {
+				b.WriteRune(r)
+			}
+		}
+	}
+	return b.String()
+}
+
+func text(v any) string {
+	if v == nil {
+		return "none"
+	}
+	if s, ok := v.(string); ok {
+		return safe(s)
+	}
+	return safe(fmt.Sprint(v))
+}
+
+func yes(v any) string {
+	if v == true {
+		return "yes"
+	}
+	return "no"
+}
+
+func marker(v any) string {
+	if v == true {
+		return "*"
+	}
+	return "-"
+}
+
+func delay(v any) string {
+	if v == nil {
+		return "none"
+	}
+	return text(v) + "ms"
+}
+
+func label(v any) string {
+	if v == nil {
+		return "none"
+	}
+	m := obj(v)
+	return text(m["name"]) + " (" + text(m["id"]) + ")"
+}
+
+func joined(values any) string {
+	a := array(values)
+	if len(a) == 0 {
+		return "none"
+	}
+	out := make([]string, len(a))
+	for i, v := range a {
+		out[i] = text(v)
+	}
+	return strings.Join(out, ", ")
+}
+
+type printer struct{ *bufio.Writer }
+
+func (p printer) line(format string, args ...any) { fmt.Fprintf(p, format+"\n", args...) }
+
+func (p printer) status(m object) {
+	sup := obj(m["supervisor"])
+	p.line("Supervisor: %s", text(sup["lifecycle"]))
+	p.line("Health Reasons: %s", joined(sup["health_reasons"]))
+	p.line("Core: %s", text(obj(m["core"])["lifecycle"]))
+	p.line("Uptime: %ss", text(sup["uptime_seconds"]))
+}
+
+func (p printer) recovery(m object) {
+	p.line("Recovery: %s", text(m["status"]))
+	if m["restored_generation"] != nil {
+		p.line("Restored Generation: %s", text(m["restored_generation"]))
+	}
+	if m["message"] != nil {
+		p.line("Recovery Message: %s", text(m["message"]))
+	}
+}
+
+func (p printer) apply(m object) {
+	if m == nil {
+		return
+	}
+	p.line("Runtime Apply: %s", text(m["status"]))
+	p.generations(m)
+}
+
+func (p printer) generations(m object) {
+	p.line("Candidate Generation: %s", text(m["candidate_generation"]))
+	p.line("Committed Generation: %s", text(m["committed_generation"]))
+	p.recovery(obj(m["recovery"]))
+}
+
+func (p printer) latency(m object) {
+	p.line("- %s (%s) delay=%s sampled_at=%s freshness=%s probe=%s generation=%s",
+		text(m["node_name"]), text(m["node_id"]), delay(m["delay_ms"]), text(m["sampled_at_unix_ms"]), text(m["freshness"]), text(m["probe_status"]), text(m["probe_generation"]))
+}
+
+func (p printer) profiles(m object) {
+	rows := array(m["profiles"])
+	p.line("Profiles: %d", len(rows))
+	for _, v := range rows {
+		profile := obj(v)
+		p.line("%s %s", marker(profile["active"]), label(v))
+		p.line("  Subscription URL: %s", text(profile["subscription_url"]))
+		p.line("  Refresh: %s", text(profile["refresh_state"]))
+		p.line("  Last Success: %s", text(profile["last_success_at_unix_ms"]))
+		p.line("  Next Refresh: %s", text(profile["next_refresh_at_unix_ms"]))
+		if last := obj(profile["last_error"]); last != nil {
+			p.line("  Last Error: %s: %s", text(last["stage"]), text(last["message"]))
+		}
+	}
+}
+
+func (p printer) proxies(m object) {
+	g := obj(m["group"])
+	p.line("Proxy Group: %s", text(g["name"]))
+	p.line("Type: %s", text(g["proxy_type"]))
+	p.line("Selectable: %s", yes(g["selectable"]))
+	p.line("Selected Node: %s", label(g["selected_node"]))
+	rows := array(m["nodes"])
+	p.line("Nodes: %d", len(rows))
+	for _, v := range rows {
+		n := obj(v)
+		typ := n["proxy_type"]
+		if typ == nil {
+			typ = "unknown"
+		}
+		p.line("%s %s type=%s member=%s availability=%s delay=%s freshness=%s probe=%s",
+			marker(n["selected"]), label(v), text(typ), text(n["member_kind"]), text(n["availability"]), delay(n["delay_ms"]), text(n["freshness"]), text(n["probe_status"]))
+		if src := obj(n["source"]); src != nil {
+			name := text(src["kind"])
+			if name == "provider" {
+				name += ":" + text(src["provider_name"])
+			}
+			p.line("  Source: %s", name)
+		}
+		if ids := array(n["candidate_ids"]); len(ids) > 0 {
+			p.line("  Candidate IDs:")
+			for _, id := range ids {
+				p.line("  - %s", text(id))
+			}
+		}
+	}
+}
+
+func (p printer) rules(m object) {
+	p.line("Initialized: %s", yes(m["initialized"]))
+	p.line("Revision: %s", text(m["revision"]))
+	rows := array(m["rules"])
+	p.line("Rules: %d", len(rows))
+	for _, v := range rows {
+		r := obj(v)
+		p.line("- %s: %s", text(r["index"]), text(r["rule_string"]))
+		p.line("  Type: %s | Policy Target: %s | Validation: %s", text(r["rule_type"]), text(r["policy_target"]), text(r["policy_target_validation"]))
+		if r["payload"] != nil {
+			p.line("  Payload: %s", text(r["payload"]))
+		}
+		if len(array(r["params"])) > 0 {
+			p.line("  Params: %s", joined(r["params"]))
+		}
+	}
+}
+
+func human(w io.Writer, kind string, m object) error {
+	p := printer{bufio.NewWriter(w)}
+	switch kind {
+	case "status":
+		p.status(m)
+	case "lifecycle":
+		p.line("Action: %s", text(m["action"]))
+		p.line("Changed: %s", yes(m["changed"]))
+		p.status(obj(m["status"]))
+	case "profiles":
+		p.profiles(m)
+	case "profile_mutation":
+		p.line("Profile %s: %s", text(m["action"]), label(m["profile"]))
+		p.line("Subscription URL: %s", text(obj(m["profile"])["subscription_url"]))
+		p.apply(obj(m["runtime_apply"]))
+	case "proxies":
+		p.proxies(m)
+	case "proxy_selection":
+		p.line("Proxy Group: %s", text(m["group"]))
+		p.line("Selected Node: %s", label(m["selected_node"]))
+		p.line("Previous Node: %s", label(m["previous_node"]))
+		p.line("Persisted: %s", yes(m["persisted"]))
+		p.recovery(obj(m["recovery"]))
+	case "latencies":
+		rows := array(m["samples"])
+		p.line("Latency Samples: %d", len(rows))
+		for _, v := range rows {
+			p.latency(obj(v))
+		}
+	case "latency":
+		p.latency(obj(m["sample"]))
+	case "rules":
+		p.rules(m)
+	case "rule_mutation":
+		p.line("Rule %s: %s", text(m["action"]), text(m["changed_rule"]))
+		if m["previous_rule"] != nil {
+			p.line("Previous Rule: %s", text(m["previous_rule"]))
+		}
+		p.line("Resulting Position: %s", text(m["resulting_position"]))
+		p.apply(obj(m["runtime_apply"]))
+	}
+	return p.Flush()
+}
+
+func humanError(w io.Writer, f *failure) error {
+	p := printer{bufio.NewWriter(w)}
+	p.line("%s", safe(f.Message))
+	d := f.Details
+	switch {
+	case d["candidates"] != nil:
+		name := map[string]string{"profile": "Profile", "proxy_group": "Proxy Group", "node": "Node", "rule": "Rule"}[str(d["selector"])]
+		p.line("%s candidates:", name)
+		for _, v := range array(d["candidates"]) {
+			p.line("- %s", label(v))
+		}
+	case d["candidate_ids"] != nil:
+		p.line("Candidate profile IDs:")
+		for _, id := range array(d["candidate_ids"]) {
+			p.line("- %s", text(id))
+		}
+	case d["stage"] != nil:
+		p.line("Runtime Apply Stage: %s", text(d["stage"]))
+		p.generations(d)
+	case d["lifecycle_stage"] != nil:
+		p.line("Lifecycle Stage: %s", text(d["lifecycle_stage"]))
+		p.line("Failure Category: %s", text(d["failure_category"]))
+	}
+	return p.Flush()
+}
