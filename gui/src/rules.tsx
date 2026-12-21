@@ -168,7 +168,7 @@ export function Rules(props: WithModel) {
   }
   return (
     <View style={{ flex: 1 }}>
-      <Header title="Rules" badge={String(data.length())}>
+      <Header title="Rules" badge={data.head()?.total.toString()}>
         <Search {...search} placeholder="Search rules" />
         <Button
           icon="plus"
@@ -184,7 +184,7 @@ export function Rules(props: WithModel) {
           <Message text={data.error()} retry={model.refresh} />
         </View>
       )}
-      {!data.length() && !data.loading() && !data.error() ? (
+      {!data.head() ? null : !data.length() && !data.loading() && !data.error() ? (
         <Empty icon="rules" title={search.query() ? "No matching rules" : "No local rules"} />
       ) : (
         <List<number>
@@ -254,16 +254,11 @@ export function Rules(props: WithModel) {
           }}
         </List>
       )}
-      <Text
-        style={{
-          paddingHorizontal: 26,
-          paddingBottom: 16,
-          fontSize: 12,
-          color: colors().muted,
-        }}
-      >
-        Local rules replace subscription rules. The first match wins.
-      </Text>
+      {data.head() && (
+        <Text style={{ paddingHorizontal: 26, paddingBottom: 16, fontSize: 12, color: colors().muted }}>
+          Local rules replace subscription rules. The first match wins.
+        </Text>
+      )}
       {edit() && <RuleEditor model={model} edit={edit()!} close={() => edit.set(null)} />}
     </View>
   );

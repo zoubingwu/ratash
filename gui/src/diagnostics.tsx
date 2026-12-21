@@ -129,12 +129,12 @@ export function Connections(props: WithModel) {
             </View>
           )}
         </List>
-      ) : (
+      ) : search.query().trim() || !model.status()?.count ? (
         <Empty
           icon="connections"
-          title={search.query() ? "No matching connections" : "No active connections"}
+          title={search.query().trim() ? "No matching connections" : "No active connections"}
         />
-      )}
+      ) : null}
       {(model.status()?.count ?? 0) > 256 && (
         <Text style={{ color: colors().muted, fontSize: 12, padding: 16 }}>
           Showing a snapshot of up to 256 connections.
@@ -179,7 +179,7 @@ function shade(level: string) {
 export function Logs(props: WithModel) {
   const model = props.model;
   const search = searchField(model);
-  const lines = signal<LogLine[]>([]);
+  const lines = signal<LogLine[] | null>(null);
   const level = signal(levels[0]);
   const paused = signal(false);
   const selected = signal<LogLine | null>(null);
@@ -203,7 +203,7 @@ export function Logs(props: WithModel) {
         cursor = null;
         session = model.session();
         dropped = 0;
-        lines.set([]);
+        lines.set(null);
       }
       const batch = await model.port.logs(cursor);
       if (disposed || paused() || session !== model.session()) return;
@@ -212,8 +212,9 @@ export function Logs(props: WithModel) {
       dropped = batch.dropped;
       cursor = batch.cursor ?? null;
       error.set("");
-      if (!batch.rows.length) return;
-      const next = [...batch.rows.reverse(), ...lines()];
+      const existing = lines();
+      if (!batch.rows.length && existing) return;
+      const next = [...batch.rows.reverse(), ...(existing ?? [])];
       let chars = 0;
       let count = 0;
       while (count < Math.min(500, next.length)) {
@@ -238,7 +239,7 @@ export function Logs(props: WithModel) {
   });
   const filtered = computed(() => {
     const needle = search.query().trim().toLowerCase();
-    return lines().filter(
+    return (lines() ?? []).filter(
       (line) =>
         (level() === levels[0] || line.level === level().toLowerCase()) &&
         (!needle || line.message.toLowerCase().includes(needle) || line.source.toLowerCase().includes(needle)),
@@ -298,8 +299,8 @@ export function Logs(props: WithModel) {
             </View>
           )}
         </List>
-      ) : (
-        <Empty icon="logs" title={lines().length ? "No matching entries" : "No log entries"} />
+      ) : lines() && (
+        <Empty icon="logs" title={lines()?.length ? "No matching entries" : "No log entries"} />
       )}
       {selected() && (
         <Sheet title="Log entry" width={516} close={() => selected.set(null)}>

@@ -99,7 +99,7 @@ export function Welcome(props: ProfileViewProps) {
 
 export function Profiles(props: ProfileViewProps) {
   const model = props.model;
-  const profiles = signal<Profile[]>([]);
+  const profiles = signal<Profile[] | null>(null);
   const removing = signal<Profile | null>(null);
   const removeError = signal("");
   const loadError = signal("");
@@ -142,7 +142,7 @@ export function Profiles(props: ProfileViewProps) {
   }
   return (
     <View style={{ flex: 1 }}>
-      <Header title="Profiles" badge={String(profiles().length)}>
+      <Header title="Profiles" badge={profiles()?.length.toString()}>
         <Button
           primary
           icon="plus"
@@ -158,7 +158,7 @@ export function Profiles(props: ProfileViewProps) {
         </View>
       )}
       <List
-        each={profiles()}
+        each={profiles() ?? []}
         keyExtractor={(p) => p.id}
         style={{ flex: 1, marginHorizontal: 18 }}
         contentStyle={{ gap: 10, paddingHorizontal: 4, paddingTop: 2, paddingBottom: 20 }}
