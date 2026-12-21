@@ -263,6 +263,17 @@ impl Ratash {
         worker(move || update::install(reconnect)).await
     }
 
+    /// Distinguish first launch from a stopped, configured Supervisor.
+    pub async fn has_configuration() -> Result<bool, String> {
+        worker(|| {
+            let paths = ratash::lifecycle::StatePaths::discover()
+                .map_err(|_| "Could not locate Ratash state.")?;
+            ratash::persistence::PersistenceStore::has_manifest(&paths.persistence)
+                .map_err(|_| "Could not check Ratash state.".to_owned())
+        })
+        .await
+    }
+
     /// Start a new status subscription, interrupting the previous read.
     pub fn watch(connections: bool) -> u32 {
         Watch::reset(connections)

@@ -171,6 +171,7 @@ export function fixture(
     updateProgress: () => 0,
     clear: () => {},
     releaseWindowCaches: async () => {},
+    hasConfiguration: async () => profiles.length > 0,
     watch: () => {
       first = true;
       return ++epoch;
@@ -193,7 +194,9 @@ export function fixture(
           running = false;
           break;
         case "addProfile":
-          if (options.rejected) throw new Error("Subscription validation failed.");
+          if (!running) throw new Error("Supervisor unavailable");
+          if (options.rejected || action.url === "https://subscriptions.example/invalid")
+            throw new Error("Subscription validation failed.");
           profiles = [...profiles, profile("mobile", "Travel", !profiles.length)];
           break;
         case "removeProfile":

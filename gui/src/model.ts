@@ -75,6 +75,9 @@ export function desktop(port: RatashModule) {
   const revision = computed(() => status()?.generation ?? "");
   const session = computed(() => status()?.session ?? "");
   const configured = computed(() => !!profile() && !!revision());
+  const saved = signal<boolean | null>(null);
+  const disconnected = computed(() => link() === "offline" || link() === "stopped");
+  const needsSetup = computed(() => live() ? !configured() : disconnected() && saved() === false);
   const changing = computed(() => !!pending() || (live() && !!status()?.applying));
   const update = updates(
     port, online, changing,
@@ -83,6 +86,11 @@ export function desktop(port: RatashModule) {
   const busy = computed(() => changing() || update.installing());
   const details = computed(() => visible() && page() === "Connections");
   const history = signal<{ up: number; down: number }[]>([]);
+
+  // Preserve Connect if the hint is unavailable. A live snapshot always wins.
+  void port.hasConfiguration().catch(() => true).then((exists) => {
+    if (saved() === null) saved.set(exists);
+  });
 
   // Switching between the summary and connection detail streams is atomic in Rust.
   effect(() => {
@@ -131,6 +139,7 @@ export function desktop(port: RatashModule) {
             if (visible() && showTraffic() && next.trafficLive && status()?.sampledAt !== next.sampledAt) {
               history.update((values) => [...values.slice(-44), { up: next.upload, down: next.download }]);
             }
+            saved.set(!!next.profileId);
             status.set(next);
             link.set("live");
             choice.set(null);
@@ -212,7 +221,8 @@ export function desktop(port: RatashModule) {
 
   async function run(action: Action, onError: (message: string) => void = error.set) {
     if (update.installing() || pending() || (action.kind !== "stop" && busy())) return false;
-    if (action.kind !== "start" && action.kind !== "stop" && !live()) {
+    const startForAdd = action.kind === "addProfile" && disconnected();
+    if (action.kind !== "start" && action.kind !== "stop" && !live() && !startForAdd) {
       onError("Wait for the Supervisor to reconnect.");
       return false;
     }
@@ -220,6 +230,10 @@ export function desktop(port: RatashModule) {
     pending.set(action);
     error.set("");
     try {
+      if (startForAdd) {
+        await port.run({ kind: "start" });
+        retry();
+      }
       await port.run(action);
       if (action.kind === "stop" || action.kind === "start" || action.kind === "restart") {
         onConnect = draft;
@@ -283,6 +297,9 @@ export function desktop(port: RatashModule) {
     revision,
     session,
     configured,
+    disconnected,
+    needsSetup,
+    saved,
     busy,
     history,
     navigate,

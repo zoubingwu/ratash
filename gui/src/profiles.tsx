@@ -5,11 +5,12 @@ import { Icon } from "./icons";
 import { dateTime, errorText, type WithModel } from "./model";
 import { Actions, Button, centered, colors, ellipsis, Empty, Header, Message, row, Sheet, surface } from "./ui";
 
-function AddProfile(props: WithModel & { close: () => void }) {
+export function AddProfile(props: WithModel & { close: () => void }) {
   const { model, close } = props;
   const url = signal("");
   const error = signal("");
-  const first = !model.configured();
+  const first = () => model.needsSetup();
+  const connects = () => first() || model.disconnected();
   async function save() {
     if (!url().trim() || model.busy()) return;
     if (!/^https?:\/\/[^\s]+$/i.test(url().trim())) {
@@ -17,10 +18,11 @@ function AddProfile(props: WithModel & { close: () => void }) {
       return;
     }
     error.set("");
+    const initial = first();
     if (await model.run({ kind: "addProfile", url: url().trim() }, error.set)) {
       url.set("");
       close();
-      if (first) model.navigate("Proxies");
+      if (initial) model.navigate("Proxies");
     }
   }
   return (
@@ -49,10 +51,11 @@ function AddProfile(props: WithModel & { close: () => void }) {
         }}
         focusStyle={{ borderColor: colors().blue }}
       />
-      {first && (
+      {connects() && (
         <Text style={{ color: colors().secondary, fontSize: 13, lineHeight: 19 }}>
-          Adding this subscription connects Ratash and routes system traffic and DNS through its rules. You can
-          disconnect from the menu bar.
+          {first()
+            ? "Adding this subscription connects Ratash and routes system traffic and DNS through its rules."
+            : "Ratash will connect using your saved profile before adding this subscription."}
         </Text>
       )}
       {!!error() && <Message text={error()} />}
@@ -60,7 +63,7 @@ function AddProfile(props: WithModel & { close: () => void }) {
         <Button
           primary
           id="confirm-add"
-          label={model.busy() ? "Validating…" : first ? "Add and connect" : "Add profile"}
+          label={model.busy() ? "Validating…" : connects() ? "Add and connect" : "Add profile"}
           onPress={() => void save()}
           disabled={model.busy() || !url().trim()}
         />
@@ -69,29 +72,34 @@ function AddProfile(props: WithModel & { close: () => void }) {
   );
 }
 
-export function Welcome(props: WithModel) {
+type ProfileViewProps = WithModel & { add: () => void };
+
+export function Welcome(props: ProfileViewProps) {
   const model = props.model;
-  const adding = signal(false);
   return (
     <View style={{ flex: 1 }} desktop={{ windowDrag: true }}>
-      <Empty title="Add your first subscription" detail="Import a Clash subscription to connect with Ratash.">
+      {model.page() === "Profiles" && <Header model={model} title="Profiles" />}
+      <Empty
+        title={model.needsSetup() ? "Add your first subscription" : "Disconnected"}
+        detail={model.needsSetup()
+          ? "Import a Clash subscription to connect with Ratash."
+          : "Connect to manage your saved profiles."}
+      >
         <Button
           primary
           icon="plus"
           label="Add subscription"
           id="add-profile"
-          onPress={() => adding.set(true)}
+          onPress={props.add}
         />
       </Empty>
-      {adding() && <AddProfile model={model} close={() => adding.set(false)} />}
     </View>
   );
 }
 
-export function Profiles(props: WithModel) {
+export function Profiles(props: ProfileViewProps) {
   const model = props.model;
   const profiles = signal<Profile[]>([]);
-  const adding = signal(false);
   const removing = signal<Profile | null>(null);
   const removeError = signal("");
   const loadError = signal("");
@@ -136,7 +144,7 @@ export function Profiles(props: WithModel) {
           icon="plus"
           id="add-profile"
           label="Add profile"
-          onPress={() => adding.set(true)}
+          onPress={props.add}
           disabled={model.busy()}
         />
       </Header>
@@ -219,7 +227,6 @@ export function Profiles(props: WithModel) {
           </View>
         )}
       </List>
-      {adding() && <AddProfile model={model} close={() => adding.set(false)} />}
       {removing() && (
         <Sheet title="Remove profile?" blocked={model.busy()} close={() => removing.set(null)}>
           <Text style={{ color: colors().secondary, fontSize: 14, lineHeight: 20 }}>

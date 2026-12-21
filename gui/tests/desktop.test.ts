@@ -6,11 +6,17 @@ test("The first profile requires connection consent and a valid URL", async () =
   const app = await open("./FirstRun.tsx", window);
   await app.waitFor("Add your first subscription");
   expect(app.enabled("id:connection")).toBe(false);
+  await app.press("id:nav-Profiles");
   await app.press("id:add-profile");
   expect(app.enabled("Add and connect")).toBe(false);
   await app.type("id:url", "file:///profile");
   await app.press("id:confirm-add");
   await app.waitFor("Enter a valid HTTP or HTTPS subscription URL.");
+  await app.clear("id:url");
+  await app.type("id:url", "https://subscriptions.example/invalid");
+  await app.press("id:confirm-add");
+  await app.waitFor("Subscription validation failed.");
+  await app.waitFor("Add and connect");
   await app.clear("id:url");
   await app.type("id:url", "https://subscriptions.example/path");
   await app.press("id:confirm-add");
@@ -21,6 +27,9 @@ test("The first profile requires connection consent and a valid URL", async () =
   expect(app.enabled("id:test-all")).toBe(false);
   await app.press("id:node-4");
   await app.waitUntil(() => !!app.accessibility("id:node-4")?.selected);
+  await app.press("id:nav-Profiles");
+  await app.waitFor("Connect to manage your saved profiles.");
+  await app.waitFor("id:add-profile");
   await app.press("id:nav-Settings");
   await app.press("id:sidebar");
   await app.press("id:connection");

@@ -11,7 +11,7 @@ export function canToggle(model: Model) {
     !model.busy() &&
     model.link() !== "connecting" &&
     model.link() !== "stale" &&
-    (!model.live() || model.configured())
+    (model.live() ? model.configured() : model.saved() === true)
   );
 }
 

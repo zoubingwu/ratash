@@ -1,4 +1,4 @@
-import { Canvas, colorScheme, computed, mount, platform, Text, View } from "nsh";
+import { Canvas, colorScheme, computed, mount, platform, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import type { RatashModule } from "ratash-native";
 import { canToggle, installDesktop, stateLabel, toggle } from "./desktop";
@@ -6,7 +6,7 @@ import { Icon, type Glyph } from "./icons";
 import { bytes, desktop, pages, type Model, type Page, type WithModel } from "./model";
 import { Button, centered, colors, Empty, figures, Hint, Mark, Message, row, Toggle } from "./ui";
 import { Proxies } from "./proxies";
-import { Profiles, Welcome } from "./profiles";
+import { AddProfile, Profiles, Welcome } from "./profiles";
 import { Rules } from "./rules";
 import { Connections, Logs } from "./diagnostics";
 import { Settings } from "./settings";
@@ -305,11 +305,14 @@ function Offline(props: WithModel) {
 
 function Content(props: WithModel) {
   const model = props.model;
+  // Keep the form mounted while starting the Supervisor changes the active screen.
+  const adding = signal(false);
+  const add = () => adding.set(true);
   const screen = computed(() => {
     if (model.page() === "Settings") return "Settings";
     if (model.browsing() && model.page() === "Proxies") return "Proxies";
+    if (model.needsSetup() || (model.disconnected() && model.page() === "Profiles")) return "Welcome";
     if (!model.live()) return "Offline";
-    if (!model.configured()) return "Welcome";
     return model.page();
   });
   return (
@@ -321,13 +324,14 @@ function Content(props: WithModel) {
         </View>
       )}
       {screen() === "Offline" && <Offline model={model} />}
-      {screen() === "Welcome" && <Welcome model={model} />}
+      {screen() === "Welcome" && <Welcome model={model} add={add} />}
       {screen() === "Proxies" && <Proxies model={model} />}
-      {screen() === "Profiles" && <Profiles model={model} />}
+      {screen() === "Profiles" && <Profiles model={model} add={add} />}
       {screen() === "Rules" && <Rules model={model} />}
       {screen() === "Connections" && <Connections model={model} />}
       {screen() === "Logs" && <Logs model={model} />}
       {screen() === "Settings" && <Settings model={model} />}
+      {adding() && <AddProfile model={model} close={() => adding.set(false)} />}
     </View>
   );
 }

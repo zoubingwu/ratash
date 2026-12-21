@@ -182,6 +182,11 @@ pub struct PersistenceStore {
 }
 
 impl PersistenceStore {
+    /// A presentation hint for disconnected clients. Only the Supervisor loads the state.
+    pub fn has_manifest(root: &Path) -> io::Result<bool> {
+        root.join("manifest.json").try_exists()
+    }
+
     pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
         let root = root.as_ref();
         create_private_directory(root)?;
