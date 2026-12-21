@@ -48,7 +48,7 @@ Disconnect and quit Ratash before running an updated installer or `.\install.ps1
 
 1. Open Ratash from Applications. Choose **Connect** if it is stopped. The switch below the Ratash logo controls the whole connection. When the sidebar is hidden, the switch moves to the top bar.
 2. For a new setup, choose **Add subscription**, paste an HTTP or HTTPS Clash subscription URL, and confirm **Add and connect**. This routes system traffic and DNS through Mihomo.
-3. In **Proxies**, choose a group and click a node. Press **⌘F** to search, use the arrow keys to move around the grid, and press **Return** to select. Click the selected node’s name in the banner to find it in the grid. Automatic groups choose their own nodes.
+3. In **Proxies**, choose a group and click a node. Use the arrow keys to move around the grid, and press **Return** to select. Click the selected node’s name in the banner to find it in the grid. Automatic groups choose their own nodes.
 4. Use **Profiles** to refresh or switch subscriptions. Your first subscription seeds the local rules. After that, **Rules** controls the ordered rules across profiles. Switching or refreshing a subscription preserves your edits.
 
 Right-click a node to add it to **Favorites** for the current group. Click the speedometer to test all eligible nodes in the active profile. Click **Queued** or a latency reading to prioritize an individual test.

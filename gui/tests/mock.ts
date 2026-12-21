@@ -235,14 +235,10 @@ export function fixture(
           break;
       }
     },
-    nodes: async (_, id, { query, order, favorites, cached }, offset) => {
+    nodes: async (_, id, { order, favorites, cached }, offset) => {
       if (!running && !cached) throw new Error("Supervisor unavailable");
       const group = groups.find((g) => g.id === id) ?? groups[0];
-      const rows = nodes.filter(
-        (n) =>
-          (!favorites || favorites.includes(n.id!)) &&
-          (n.name + " " + n.kind).toLowerCase().includes(query.toLowerCase()),
-      );
+      const rows = nodes.filter((n) => !favorites || favorites.includes(n.id!));
       if (order === "Latency") rows.sort((a, b) => a.delay! - b.delay!);
       if (order === "Name") {
         const title = (n: Node) => n.name.replace(/^\s*[\u{1f1e6}-\u{1f1ff}]{2}\s*/u, "").toLowerCase();

@@ -3,9 +3,9 @@ import { Menu } from "nsh/desktop";
 import type { Node, NodePage } from "ratash-native";
 import { Icon } from "./icons";
 import { dateTime, type WithModel } from "./model";
-import { searchField, windowed } from "./list";
+import { windowed } from "./list";
 import { Panorama, place, Region } from "./places";
-import { Button, centered, colors, ellipsis, Empty, figures, Hint, Message, row, Search, surface } from "./ui";
+import { Button, centered, colors, ellipsis, Empty, figures, Hint, Message, row, surface } from "./ui";
 
 const orders = ["Default", "Latency", "Name"] as const;
 
@@ -167,7 +167,6 @@ function Latency(props: {
 
 export function Proxies(props: WithModel) {
   const model = props.model;
-  const search = searchField(model);
   const group = signal(model.catalog()?.group.id ?? "");
   const order = signal<(typeof orders)[number]>("Default");
   const favoritesOnly = signal(false);
@@ -183,7 +182,6 @@ export function Proxies(props: WithModel) {
   const favorites = (id: string) =>
     model.favorites().filter((item) => item.profile === profile() && item.groupId === id);
   const filter = computed(() => ({
-    query: search.query(),
     order: order(),
     cached: offline(),
     favorites: favoritesOnly() ? favorites(group()).map((item) => item.id) : undefined,
@@ -245,7 +243,6 @@ export function Proxies(props: WithModel) {
   const busy = () => model.busy() || data.loading() || !!data.error();
   function showGroup(id: string, saved = false) {
     batch(() => {
-      search.query.set("");
       group.set(id);
       favoritesOnly.set(saved);
     });
@@ -409,12 +406,6 @@ export function Proxies(props: WithModel) {
           {data.head() ? data.length() + (data.length() === 1 ? " node" : " nodes") : "Loading…"}
         </Text>
         <View style={{ flex: 1 }} />
-        <Search
-          {...search}
-          width={176}
-          placeholder="Search nodes"
-          submit={() => choose(data.row(Math.max(0, cursor())))}
-        />
         <Button
           icon="sort"
           hint={"Sort nodes · " + order()}
@@ -448,21 +439,8 @@ export function Proxies(props: WithModel) {
         </View>
       )}
       {!data.length() && !data.loading() && !data.error() ? (
-        <Empty
-          icon="search"
-          title={
-            search.query()
-              ? "No matching nodes"
-              : favoritesOnly()
-                ? "No favorites yet"
-                : "No nodes in this group"
-          }
-        >
-          {search.query() ? (
-            <Button label="Clear search" onPress={() => search.query.set("")} />
-          ) : (
-            favoritesOnly() && <Button label="All nodes" onPress={() => showGroup(group())} />
-          )}
+        <Empty icon="nodes" title={favoritesOnly() ? "No favorites yet" : "No nodes in this group"}>
+          {favoritesOnly() && <Button label="All nodes" onPress={() => showGroup(group())} />}
         </Empty>
       ) : (
         <List<number>

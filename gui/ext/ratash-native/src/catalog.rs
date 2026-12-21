@@ -37,7 +37,7 @@ struct Nodes {
     revision: String,
     group: Group,
     groups: Vec<Group>,
-    rows: Vec<(String, Node)>,
+    rows: Vec<Node>,
     order: Option<NodeOrder>,
 }
 
@@ -49,7 +49,6 @@ struct NodeOrder {
 
 #[derive(Clone, PartialEq, JsObject)]
 pub struct NodeFilter {
-    query: String,
     order: String,
     favorites: Option<Vec<String>>,
     cached: bool,
@@ -129,11 +128,10 @@ impl Details {
         &self,
         revision: String,
         group: String,
-        mut filter: NodeFilter,
+        filter: NodeFilter,
         offset: usize,
         reload: bool,
     ) -> Result<NodePage, String> {
-        filter.query = filter.query.trim().to_lowercase();
         let catalog = &self.catalog.nodes;
         let cached_page = || {
             let mut cache = catalog
@@ -191,32 +189,22 @@ impl Details {
                 let kind = n
                     .proxy_type
                     .unwrap_or_else(|| if group { "Group" } else { "Unknown" }.into());
-                let search = format!(
-                    "{} {} {}",
-                    n.name,
+                Node {
+                    id: n.id.map(|id| id.as_str().to_owned()),
+                    name: n.name,
                     kind,
-                    provider.as_deref().unwrap_or_default()
-                )
-                .to_lowercase();
-                (
-                    search,
-                    Node {
-                        id: n.id.map(|id| id.as_str().to_owned()),
-                        name: n.name,
-                        kind,
-                        provider,
-                        issue,
-                        group,
-                        selected: n.selected,
-                        delay: n.delay_ms,
-                        tested: n.sampled_at_unix_ms,
-                        stale: n.freshness == LatencyFreshness::Stale,
-                        can_test,
-                        queued: n.probe_status == LatencyProbeStatus::Queued,
-                        testing: n.probe_status == LatencyProbeStatus::InFlight,
-                        failed: n.probe_status == LatencyProbeStatus::Failed,
-                    },
-                )
+                    provider,
+                    issue,
+                    group,
+                    selected: n.selected,
+                    delay: n.delay_ms,
+                    tested: n.sampled_at_unix_ms,
+                    stale: n.freshness == LatencyFreshness::Stale,
+                    can_test,
+                    queued: n.probe_status == LatencyProbeStatus::Queued,
+                    testing: n.probe_status == LatencyProbeStatus::InFlight,
+                    failed: n.probe_status == LatencyProbeStatus::Failed,
+                }
             })
             .collect();
         let mut nodes = Nodes {
@@ -311,18 +299,16 @@ impl Nodes {
                 .map(|ids| ids.iter().collect::<HashSet<_>>());
             let mut indices: Vec<_> = (0..rows.len())
                 .filter(|&i| {
-                    let (text, row) = &rows[i];
-                    text.contains(&filter.query)
-                        && favorites
-                            .as_ref()
-                            .is_none_or(|ids| row.id.as_ref().is_some_and(|id| ids.contains(id)))
+                    let row = &rows[i];
+                    favorites
+                        .as_ref()
+                        .is_none_or(|ids| row.id.as_ref().is_some_and(|id| ids.contains(id)))
                 })
                 .collect();
             if filter.order == "Name" {
                 // Sort by the title beside the flag, not the regional indicator.
                 indices.sort_by_cached_key(|&i| {
                     rows[i]
-                        .1
                         .name
                         .trim_start()
                         .trim_start_matches(|c| ('\u{1f1e6}'..='\u{1f1ff}').contains(&c))
@@ -331,7 +317,7 @@ impl Nodes {
                 });
             } else if filter.order == "Latency" {
                 indices.sort_by_key(|&i| {
-                    let row = &rows[i].1;
+                    let row = &rows[i];
                     (
                         row.issue.is_some(),
                         row.delay.is_none(),
@@ -340,7 +326,7 @@ impl Nodes {
                     )
                 });
             }
-            let selected = indices.iter().position(|&i| rows[i].1.selected);
+            let selected = indices.iter().position(|&i| rows[i].selected);
             NodeOrder {
                 filter: filter.clone(),
                 indices,
@@ -348,9 +334,7 @@ impl Nodes {
             }
         });
         let selected = if offset == 0 {
-            rows.iter()
-                .find(|(_, node)| node.selected)
-                .map(|(_, node)| node)
+            rows.iter().find(|node| node.selected)
         } else {
             None
         };
@@ -367,7 +351,7 @@ impl Nodes {
                 .iter()
                 .skip(offset)
                 .take(PAGE)
-                .map(|&i| rows[i].1.clone())
+                .map(|&i| rows[i].clone())
                 .collect(),
             selected: selected.cloned(),
             selected_index: order.selected,

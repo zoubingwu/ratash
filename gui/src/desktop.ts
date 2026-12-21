@@ -238,13 +238,6 @@ export function installDesktop(model: Model) {
       }
       menu.push(
         { label: "Open Ratash", onSelect: () => show() },
-        {
-          label: "Find a Node…",
-          onSelect: () => {
-            show("Proxies");
-            setTimeout(() => model.find.update((n) => n + 1), 20);
-          },
-        },
         { label: "Settings…", onSelect: () => show("Settings") },
         separator,
         { label: "Quit Ratash", role: "quit" },
