@@ -73,6 +73,8 @@ _arguments "${_arguments_options[@]}" : \
             (add)
 _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
+'--dry-run[Validate without issuing an apply ID]' \
+'--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':subscription_url -- HTTP(S) subscription URL:_default' \
@@ -88,6 +90,8 @@ _arguments "${_arguments_options[@]}" : \
 (use)
 _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
+'--dry-run[Validate without issuing an apply ID]' \
+'--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':profile -- Opaque Profile ID or unique case-sensitive display name:_default' \
@@ -99,6 +103,15 @@ _arguments "${_arguments_options[@]}" : \
 '-h[Print help]' \
 '--help[Print help]' \
 ':profile -- Opaque Profile ID or unique case-sensitive display name:_default' \
+&& ret=0
+;;
+(refresh)
+_arguments "${_arguments_options[@]}" : \
+'--dry-run[Validate without issuing an apply ID]' \
+'--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
+'--json[Emit a versioned JSON document or NDJSON stream]' \
+'-h[Print help]' \
+'--help[Print help]' \
 && ret=0
 ;;
         esac
@@ -312,6 +325,7 @@ _ratash__subcmd__profile_commands() {
 'list:List saved Profiles and their refresh state' \
 'use:Activate a validated Profile Snapshot' \
 'remove:Remove an Inactive Profile' \
+'refresh:Preview a freshly downloaded Profile Snapshot' \
     )
     _describe -t commands 'ratash profile commands' commands "$@"
 }
@@ -408,6 +422,11 @@ _ratash__subcmd__stop_commands() {
 _ratash__subcmd__apply_commands() {
     local commands; commands=()
     _describe -t commands 'ratash apply commands' commands "$@"
+}
+(( $+functions[_ratash__subcmd__profile__subcmd__refresh_commands] )) ||
+_ratash__subcmd__profile__subcmd__refresh_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratash profile refresh commands' commands "$@"
 }
 if [ "$funcstack[1]" = "_ratash" ]; then
     _ratash "$@"

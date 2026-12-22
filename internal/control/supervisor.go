@@ -178,6 +178,10 @@ func (s *Supervisor) compile(ctx context.Context, p *state.Profile, rules []stri
 	if e != nil {
 		return nil, e
 	}
+	return s.compileRaw(ctx, p, rules, raw)
+}
+
+func (s *Supervisor) compileRaw(ctx context.Context, p *state.Profile, rules []string, raw []byte) (*config.Config, error) {
 	c, e := config.Compile(raw, rules, s.runtime.Endpoint())
 	if e != nil {
 		return nil, e

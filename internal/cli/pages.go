@@ -23,7 +23,7 @@ var lists = map[string]listSpec{
 	"rules":    {"Rule", "rule_page", []collection{{"rules", "", 20000}}},
 }
 
-func (in invocation) execute(ctx context.Context, call callFunc) (object, *failure) {
+func (in *invocation) execute(ctx context.Context, call callFunc) (object, *failure) {
 	spec, isList := lists[in.output]
 	if !isList {
 		op := in.operation
@@ -34,12 +34,15 @@ func (in invocation) execute(ctx context.Context, call callFunc) (object, *failu
 		if f != nil {
 			return nil, f
 		}
+		if op == "apply_change" && result["output"] == "profile_mutation" {
+			in.output = "profile_mutation"
+		}
 		if result["output"] != in.output || obj(result["data"]) == nil {
 			return nil, protocol("The IPC response has an unexpected output type")
 		}
 		return obj(result["data"]), nil
 	}
-	return spec.read(ctx, call, in)
+	return spec.read(ctx, call, *in)
 }
 
 // A Proxy List advances its group and Node offsets independently. Freeze
