@@ -63,7 +63,7 @@ func (d *desktop) run(a action, done func()) {
 				d.history = history{}
 				d.link, d.connectError = "connecting", ""
 				if a.op == "stop" {
-					d.link = "stopped"
+					d.link, d.desired = "stopped", false
 				} else {
 					d.clearData()
 				}

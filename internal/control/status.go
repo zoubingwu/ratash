@@ -36,11 +36,11 @@ func (s *Supervisor) stream(ctx context.Context, kind, state string) {
 	s.telemetry.streams[kind] = state
 }
 
-func (s *Supervisor) observe(ctx context.Context, kind string) {
+func (s *Supervisor) observe(ctx context.Context, core *mihomo.Client, kind string) {
 	delay := 250 * time.Millisecond
 	for ctx.Err() == nil {
 		s.stream(ctx, kind, "connecting")
-		_ = s.core.Subscribe(ctx, kind, func() {
+		_ = core.Subscribe(ctx, kind, func() {
 			// An established log stream can be quiet indefinitely. Traffic and
 			// connection streams require fresh frames before reporting health.
 			if kind == "logs" {

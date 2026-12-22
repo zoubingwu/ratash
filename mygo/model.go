@@ -78,7 +78,7 @@ type desktop struct {
 	sheet                 *sheet
 	status                status
 	link                  string
-	saved                 bool
+	saved, desired        bool
 	connectError, message string
 	watchCancel           context.CancelFunc
 	meter                 sidebarMeter
@@ -129,12 +129,18 @@ func (d *desktop) canToggle() bool {
 	return d.saved
 }
 
+func (d *desktop) reconnecting() bool {
+	return d.desired && d.saved && !d.status.online() && d.pending.op == "" && d.status.Core.Lifecycle != "reloading"
+}
+
 func (d *desktop) label() string {
 	switch {
 	case d.pending.op == "stop":
 		return "Disconnecting…"
 	case d.pending.op == "start" || d.pending.op == "restart" || d.link == "connecting":
 		return "Connecting…"
+	case d.reconnecting():
+		return "Reconnecting…"
 	case d.status.online():
 		return "Connected"
 	case d.status.Apply == "applying" || d.status.Apply == "recovering" || d.status.Core.Lifecycle == "starting":
@@ -148,7 +154,7 @@ func (d *desktop) toggle() {
 		return
 	}
 	op := "start"
-	if d.status.online() {
+	if d.status.online() || d.reconnecting() {
 		op = "stop"
 	} else if d.connected() {
 		op = "restart"
@@ -219,6 +225,12 @@ func (d *desktop) watch() {
 	var last status
 	dark := d.prefs.Appearance == "dark"
 	go d.client.watch(ctx, op, func(u update) bool {
+		if u.initial || u.err != nil || u.status.configured() && !last.configured() {
+			u.desired = d.client.wantsConnection()
+			if u.desired && (u.stopped || u.err == errContact) {
+				d.client.resume(d.ctx)
+			}
+		}
 		// Telemetry alone cannot change a speedless tray. Reopening takes
 		// a new snapshot so the first visible reading is current.
 		if d.trayOnly.Load() && u.err == nil && last.at != 0 && last.sameTray(u.status) {
@@ -287,6 +299,9 @@ type earlyRead struct {
 }
 
 func (d *desktop) receive(u update) {
+	if u.initial || u.err != nil || u.status.configured() && !d.status.configured() {
+		d.desired = u.desired
+	}
 	d.pauseMeter()
 	if u.err != nil {
 		if d.tab == proxies && (d.pushNodes || d.awaitingNodes) {

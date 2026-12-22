@@ -206,8 +206,42 @@ func query(ctx context.Context, root string) object {
 	return m
 }
 
+// Resume only consumes an explicit request. A delayed desktop wake must never
+// reverse a stop that won the lifecycle lease first.
+func Resume(ctx context.Context) bool {
+	root, err := Root()
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 115*time.Second)
+	defer cancel()
+	return lifecycle(ctx, root, "resume")["error"] == nil
+}
+
+func connectionRequested(root string) bool {
+	if _, err := os.Stat(filepath.Join(root, "state", "manifest.json")); err != nil {
+		return false
+	}
+	path := filepath.Join(root, "connection")
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || !private(info) || info.Size() != int64(len("connect")) {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	return err == nil && string(data) == "connect"
+}
+
 func lifecycle(ctx context.Context, root, op string) object {
 	gate, e := acquire(root, "lifecycle")
+	// A user disconnect may arrive while an automatic launch is handshaking.
+	for op == "stop" && errors.Is(e, os.ErrExist) {
+		select {
+		case <-ctx.Done():
+			return unavailable()
+		case <-time.After(100 * time.Millisecond):
+			gate, e = acquire(root, "lifecycle")
+		}
+	}
 	if e != nil {
 		if errors.Is(e, os.ErrExist) {
 			return fail("operation_unavailable", "another Supervisor lifecycle operation is running")
@@ -215,6 +249,20 @@ func lifecycle(ctx context.Context, root, op string) object {
 		return fail("internal", "The Ratash state directory is unavailable")
 	}
 	defer gate.Close()
+	if op == "resume" {
+		if !connectionRequested(root) {
+			return nil
+		}
+		op = "start"
+	} else {
+		desired := "connect"
+		if op == "stop" {
+			desired = "disconnect"
+		}
+		if err := state.Atomic(filepath.Join(root, "connection"), []byte(desired)); err != nil {
+			return fail("internal", "Could not save the connection preference")
+		}
+	}
 	status := query(ctx, root)
 	changed := false
 	if status != nil {
@@ -258,6 +306,9 @@ func lifecycle(ctx context.Context, root, op string) object {
 		}
 	} else if status == nil || op == "restart" {
 		if err := launch(ctx, root); err != nil {
+			if errors.Is(err, errReconnecting) {
+				return fail("core_unavailable", err.Error())
+			}
 			if errors.Is(err, control.ErrPermission) {
 				return fail("tun_permission_denied", err.Error())
 			}
@@ -299,6 +350,8 @@ func waitForExit(ctx context.Context, root string, prior owner) error {
 	}
 }
 
+var errReconnecting = errors.New("The Core is unavailable. Ratash will keep trying until disconnected.")
+
 func launch(ctx context.Context, root string) error {
 	exe, e := os.Executable()
 	if e != nil {
@@ -326,6 +379,8 @@ func launch(ctx context.Context, root string) error {
 	select {
 	case token := <-ready:
 		switch token {
+		case "core_unavailable":
+			return errReconnecting
 		case "tun_permission_denied":
 			return control.ErrPermission
 		case "tun_unsupported":
@@ -372,10 +427,6 @@ func Serve(parent context.Context, open func(context.Context) (control.Runtime, 
 	defer shutdown.Close()
 	app, e := control.Open(ctx, root, open)
 	if e != nil {
-		var f interface{ CodeName() string }
-		if errors.As(e, &f) {
-			_, _ = io.WriteString(ready, f.CodeName()+"\n")
-		}
 		return e
 	}
 	defer app.Close()
@@ -430,7 +481,18 @@ func Serve(parent context.Context, open func(context.Context) (control.Runtime, 
 			}
 		})
 	}()
-	_, e = io.WriteString(ready, o.Token+"\n")
+	token := o.Token
+	if err := app.StartupError(); err != nil {
+		token = "core_unavailable"
+		var failure interface{ CodeName() string }
+		if errors.As(err, &failure) {
+			switch failure.CodeName() {
+			case "tun_permission_denied", "tun_unsupported":
+				token = failure.CodeName()
+			}
+		}
+	}
+	_, e = io.WriteString(ready, token+"\n")
 	if e != nil {
 		cancel()
 	}

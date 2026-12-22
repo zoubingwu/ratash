@@ -396,8 +396,8 @@ func (d *desktop) restartUpdate() {
 		mygo.App.Relaunch()
 		return
 	}
+	pkg, resume := d.upgrade.pkg, d.status.online() || d.reconnecting()
 	d.upgrade.phase = "installing"
-	pkg, resume := d.upgrade.pkg, d.status.online()
 	d.syncTray()
 	go func() {
 		err := pkg.install(resume)

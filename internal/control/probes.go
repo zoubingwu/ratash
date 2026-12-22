@@ -118,7 +118,7 @@ func (s *Supervisor) changed(p *probe) {
 	}
 }
 
-func (s *Supervisor) probeLoop(ctx context.Context) {
+func (s *Supervisor) probeLoop(ctx context.Context, core *mihomo.Client) {
 	for ctx.Err() == nil {
 		s.mu.Lock()
 		q := &s.probes
@@ -136,7 +136,7 @@ func (s *Supervisor) probeLoop(ctx context.Context) {
 			p.reading.Status = "in_flight"
 			s.changed(p)
 			n := s.view.Nodes[p.id]
-			s.workers.Go(func() { s.measure(ctx, p, n) })
+			s.workers.Go(func() { s.measure(ctx, core, p, n) })
 		}
 		signal := q.wake
 		s.mu.Unlock()
@@ -149,9 +149,9 @@ func (s *Supervisor) probeLoop(ctx context.Context) {
 	}
 }
 
-func (s *Supervisor) measure(ctx context.Context, p *probe, n mihomo.Node) {
+func (s *Supervisor) measure(ctx context.Context, core *mihomo.Client, p *probe, n mihomo.Node) {
 	job, cancel := context.WithTimeout(ctx, 5*time.Second)
-	delay, e := s.core.Probe(job, n)
+	delay, e := core.Probe(job, n)
 	cancel()
 	now := time.Now()
 	s.mu.Lock()
