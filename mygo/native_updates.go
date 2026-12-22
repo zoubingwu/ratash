@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"github.com/egoist/mygo"
 	"github.com/zoubingwu/ratash/mygo/internal/manifest"
@@ -15,7 +14,7 @@ import (
 
 func nativeEnabled() bool {
 	// Never let MyGo replace a protected launcher or a system directory.
-	return !elevated() && (runtime.GOOS == "darwin" || !installedDesktop()) && mygo.Updater.Enabled()
+	return !elevated() && canReplaceDesktop() && mygo.Updater.Enabled()
 }
 
 func validFeed(f manifest.Feed) bool {
