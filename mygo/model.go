@@ -92,6 +92,9 @@ type desktop struct {
 	login, savingLogin    bool
 	loginError, geo       string
 	checkingGeo           bool
+	skillInstalled        bool
+	checkingSkill         bool
+	skillError            string
 	upgrade               updater
 }
 
@@ -170,7 +173,7 @@ func (d *desktop) navigate(next tab) {
 		d.sortNodes(false)
 	}
 	if next == settings {
-		d.checkLogin(false)
+		d.checkSettings()
 	}
 	d.load()
 }
