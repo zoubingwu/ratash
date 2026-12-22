@@ -161,7 +161,7 @@ func request(ctx context.Context, call callFunc, op string, payload object) (obj
 	if f := responseError(reply); f != nil {
 		// Mihomo selects a group member by name. Provider IDs can identify
 		// latency samples but cannot disambiguate this selection.
-		if op == "proxy_select" && f.Code == "node_ambiguous" {
+		if (op == "proxy_select" || op == "preflight_proxy_select") && f.Code == "node_ambiguous" {
 			return nil, &failure{Code: f.Code, Message: "Multiple providers share this Node name. Choose a uniquely named group member.", Details: object{"selectable": false}}
 		}
 		return nil, f

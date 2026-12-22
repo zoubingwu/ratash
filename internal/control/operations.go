@@ -91,7 +91,7 @@ type input struct {
 func parse(op string, p object) (in input, ok bool) {
 	if name, preview := strings.CutPrefix(op, "preflight_"); preview {
 		switch name {
-		case "rule_add", "rule_replace", "rule_remove", "profile_add", "profile_use", "profile_refresh":
+		case "rule_add", "rule_replace", "rule_remove", "proxy_select", "profile_add", "profile_use", "profile_refresh":
 			op, in.preview = name, true
 		default:
 			return
@@ -364,11 +364,32 @@ func (s *Supervisor) selectNode(ctx context.Context, in input, st *state.State) 
 	if len(ambiguous) > 0 {
 		return nil, &failure{"node_ambiguous", "The Node selector is ambiguous", false, candidates("node", ambiguous, func(string) string { return in.node })}
 	}
+	if n.ID == nil && in.preview {
+		for _, member := range g.Members {
+			if slices.Contains(member.Candidates, in.node) {
+				return nil, fail("node_ambiguous", "This provider ID cannot be selected by name")
+			}
+		}
+	}
 	if n.ID == nil {
 		return nil, fail("node_not_found", "The Node was not found")
 	}
 	if !g.Selectable || n.Availability != "available" {
 		return nil, unavailable("The selected Node is unavailable")
+	}
+	if in.preview {
+		if in.expected == nil {
+			return nil, stale()
+		}
+		details := object{"group": g.Name, "group_id": g.ID, "previous_node": g.Selected, "selected_node": mihomo.Identity{ID: *n.ID, Name: n.Name}}
+		saved := state.Selection{Group: g.Name, ID: *n.ID}
+		if g.Selected != nil && g.Selected.ID == *n.ID && slices.Contains(st.Active().Selections, saved) {
+			return s.preview(in, nil, details)
+		}
+		next := st.Clone()
+		next.Active().Choose(g.Name, *n.ID)
+		c := &pendingChange{next: next, config: s.applied, selection: &input{op: "proxy_select", group: g.ID, node: *n.ID}, snapshot: view.Snapshot}
+		return s.preview(in, c, details)
 	}
 	if s.core.Select(ctx, g.Name, n.Name) != nil {
 		return nil, unavailable("Mihomo rejected the Node selection")

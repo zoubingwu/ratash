@@ -34,8 +34,8 @@ func (in *invocation) execute(ctx context.Context, call callFunc) (object, *fail
 		if f != nil {
 			return nil, f
 		}
-		if op == "apply_change" && result["output"] == "profile_mutation" {
-			in.output = "profile_mutation"
+		if op == "apply_change" && (result["output"] == "profile_mutation" || result["output"] == "proxy_selection") {
+			in.output = str(result["output"])
 		}
 		if result["output"] != in.output || obj(result["data"]) == nil {
 			return nil, protocol("The IPC response has an unexpected output type")

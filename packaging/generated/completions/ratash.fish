@@ -111,3 +111,5 @@ complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_s
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from refresh" -l dry-run -d 'Validate without issuing an apply ID'
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from refresh" -l expected-generation -d 'Reject a different Runtime Generation' -r
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from refresh" -l json -d 'Emit a versioned JSON document or NDJSON stream'
+complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from select" -l dry-run -d 'Validate without issuing an apply ID'
+complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from select" -l expected-generation -d 'Reject a different Runtime Generation' -r

@@ -277,7 +277,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__proxy__subcmd__select)
-            opts="-h --json --help"
+            opts="--expected-generation --dry-run -h --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
