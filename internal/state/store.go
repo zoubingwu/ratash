@@ -54,23 +54,45 @@ func (p *Profile) Choose(group, id string) {
 	p.Selections = append(p.Selections, Selection{group, id})
 }
 
+type RuleEdit struct {
+	Kind   string
+	Target string `yaml:",omitempty"`
+	Rule   string `yaml:",omitempty"`
+}
+
+const MaxRuleEdits = 40000
+
+// A nil override set denotes a legacy list with no recorded edit history.
+type RuleOverrides struct {
+	Edits []RuleEdit
+}
+
+type ruleDocument struct {
+	Rules     []string
+	Overrides *RuleOverrides `yaml:",omitempty"`
+}
+
 type State struct {
-	Schema         int       `json:"schema_version"`
-	ActiveID       string    `json:"active_profile_id"`
-	ActiveRevision uint64    `json:"active_revision"`
-	RulesID        string    `json:"local_rule_set"`
-	RulesRevision  uint64    `json:"local_rule_set_revision"`
-	ConfigID       string    `json:"effective_configuration"`
-	Generation     uint64    `json:"runtime_generation"`
-	Profiles       []Profile `json:"profiles"`
-	Rules          []string  `json:"-"`
-	Config         []byte    `json:"-"`
+	Overrides      *RuleOverrides `json:"-"`
+	Schema         int            `json:"schema_version"`
+	ActiveID       string         `json:"active_profile_id"`
+	ActiveRevision uint64         `json:"active_revision"`
+	RulesID        string         `json:"local_rule_set"`
+	RulesRevision  uint64         `json:"local_rule_set_revision"`
+	ConfigID       string         `json:"effective_configuration"`
+	Generation     uint64         `json:"runtime_generation"`
+	Profiles       []Profile      `json:"profiles"`
+	Rules          []string       `json:"-"`
+	Config         []byte         `json:"-"`
 }
 
 func (s *State) Clone() *State {
 	c := *s
 	c.Profiles = slices.Clone(s.Profiles)
 	c.Rules = slices.Clone(s.Rules)
+	if s.Overrides != nil {
+		c.Overrides = &RuleOverrides{Edits: slices.Clone(s.Overrides.Edits)}
+	}
 	for i := range c.Profiles {
 		c.Profiles[i].Selections = slices.Clone(c.Profiles[i].Selections)
 	}
@@ -269,13 +291,16 @@ func (s *Store) load(id string) (*State, error) {
 		return nil, ErrCorrupt
 	}
 	b, e = s.get("objects", t.Rules, 32<<20)
-	var doc struct{ Rules []string }
+	var doc ruleDocument
 	decoder := yaml.NewDecoder(bytes.NewReader(b))
 	decoder.KnownFields(true)
 	if e != nil || decoder.Decode(&doc) != nil || decoder.Decode(&struct{}{}) != io.EOF || doc.Rules == nil || len(doc.Rules) > 20000 {
 		return nil, ErrCorrupt
 	}
-	st.Rules = doc.Rules
+	if doc.Overrides != nil && len(doc.Overrides.Edits) > MaxRuleEdits {
+		return nil, ErrCorrupt
+	}
+	st.Rules, st.Overrides = doc.Rules, doc.Overrides
 	st.Config, e = s.get("objects", t.Config, 64<<20)
 	return &st, e
 }
@@ -324,6 +349,24 @@ func (s *Store) Clear() error {
 	}
 	return syncDir(s.dir)
 }
+func (d ruleDocument) encode() ([]byte, error) {
+	if d.Overrides != nil && len(d.Overrides.Edits) > MaxRuleEdits {
+		return nil, ErrCorrupt
+	}
+	data, err := yaml.Marshal(d)
+	if err != nil || len(data) > 32<<20 {
+		return nil, ErrCorrupt
+	}
+	return data, nil
+}
+
+// Keep a readable legacy document when adding inferred edits would exceed the storage budget.
+func (s *State) MigrateRules(overrides *RuleOverrides) {
+	if _, err := (ruleDocument{s.Rules, overrides}).encode(); err == nil {
+		s.Overrides = overrides
+	}
+}
+
 func (s *Store) Prepare(st *State) (string, error) {
 	p := st.Active()
 	if p == nil || len(st.Config) == 0 || len(st.Config) > 64<<20 || len(st.Profiles) > 1000 || len(st.Rules) > 20000 {
@@ -332,8 +375,8 @@ func (s *Store) Prepare(st *State) (string, error) {
 	if _, e := os.Lstat(filepath.Join(s.dir, "prepared.json")); !os.IsNotExist(e) {
 		return "", ErrCorrupt
 	}
-	rules, e := yaml.Marshal(struct{ Rules []string }{st.Rules})
-	if e != nil || len(rules) > 32<<20 {
+	rules, e := (ruleDocument{st.Rules, st.Overrides}).encode()
+	if e != nil {
 		return "", ErrCorrupt
 	}
 	if st.RulesID, e = s.put("objects", rules); e != nil {

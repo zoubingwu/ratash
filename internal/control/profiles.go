@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	ratash "github.com/zoubingwu/ratash"
+	"github.com/zoubingwu/ratash/internal/config"
 	"github.com/zoubingwu/ratash/internal/state"
 )
 
@@ -96,7 +97,7 @@ func (s *Supervisor) add(ctx context.Context, in input) (object, *failure) {
 		ID: id, Name: state.Name(url, id, sub.Name), Usage: sub.Usage, URL: url, Revision: 1,
 		Success: now.UnixMilli(), Next: now.Add(refreshInterval).UnixMilli(), Selections: []state.Selection{},
 	}
-	c, e := s.compileRaw(ctx, &p, nil, raw)
+	c, e := s.compileRaw(ctx, &p, raw, nil, nil)
 	if e != nil {
 		s.store.Prune()
 		return nil, configError(e)
@@ -108,6 +109,7 @@ func (s *Supervisor) add(ctx context.Context, in input) (object, *failure) {
 	if st.Active() == nil {
 		next.ActiveID = id
 		next.ActiveRevision = 1
+		next.Overrides = &state.RuleOverrides{}
 		next.Rules = c.Rules
 		next.RulesRevision = 1
 	}
@@ -156,7 +158,11 @@ func (s *Supervisor) editProfile(ctx context.Context, in input, st *state.State)
 		return nil, internalError()
 	}
 	next.ActiveRevision++
-	c, e := s.compile(ctx, p, st.Rules)
+	raw, e := s.store.Snapshot(p)
+	if e != nil {
+		return nil, internalError()
+	}
+	c, e := s.compileProfile(ctx, next, p, raw)
 	if e != nil {
 		return nil, configError(e)
 	}
@@ -248,11 +254,7 @@ func (s *Supervisor) download(ctx context.Context, captured *state.State, p *sta
 		return failed("validate", internalError())
 	}
 	updated.Revision++
-	var rules []string
-	if p.ID == st.ActiveID {
-		rules = st.Rules
-	}
-	c, e := s.compileRaw(ctx, updated, rules, raw)
+	c, e := s.compileProfile(ctx, next, updated, raw)
 	if e != nil {
 		return failed("validate", configError(e))
 	}
@@ -343,4 +345,25 @@ func (s *Supervisor) endActivation() {
 	} else {
 		s.activating = false
 	}
+}
+
+func (s *Supervisor) compileProfile(ctx context.Context, next *state.State, p *state.Profile, raw []byte) (*config.Config, error) {
+	if p.ID != next.ActiveID {
+		return s.compileRaw(ctx, p, raw, nil, nil)
+	}
+	if next.Overrides == nil {
+		return s.compileRaw(ctx, p, raw, next.Rules, nil)
+	}
+	c, err := s.compileRaw(ctx, p, raw, nil, next.Overrides.Edits)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Equal(c.Rules, next.Rules) {
+		if next.RulesRevision == ^uint64(0) {
+			return nil, state.ErrCorrupt
+		}
+		next.RulesRevision++
+		next.Rules = c.Rules
+	}
+	return c, nil
 }

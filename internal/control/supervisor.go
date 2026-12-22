@@ -118,6 +118,13 @@ func Open(parent context.Context, root string, open func(context.Context) (Runti
 			cancel()
 			return nil, state.ErrCorrupt
 		}
+		if st.Overrides == nil {
+			if st.RulesRevision == 1 {
+				st.MigrateRules(&state.RuleOverrides{})
+			} else {
+				st.MigrateRules(config.InferEdits(raw, st.Rules))
+			}
+		}
 		if err := s.connect(ctx); err != nil {
 			cancel()
 			return nil, err
@@ -179,11 +186,11 @@ func (s *Supervisor) compile(ctx context.Context, p *state.Profile, rules []stri
 	if e != nil {
 		return nil, e
 	}
-	return s.compileRaw(ctx, p, rules, raw)
+	return s.compileRaw(ctx, p, raw, rules, nil)
 }
 
-func (s *Supervisor) compileRaw(ctx context.Context, p *state.Profile, rules []string, raw []byte) (*config.Config, error) {
-	c, e := config.Compile(raw, rules, s.runtime.Endpoint())
+func (s *Supervisor) compileRaw(ctx context.Context, p *state.Profile, raw []byte, rules []string, edits []state.RuleEdit) (*config.Config, error) {
+	c, e := config.CompileWithEdits(raw, rules, edits, s.runtime.Endpoint())
 	if e != nil {
 		return nil, e
 	}
