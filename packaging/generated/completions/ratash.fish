@@ -120,3 +120,4 @@ complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_sub
 complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from add" -l check-host -d 'Also require an HTTPS response from this host' -r
 complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from replace" -l check-host -d 'Also require an HTTPS response from this host' -r
 complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from remove" -l check-host -d 'Also require an HTTPS response from this host' -r
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from add" -l stdin -d 'Read a single Subscription URL from standard input instead of an argument'

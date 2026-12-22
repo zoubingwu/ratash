@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 
 	"github.com/zoubingwu/ratash/internal/ipc"
+	"github.com/zoubingwu/ratash/internal/state"
 )
 
 type object = map[string]any
@@ -34,7 +36,7 @@ const maxJSON = 128 << 20
 
 // Run executes one public CLI invocation. args excludes the executable.
 // The IPC callbacks deliver decoded V1 objects with json.Number counters.
-func Run(ctx context.Context, args []string, stdout, stderr io.Writer, call callFunc, follow streamFunc) int {
+func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, call callFunc, follow streamFunc) int {
 	in, usage := parse(args)
 	if usage != "" {
 		if slices.Contains(args, "--json") {
@@ -50,6 +52,29 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, call call
 			return 70
 		}
 		return 0
+	}
+	if in.stdin {
+		// A terminal or a pipe with an open writer can block past SIGINT.
+		// The one-shot process exits on cancellation, releasing the reader.
+		input := make(chan string, 1)
+		go func() {
+			raw, err := io.ReadAll(io.LimitReader(stdin, 8192+3))
+			if err != nil {
+				input <- ""
+				return
+			}
+			input <- strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
+		}()
+		var url string
+		select {
+		case <-ctx.Done():
+			return 130
+		case url = <-input:
+		}
+		if !state.ValidURL(url) {
+			return (&failure{Code: "invalid_subscription_url", Message: "Expected one HTTP(S) Subscription URL on standard input"}).write(stderr, in.json, false)
+		}
+		in.payload["subscription_url"] = url
 	}
 	if in.operation == "follow_logs" {
 		return followLogs(ctx, in.json, stdout, stderr, call, follow)
