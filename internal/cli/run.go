@@ -136,6 +136,9 @@ func responseError(reply object) *failure {
 	}
 	if d := obj(body["details"]); d != nil {
 		f.Details = errorDetails(d)
+		if obj(f.Details["recovery"])["status"] == "failed" {
+			f.Retryable = false
+		}
 	}
 	return f
 }

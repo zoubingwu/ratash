@@ -153,3 +153,13 @@ func TestLogGapResumesFromTailHorizon(t *testing.T) {
 		}
 	}
 }
+
+func TestFailedRecoveryStopsRetries(t *testing.T) {
+	f := responseError(object{"error": object{
+		"code": "external_operation_failed", "message": "Apply failed", "retryable": true,
+		"details": object{"committed_generation": 4, "recovery": object{"status": "failed"}},
+	}})
+	if f.Retryable || f.Details["committed_generation"] != "4" || obj(f.Details["recovery"])["status"] != "failed" {
+		t.Fatal(f)
+	}
+}
