@@ -100,6 +100,12 @@ _ratash() {
             ratash__subcmd__latency,probe)
                 cmd="ratash__subcmd__latency__subcmd__probe"
                 ;;
+            ratash,route)
+                cmd="ratash__subcmd__route"
+                ;;
+            ratash__subcmd__route,explain)
+                cmd="ratash__subcmd__route__subcmd__explain"
+                ;;
             *)
                 ;;
         esac
@@ -107,7 +113,7 @@ _ratash() {
 
     case "${cmd}" in
         ratash)
-            opts="-h -V --help --version start stop restart status profile proxy latency rule logs help apply connections"
+            opts="-h -V --help --version start stop restart status profile proxy latency rule logs help apply connections route"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -463,6 +469,16 @@ _ratash() {
             ;;
         ratash__subcmd__latency__subcmd__probe)
             opts="--json --expected-generation --wait -h --help"
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        ratash__subcmd__route)
+            opts="-h --help explain"
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        ratash__subcmd__route__subcmd__explain)
+            opts="--json -h --help"
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;

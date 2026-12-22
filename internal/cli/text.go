@@ -207,6 +207,19 @@ func human(w io.Writer, kind string, m object) error {
 		for _, r := range m["records"].([]logRecord) {
 			p.line("%d %-5s %-8s %s", r.Timestamp, strings.ToUpper(r.Level), r.Source, singleLine(r.Message))
 		}
+	case "route":
+		p.line("%s: %s | stream=%s | truncated=%s", text(m["host"]), text(m["evidence"]), text(m["stream_health"]), yes(m["truncated"]))
+		for _, v := range array(m["observations"]) {
+			r := obj(v)
+			p.line("Observed: %s %s | %s", text(r["rule"]), text(r["rule_payload"]), joined(r["chains"]))
+			if local := obj(r["local_rule"]); local != nil {
+				p.line("Local rule %s: %s", text(local["index"]), text(local["rule_string"]))
+			}
+		}
+		for _, v := range array(m["static_candidates"]) {
+			r := obj(v)
+			p.line("Candidate %s: %s", text(r["index"]), text(r["rule_string"]))
+		}
 	case "connections":
 		p.line("Connection stream: %s | Truncated: %s", text(m["stream_health"]), yes(m["truncated"]))
 		for _, v := range array(m["connections"]) {

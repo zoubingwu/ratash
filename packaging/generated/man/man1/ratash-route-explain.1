@@ -1,0 +1,19 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH RATASH-ROUTE-EXPLAIN 1 2026-08-01 "Ratash 0.3.1" "Ratash User Commands"
+.SH NAME
+ratash\-route\-explain \- Show observed routes and possible static rules for one host
+.SH SYNOPSIS
+\fBratash route explain\fR [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIHOST\fR>
+.SH DESCRIPTION
+Show observed routes and possible static rules for one host
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Emit a versioned JSON document or NDJSON stream
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fIHOST\fR>
+Destination host without scheme, path or port

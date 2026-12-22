@@ -71,8 +71,9 @@ func candidates(kind string, ids []string, name func(string) string) object {
 }
 
 var params = map[string]string{
-	"apply_change": "preflight_id",
-	"get_status":   "", "subscribe_status": "?after_sequence", "subscribe_summary": "", "subscribe_proxies": "", "follow_logs": "?after_sequence", "log_tail": "?after_sequence",
+	"route_explain": "host",
+	"apply_change":  "preflight_id",
+	"get_status":    "", "subscribe_status": "?after_sequence", "subscribe_summary": "", "subscribe_proxies": "", "follow_logs": "?after_sequence", "log_tail": "?after_sequence",
 	"profile_list": "", "profile_list_page": "offset", "profile_add": "subscription_url", "profile_use": "profile", "profile_remove": "profile", "profile_refresh": "profile",
 	"rule_list": "", "rule_list_page": "offset", "rule_add": "rule placement ?expected_generation", "rule_replace": "old_rule new_rule ?expected_generation", "rule_remove": "rule ?expected_generation",
 	"proxy_groups_page": "offset", "proxy_list": "group", "proxy_list_page": "group groups_offset nodes_offset", "proxy_select": "group node ?expected_generation",
@@ -80,6 +81,7 @@ var params = map[string]string{
 }
 
 type input struct {
+	host                          string
 	wait                          bool
 	checkHost                     string
 	op, profile, url, group, node string
@@ -191,6 +193,8 @@ func parse(op string, p object) (in input, ok bool) {
 				return
 			}
 			switch k {
+			case "host":
+				in.host = text
 			case "check_host":
 				if !mihomo.ValidCheckHost(text) {
 					return
@@ -249,6 +253,8 @@ func (s *Supervisor) Handle(ctx context.Context, op string, payload object, repl
 
 func (s *Supervisor) execute(ctx context.Context, in input) (object, *failure) {
 	switch in.op {
+	case "route_explain":
+		return s.explain(in.host)
 	case "get_status":
 		return output("status", s.Status()), nil
 	case "profile_list", "profile_list_page":

@@ -170,6 +170,20 @@ func project(kind string, m object) bool {
 		fields(m, "records", "dropped_total", "gap", "sequence_horizon", "truncated")
 		_, ok := m["records"].([]logRecord)
 		return ok
+	case "route":
+		fields(m, "host", "evidence", "runtime_generation", "revision", "stream_health", "observed_at_unix_ms", "observations", "static_candidates", "truncated")
+		if str(m["host"]) == "" || array(m["observations"]) == nil || array(m["static_candidates"]) == nil {
+			return false
+		}
+		for _, v := range array(m["observations"]) {
+			row := obj(v)
+			fields(row, "id", "network", "destination_port", "rule", "rule_payload", "chains", "local_rule")
+			fields(obj(row["local_rule"]), "index", "rule_string", "policy_target")
+		}
+		for _, v := range array(m["static_candidates"]) {
+			fields(obj(v), "index", "rule_string", "policy_target")
+		}
+		return m["evidence"] == "observed" || m["evidence"] == "unknown"
 	case "connections":
 		fields(m, "connections", "connection_count", "truncated", "runtime_generation", "stream_health")
 		return array(m["connections"]) != nil

@@ -234,3 +234,53 @@ func TestWaitForProbe(t *testing.T) {
 		t.Fatal(all)
 	}
 }
+
+func observedRoute(t *testing.T, f cliFixture) object {
+	t.Helper()
+	for deadline := time.Now().Add(2 * time.Second); ; {
+		snapshot := f.call(0, "route", "explain", "example.com")
+		if snapshot["evidence"] == "observed" {
+			return snapshot["observations"].([]any)[0].(object)
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(snapshot)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestNestedRouteEvidence(t *testing.T) {
+	f := cliSession(t)
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, `sub-rules:
+  nested: ["DOMAIN-SUFFIX,example.com,DIRECT"]
+rules: ["SUB-RULE,(NETWORK,TCP),nested", "DOMAIN-SUFFIX,example.com,REJECT"]
+`)
+	}))
+	defer source.Close()
+	f.apply("profile", "add", source.URL+"/nested.yaml")
+	row := observedRoute(t, f)
+	if row["local_rule"] != nil || row["rule"] == nil {
+		t.Fatal(row)
+	}
+}
+
+func TestRouteEvidence(t *testing.T) {
+	f := cliSession(t)
+	f.apply("profile", "add", f.url)
+	row := observedRoute(t, f)
+	if row["local_rule"].(object)["index"] != float64(0) || len(row["chains"].([]any)) != 2 {
+		t.Fatal(row)
+	}
+	unknown := f.call(0, "route", "explain", "api.example.com")
+	if unknown["evidence"] != "unknown" || len(unknown["static_candidates"].([]any)) != 2 {
+		t.Fatal(unknown)
+	}
+	f.app.mu.Lock()
+	f.app.telemetry.flowsAt = 1
+	f.app.mu.Unlock()
+	stale := f.call(0, "route", "explain", "example.com")
+	if stale["stream_health"] != "stale" || stale["evidence"] != "unknown" {
+		t.Fatal(stale)
+	}
+}
