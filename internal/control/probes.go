@@ -220,6 +220,10 @@ func (s *Supervisor) resolveNode(key string) (*probe, *failure) {
 func (s *Supervisor) latency(in input) (object, *failure) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.latencyLocked(in)
+}
+
+func (s *Supervisor) latencyLocked(in input) (object, *failure) {
 	if in.expected != nil && s.st.Generation != *in.expected {
 		return nil, stale()
 	}
@@ -258,16 +262,92 @@ func (s *Supervisor) latency(in input) (object, *failure) {
 		wake(q.wake)
 		return output("status", s.status(true, now)), nil
 	}
-	sample := func(p *probe) object {
-		r := p.reading
-		return object{"node_id": p.id, "node_name": s.view.Nodes[p.id].Name, "delay_ms": r.Delay, "sampled_at_unix_ms": r.Time, "freshness": r.Freshness, "probe_status": r.Status, "probe_generation": s.probeGeneration}
-	}
 	if one != nil {
-		return output("latency", object{"sample": sample(one)}), nil
+		return output("latency", object{"sample": s.sample(one)}), nil
 	}
 	rows := make([]object, 0, len(q.nodes))
 	for _, id := range slices.Sorted(maps.Keys(q.nodes)) {
-		rows = append(rows, sample(q.nodes[id]))
+		rows = append(rows, s.sample(q.nodes[id]))
 	}
 	return output("latencies", object{"samples": rows}), nil
+}
+
+func (s *Supervisor) sample(p *probe) object {
+	r := p.reading
+	return object{"node_id": p.id, "node_name": s.view.Nodes[p.id].Name, "delay_ms": r.Delay, "sampled_at_unix_ms": r.Time, "freshness": r.Freshness, "probe_status": r.Status, "probe_generation": s.probeGeneration}
+}
+
+// A manual probe keeps the previous reading until its replacement arrives.
+// Capture the sample identities under the same lock that advances deadlines.
+func (s *Supervisor) manualProbe(ctx context.Context, in input) (object, *failure) {
+	s.mu.Lock()
+	in.op = "delay_probe"
+	if _, f := s.latencyLocked(in); f != nil {
+		s.mu.Unlock()
+		return nil, f
+	}
+	generation := s.probeGeneration
+	pending := map[*probe]*int64{}
+	if in.node != "" {
+		p, _ := s.resolveNode(in.node)
+		pending[p] = p.reading.Time
+	} else {
+		for _, p := range s.probes.nodes {
+			pending[p] = p.reading.Time
+		}
+	}
+	s.mu.Unlock()
+	requested := len(pending)
+	failed := 0
+	result := object{"runtime_generation": *in.expected, "probe_generation": generation, "requested": requested, "completed": 0, "failed": 0, "timed_out": false}
+	if !in.wait {
+		return output("probe", result), nil
+	}
+	deadline := time.NewTimer(30 * time.Second)
+	defer deadline.Stop()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for len(pending) > 0 {
+		select {
+		case <-ctx.Done():
+			return nil, unavailable("The probe wait was interrupted")
+		case <-deadline.C:
+			result["timed_out"] = true
+		case <-tick.C:
+		}
+		s.mu.Lock()
+		if s.st.Generation != *in.expected || s.probeGeneration != generation || s.view == nil {
+			s.mu.Unlock()
+			return nil, stale()
+		}
+		for p, last := range pending {
+			if s.probes.nodes[p.id] != p {
+				s.mu.Unlock()
+				return nil, stale()
+			}
+			if p.reading.Time == last {
+				continue
+			}
+			// A subsequent request can already be queued or running. The
+			// timestamp and delay still belong to the completed measurement.
+			status := "succeeded"
+			if p.reading.Delay == nil {
+				failed++
+				status = "failed"
+			}
+			if in.node != "" {
+				sample := s.sample(p)
+				sample["probe_status"] = status
+				result["sample"] = sample
+			}
+			delete(pending, p)
+		}
+		s.mu.Unlock()
+		if result["timed_out"] == true {
+			break
+		}
+	}
+	result["completed"], result["failed"] = requested-len(pending), failed
+	result["timed_out"] = len(pending) > 0
+	return output("probe", result), nil
 }

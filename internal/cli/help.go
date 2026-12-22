@@ -8,6 +8,9 @@ import (
 const placementUsage = "<--prepend|--append|--before <BEFORE>|--after <AFTER>>"
 
 func (a argument) label() string {
+	if a.name == "node" && strings.HasPrefix(a.description, "Optional") {
+		return "[NODE]"
+	}
 	if a.name == "subscription_url" {
 		return "[SUBSCRIPTION_URL]"
 	}
@@ -45,6 +48,8 @@ func (c command) usage(options string) string {
 func (c command) options(long bool) []argument {
 	var opts []argument
 	switch c.operation {
+	case "run_delay_probe":
+		opts = []argument{{"    --wait", "Wait up to 30 seconds for new results"}, {"    --expected-generation <GENERATION>", "Reject a different Runtime Generation"}}
 	case "profile_add":
 		opts = []argument{{"    --stdin", "Read a single Subscription URL from standard input instead of an argument"}}
 	case "rule_add":

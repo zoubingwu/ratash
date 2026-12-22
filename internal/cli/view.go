@@ -214,6 +214,9 @@ func project(kind string, m object) bool {
 	case "proxy_selection":
 		fields(m, "group_id", "group", "previous_node", "selected_node", "persisted", "recovery")
 		return m["selected_node"] != nil && identity(m["selected_node"]) && identity(m["previous_node"]) && recovery(obj(m["recovery"]))
+	case "probe":
+		fields(m, "runtime_generation", "probe_generation", "requested", "completed", "failed", "timed_out", "sample")
+		return count(m["requested"]) > 0 && (m["sample"] == nil || latency(obj(m["sample"])))
 	case "latencies":
 		fields(m, "samples")
 		samples := array(m["samples"])

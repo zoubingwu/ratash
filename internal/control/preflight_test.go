@@ -220,3 +220,17 @@ func TestScopedCatalog(t *testing.T) {
 		t.Fatal(members)
 	}
 }
+
+func TestWaitForProbe(t *testing.T) {
+	f := cliSession(t)
+	f.apply("profile", "add", f.url)
+	f.call(5, "latency", "probe", "core-a", "--expected-generation", "2")
+	single := f.call(0, "latency", "probe", "core-a", "--wait")
+	if single["completed"] != float64(1) || single["sample"].(object)["delay_ms"] != float64(23) {
+		t.Fatal(single)
+	}
+	all := f.call(0, "latency", "probe", "--wait")
+	if all["requested"] != all["completed"] || all["sample"] != nil || all["timed_out"] != false {
+		t.Fatal(all)
+	}
+}

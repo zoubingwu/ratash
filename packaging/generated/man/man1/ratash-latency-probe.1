@@ -1,0 +1,25 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH RATASH-LATENCY-PROBE 1 2026-08-01 "Ratash 0.3.1" "Ratash User Commands"
+.SH NAME
+ratash\-latency\-probe \- Schedule a Delay Probe for one Node or all eligible Nodes
+.SH SYNOPSIS
+\fBratash latency probe\fR [\fB\-\-wait\fR] [\fB\-\-expected\-generation\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fINODE\fR]
+.SH DESCRIPTION
+Schedule a Delay Probe for one Node or all eligible Nodes
+.SH OPTIONS
+.TP
+\fB\-\-wait\fR
+Wait up to 30 seconds for new results
+.TP
+\fB\-\-expected\-generation\fR \fI<GENERATION>\fR
+Reject a different Runtime Generation
+.TP
+\fB\-\-json\fR
+Emit a versioned JSON document or NDJSON stream
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+[\fINODE\fR]
+Optional Node ID or unique name

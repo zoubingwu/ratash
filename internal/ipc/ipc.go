@@ -105,7 +105,7 @@ func exchange(ctx context.Context, path, op string, payload Object, stream bool,
 		deadline = time.Now().Add(180 * time.Second)
 	case "apply_change":
 		deadline = time.Now().Add(150 * time.Second)
-	case "preflight_proxy_select", "preflight_profile_use", "preflight_rule_add", "preflight_rule_replace", "preflight_rule_remove", "profile_use", "profile_remove", "proxy_select", "rule_add", "rule_replace", "rule_remove", "shutdown":
+	case "run_delay_probe", "preflight_proxy_select", "preflight_profile_use", "preflight_rule_add", "preflight_rule_replace", "preflight_rule_remove", "profile_use", "profile_remove", "proxy_select", "rule_add", "rule_replace", "rule_remove", "shutdown":
 		deadline = time.Now().Add(55 * time.Second)
 	}
 	for {
@@ -198,7 +198,7 @@ func Serve(ctx context.Context, l net.Listener, handle Handler) error {
 				}
 			}
 			// A disconnected caller cannot approve a change after a long probe.
-			if stream || strings.HasPrefix(req.Operation, "preflight_") || req.Operation == "apply_change" {
+			if stream || req.Operation == "run_delay_probe" || strings.HasPrefix(req.Operation, "preflight_") || req.Operation == "apply_change" {
 				c.SetReadDeadline(time.Time{})
 				go func() { var b [1]byte; _, _ = c.Read(b[:]); cancel() }()
 			}
