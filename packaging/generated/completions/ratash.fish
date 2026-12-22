@@ -93,3 +93,12 @@ complete -c ratash -n "__fish_ratash_using_subcommand logs" -l json -d 'Emit a v
 complete -c ratash -n "__fish_ratash_using_subcommand logs" -s h -l help -d 'Print help'
 complete -c ratash -n "__fish_ratash_using_subcommand help" -s h -l help -d 'Print help (see more with \'--help\')'
 complete -c ratash -n "__fish_ratash_using_subcommand help" -f -a "agent" -d "Stable operation guidance for AI Agents and scripts"
+complete -c ratash -n "__fish_ratash_needs_command" -f -a "apply" -d 'Commit one reviewed change using its single-use preflight ID'
+complete -c ratash -n "__fish_ratash_using_subcommand apply" -s h -l help -d 'Print help'
+complete -c ratash -n "__fish_ratash_using_subcommand apply" -l json -d 'Emit a versioned JSON document or NDJSON stream'
+complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from add" -l dry-run -d 'Validate without issuing an apply ID'
+complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from add" -l expected-generation -d 'Reject a different Runtime Generation' -r
+complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from replace" -l dry-run -d 'Validate without issuing an apply ID'
+complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from replace" -l expected-generation -d 'Reject a different Runtime Generation' -r
+complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from remove" -l dry-run -d 'Validate without issuing an apply ID'
+complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from remove" -l expected-generation -d 'Reject a different Runtime Generation' -r

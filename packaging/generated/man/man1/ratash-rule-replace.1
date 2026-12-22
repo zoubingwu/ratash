@@ -4,10 +4,16 @@
 .SH NAME
 ratash\-rule\-replace \- Replace one exact, complete Rule String
 .SH SYNOPSIS
-\fBratash rule replace\fR [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIOLD_RULE\fR> <\fINEW_RULE\fR>
+\fBratash rule replace\fR [\fB\-\-dry\-run\fR] [\fB\-\-expected\-generation\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIOLD_RULE\fR> <\fINEW_RULE\fR>
 .SH DESCRIPTION
 Replace one exact, complete Rule String
 .SH OPTIONS
+.TP
+\fB\-\-dry\-run\fR
+Validate without issuing an apply ID
+.TP
+\fB\-\-expected\-generation\fR \fI<GENERATION>\fR
+Reject a different Runtime Generation
 .TP
 \fB\-\-json\fR
 Emit a versioned JSON document or NDJSON stream

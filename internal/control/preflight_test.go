@@ -1,0 +1,107 @@
+//go:build linux || darwin
+
+package control
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/zoubingwu/ratash/internal/cli"
+	"github.com/zoubingwu/ratash/internal/ipc"
+)
+
+type cliFixture struct {
+	*fixtureRuntime
+	app  *Supervisor
+	url  string
+	call func(int, ...string) object
+}
+
+func cliSession(t *testing.T) cliFixture {
+	t.Helper()
+	r, root := fixture(t)
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, "proxy-groups:\n  - {name: Manual, type: select, proxies: [DIRECT]}\nrules:\n  - DOMAIN-SUFFIX,example.com,Manual\n  - MATCH,Manual\n")
+	}))
+	t.Cleanup(source.Close)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	t.Cleanup(cancel)
+	app, err := Open(ctx, root, func(context.Context) (Runtime, error) { return r, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { app.Close() })
+	socket := filepath.Join(root, "supervisor.sock")
+	listener, err := ipc.Listen(socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- ipc.Serve(ctx, listener, app.Handle) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	})
+	request := func(ctx context.Context, op string, p object) (object, error) { return ipc.Call(ctx, socket, op, p) }
+	run := func(want int, args ...string) object {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		code := cli.Run(ctx, append(args, "--json"), &stdout, &stderr, request, nil)
+		if code != want || (stdout.Len() == 0) != (code != 0) || (stderr.Len() == 0) != (code == 0) {
+			t.Fatal(args, code, stdout.String(), stderr.String())
+		}
+		var response object
+		if json.Unmarshal(append(stdout.Bytes(), stderr.Bytes()...), &response) != nil {
+			t.Fatal("invalid CLI response")
+		}
+		if code != 0 {
+			return response["error"].(object)
+		}
+		return response["data"].(object)
+	}
+	return cliFixture{r, app, source.URL + "/one.yaml", run}
+}
+
+func TestRulePreflight(t *testing.T) {
+	f := cliSession(t)
+	f.call(0, "profile", "add", f.url)
+	original := f.app.current()
+	args := []string{"rule", "add", "--before", "MATCH,Manual", "DOMAIN,other.test,DIRECT"}
+	f.call(4, "rule", "add", "--prepend", "DOMAIN,other.test,missing")
+	f.call(5, append(args, "--expected-generation", "0")...)
+	dry := f.call(0, append(args, "--dry-run")...)
+	same := f.call(0, "rule", "replace", "MATCH,Manual", "MATCH,Manual")
+	if dry["preflight_id"] != nil || same["changed"] != false || same["preflight_id"] != nil {
+		t.Fatal(dry, same)
+	}
+	preview := f.call(0, append(args, "--expected-generation", "1")...)
+	if preview["restart_core"] != true || preview["resulting_position"] != float64(1) || f.app.current() != original || !slices.Equal(f.history(), []uint64{1}) {
+		t.Fatal(preview)
+	}
+	id := preview["preflight_id"].(string)
+	f.call(4, "apply", "unknown")
+	result := f.call(0, "apply", id)
+	if result["changed_rule"] != args[4] || !slices.Equal(f.history(), []uint64{1, 2}) {
+		t.Fatal(result)
+	}
+	f.call(4, "apply", id)
+	stale := f.call(0, "rule", "remove", args[4])
+	_, err := f.app.execute(t.Context(), input{op: "proxy_select", group: "Manual", node: "core-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.call(4, "apply", stale["preflight_id"].(string))
+	if len(f.app.current().Rules) != 3 {
+		t.Fatal("stale mutation applied")
+	}
+}
