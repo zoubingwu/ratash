@@ -24,6 +24,7 @@ import (
 	"github.com/zoubingwu/ratash/internal/control"
 	"github.com/zoubingwu/ratash/internal/ipc"
 	"github.com/zoubingwu/ratash/internal/lifecycle"
+	"github.com/zoubingwu/ratash/internal/mihomo"
 	"github.com/zoubingwu/ratash/internal/state"
 )
 
@@ -235,4 +236,12 @@ func stream(w http.ResponseWriter, r *http.Request) {
 		case <-tick.C:
 		}
 	}
+}
+
+func (f *fixtureRuntime) CheckRoutes(_ context.Context, _ *config.Config, _ []state.Selection, _ string, extra string) ([]mihomo.Check, error) {
+	var checks []mihomo.Check
+	for _, host := range mihomo.CheckHosts(extra) {
+		checks = append(checks, mihomo.Check{Host: host, Passed: true})
+	}
+	return checks, nil
 }

@@ -193,7 +193,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__profile__subcmd__add)
-            opts="--expected-generation --dry-run -h --json --help"
+            opts="--check-host --expected-generation --dry-run -h --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -235,7 +235,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__profile__subcmd__use)
-            opts="--expected-generation --dry-run -h --json --help"
+            opts="--check-host --expected-generation --dry-run -h --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -277,7 +277,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__proxy__subcmd__select)
-            opts="--expected-generation --dry-run -h --json --help"
+            opts="--check-host --expected-generation --dry-run -h --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -319,7 +319,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__rule__subcmd__add)
-            opts="--expected-generation --dry-run -h --prepend --append --before --after --json --help"
+            opts="--check-host --expected-generation --dry-run -h --prepend --append --before --after --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -355,7 +355,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__rule__subcmd__remove)
-            opts="--expected-generation --dry-run -h --json --help"
+            opts="--check-host --expected-generation --dry-run -h --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -369,7 +369,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__rule__subcmd__replace)
-            opts="--expected-generation --dry-run -h --json --help"
+            opts="--check-host --expected-generation --dry-run -h --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -430,7 +430,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__profile__subcmd__refresh)
-            opts="--json --expected-generation --dry-run -h --help"
+            opts="--check-host --json --expected-generation --dry-run -h --help"
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;

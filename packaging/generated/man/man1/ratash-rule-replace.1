@@ -4,10 +4,13 @@
 .SH NAME
 ratash\-rule\-replace \- Replace one exact, complete Rule String
 .SH SYNOPSIS
-\fBratash rule replace\fR [\fB\-\-dry\-run\fR] [\fB\-\-expected\-generation\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIOLD_RULE\fR> <\fINEW_RULE\fR>
+\fBratash rule replace\fR [\fB\-\-check\-host\fR] [\fB\-\-dry\-run\fR] [\fB\-\-expected\-generation\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIOLD_RULE\fR> <\fINEW_RULE\fR>
 .SH DESCRIPTION
 Replace one exact, complete Rule String
 .SH OPTIONS
+.TP
+\fB\-\-check\-host\fR \fI<HOST>\fR
+Also require an HTTPS response from this host
 .TP
 \fB\-\-dry\-run\fR
 Validate without issuing an apply ID

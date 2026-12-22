@@ -54,7 +54,7 @@ func (c command) options(long bool) []argument {
 		opts = []argument{{"    --follow", "Continue streaming until interrupted"}}
 	}
 	if c.output == "preflight" {
-		opts = append(opts, argument{"    --dry-run", "Validate without issuing an apply ID"}, argument{"    --expected-generation <GENERATION>", "Reject a different Runtime Generation"})
+		opts = append(opts, argument{"    --check-host <HOST>", "Also require an HTTPS response from this host"}, argument{"    --dry-run", "Validate without issuing an apply ID"}, argument{"    --expected-generation <GENERATION>", "Reject a different Runtime Generation"})
 	}
 	if c.operation != "" {
 		opts = append(opts, argument{"    --json", "Emit a versioned JSON document or NDJSON stream"})
@@ -134,7 +134,7 @@ func (c command) render(long bool) string {
 	section(&b, "Arguments", args, long)
 	section(&b, "Options", c.options(long), long)
 	if c.output == "preflight" {
-		b.WriteString("\nPreview only. Review the result before running ratash apply <PREFLIGHT_ID>.\n")
+		b.WriteString("\nPreview only. Routing changes test OpenAI, GitHub and Google over HTTPS.\nReview the result before running ratash apply <PREFLIGHT_ID>.\n")
 	}
 	if c.path == "" {
 		b.WriteString("\nFor automation guidance, run: ratash help agent\n")

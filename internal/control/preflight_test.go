@@ -181,3 +181,25 @@ func TestSelectionPreflight(t *testing.T) {
 		t.Fatal(result)
 	}
 }
+
+func TestCandidateNetworkFailurePreservesRuntime(t *testing.T) {
+	f := cliSession(t)
+	f.apply("profile", "add", f.url)
+	old := f.app.current()
+	args := []string{"rule", "add", "--prepend", "DOMAIN,extra.test,DIRECT", "--check-host", "service.example.com"}
+	preview := f.call(0, args...)
+	if len(preview["checks"].([]any)) != 4 {
+		t.Fatal(preview)
+	}
+	f.offline.Store(true)
+	f.call(5, "apply", preview["preflight_id"].(string))
+	f.call(4, "apply", preview["preflight_id"].(string))
+	rejected := f.call(5, args...)
+	if rejected["code"] != "connectivity_failed" || len(rejected["details"].(object)["checks"].([]any)) != 4 || f.app.current() != old || len(f.history()) != 1 {
+		t.Fatal(rejected)
+	}
+	f.call(5, "proxy", "select", "Manual", "core-a", "--expected-generation", "1")
+	if f.selects.Load() != 0 {
+		t.Fatal("changed live selection")
+	}
+}

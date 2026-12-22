@@ -233,7 +233,8 @@ func project(kind string, m object) bool {
 		}
 		return true
 	case "preflight":
-		fields(m, "group", "group_id", "previous_node", "selected_node", "profile", "start_core", "operation", "changed", "restart_core", "preflight_id", "expires_at_unix_ms", "runtime_generation", "action", "changed_rule", "previous_rule", "previous_position", "resulting_position", "possible_shadow")
+		checkFields(m)
+		fields(m, "checks", "group", "group_id", "previous_node", "selected_node", "profile", "start_core", "operation", "changed", "restart_core", "preflight_id", "expires_at_unix_ms", "runtime_generation", "action", "changed_rule", "previous_rule", "previous_position", "resulting_position", "possible_shadow")
 		_, ok := m["changed"].(bool)
 		if m["selected_node"] != nil {
 			return ok && str(m["group_id"]) != "" && identity(m["selected_node"]) && identity(m["previous_node"])
@@ -246,11 +247,18 @@ func project(kind string, m object) bool {
 	return false
 }
 
+func checkFields(m object) {
+	for _, v := range array(m["checks"]) {
+		fields(obj(v), "host", "passed", "http_status", "elapsed_ms", "reason")
+	}
+}
+
 func errorDetails(d object) object {
+	checkFields(d)
 	if ids := d["application_candidate_ids"]; ids != nil {
 		d["candidate_ids"] = ids
 	}
-	fields(d, "conflicting_rule", "conflicting_position", "candidate_ids", "selector", "candidates", "stage", "candidate_generation", "committed_generation", "recovery", "lifecycle_stage", "failure_category")
+	fields(d, "checks", "conflicting_rule", "conflicting_position", "candidate_ids", "selector", "candidates", "stage", "candidate_generation", "committed_generation", "recovery", "lifecycle_stage", "failure_category")
 	if candidates := array(d["candidates"]); candidates != nil {
 		ids := make([]any, 0, len(candidates))
 		for _, v := range candidates {

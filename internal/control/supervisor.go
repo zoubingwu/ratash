@@ -18,6 +18,7 @@ import (
 type Runtime interface {
 	Endpoint() config.Endpoint
 	Validate(context.Context, *config.Config, string) error
+	CheckRoutes(context.Context, *config.Config, []state.Selection, string, string) ([]mihomo.Check, error)
 	Apply(context.Context, *config.Config, string, uint64) error
 	Stop(context.Context) error
 	Close() error

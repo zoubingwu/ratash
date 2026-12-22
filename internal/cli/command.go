@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/zoubingwu/ratash"
+	"github.com/zoubingwu/ratash/internal/mihomo"
 	"github.com/zoubingwu/ratash/internal/state"
 )
 
@@ -196,6 +197,20 @@ func (in *invocation) parseOptions(args []string) string {
 				return in.repeated(flag)
 			}
 			in.payload["dry_run"] = true
+			continue
+		}
+		if in.output == "preflight" && flag == "--check-host" {
+			if in.payload["check_host"] != nil {
+				return in.repeated(flag)
+			}
+			if !hasValue && i+1 < len(args) {
+				i++
+				value = args[i]
+			}
+			if !mihomo.ValidCheckHost(value) {
+				return in.usageError("provide a fully qualified DNS host without a URL, credentials or port")
+			}
+			in.payload["check_host"] = strings.ToLower(value)
 			continue
 		}
 		if in.output == "preflight" && flag == "--expected-generation" {

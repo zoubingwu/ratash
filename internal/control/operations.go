@@ -80,6 +80,7 @@ var params = map[string]string{
 }
 
 type input struct {
+	checkHost                     string
 	op, profile, url, group, node string
 	offset, groups, nodes         int
 	expected, after               *uint64
@@ -99,7 +100,7 @@ func parse(op string, p object) (in input, ok bool) {
 	}
 	schema, found := params[op]
 	if in.preview {
-		schema += " ?dry_run"
+		schema += " ?dry_run ?check_host"
 		if strings.HasPrefix(op, "profile_") {
 			schema += " ?expected_generation"
 		}
@@ -183,6 +184,11 @@ func parse(op string, p object) (in input, ok bool) {
 				return
 			}
 			switch k {
+			case "check_host":
+				if !mihomo.ValidCheckHost(text) {
+					return
+				}
+				in.checkHost = text
 			case "preflight_id":
 				in.preflightID = text
 			case "profile":
@@ -309,7 +315,7 @@ func (s *Supervisor) mutate(ctx context.Context, in input, st *state.State) (obj
 	}
 	result := object{"action": m.Action, "changed_rule": m.Rule, "previous_rule": optional(m.Old), "resulting_position": index}
 	if in.preview && m.Action == "replaced" && m.Old == m.Rule {
-		return s.preview(in, nil, result)
+		return s.preview(ctx, in, nil, result)
 	}
 	if in.preview && index != nil {
 		if conflict, certain := config.Shadow(rows, *index); certain {
@@ -339,7 +345,7 @@ func (s *Supervisor) mutate(ctx context.Context, in input, st *state.State) (obj
 			}
 			details["previous_position"] = slices.Index(st.Rules, target)
 		}
-		return s.preview(in, change, details)
+		return s.preview(ctx, in, change, details)
 	}
 	applied, f := s.transact(ctx, next, c)
 	if f != nil {
@@ -384,12 +390,12 @@ func (s *Supervisor) selectNode(ctx context.Context, in input, st *state.State) 
 		details := object{"group": g.Name, "group_id": g.ID, "previous_node": g.Selected, "selected_node": mihomo.Identity{ID: *n.ID, Name: n.Name}}
 		saved := state.Selection{Group: g.Name, ID: *n.ID}
 		if g.Selected != nil && g.Selected.ID == *n.ID && slices.Contains(st.Active().Selections, saved) {
-			return s.preview(in, nil, details)
+			return s.preview(ctx, in, nil, details)
 		}
 		next := st.Clone()
 		next.Active().Choose(g.Name, *n.ID)
 		c := &pendingChange{next: next, config: s.applied, selection: &input{op: "proxy_select", group: g.ID, node: *n.ID}, snapshot: view.Snapshot}
-		return s.preview(in, c, details)
+		return s.preview(ctx, in, c, details)
 	}
 	if s.core.Select(ctx, g.Name, n.Name) != nil {
 		return nil, unavailable("Mihomo rejected the Node selection")

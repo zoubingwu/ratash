@@ -4,10 +4,13 @@
 .SH NAME
 ratash\-profile\-refresh \- Preview a freshly downloaded Profile Snapshot
 .SH SYNOPSIS
-\fBratash profile refresh\fR [\fB\-\-dry\-run\fR] [\fB\-\-expected\-generation\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIPROFILE\fR>
+\fBratash profile refresh\fR [\fB\-\-check\-host\fR] [\fB\-\-dry\-run\fR] [\fB\-\-expected\-generation\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIPROFILE\fR>
 .SH DESCRIPTION
 Preview a freshly downloaded Profile Snapshot
 .SH OPTIONS
+.TP
+\fB\-\-check\-host\fR \fI<HOST>\fR
+Also require an HTTPS response from this host
 .TP
 \fB\-\-dry\-run\fR
 Validate without issuing an apply ID
