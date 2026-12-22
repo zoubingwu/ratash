@@ -2,11 +2,11 @@
 .el .ds Aq '
 .TH RATASH-RULE-ADD 1 2026-08-01 "Ratash 0.3.1" "Ratash User Commands"
 .SH NAME
-ratash\-rule\-add \- Insert one complete Rule String at an explicit position
+ratash\-rule\-add \- Preview inserting a Rule String at an explicit position
 .SH SYNOPSIS
 \fBratash rule add\fR [\fB\-\-prepend\fR] [\fB\-\-append\fR] [\fB\-\-before\fR] [\fB\-\-after\fR] [\fB\-\-check\-host\fR] [\fB\-\-dry\-run\fR] [\fB\-\-expected\-generation\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIRULE\fR>
 .SH DESCRIPTION
-Insert one complete Rule String at an explicit position
+Preview inserting a Rule String at an explicit position
 .SH OPTIONS
 .TP
 \fB\-\-prepend\fR
@@ -38,3 +38,6 @@ Print help
 .TP
 <\fIRULE\fR>
 Complete, case\-sensitive Mihomo Rule String to insert
+.SH PREFLIGHT
+Preview only. Routing changes test OpenAI, GitHub and Google over HTTPS.
+Review the result before running ratash apply <PREFLIGHT_ID>.

@@ -2,11 +2,11 @@
 .el .ds Aq '
 .TH RATASH-RULE-REMOVE 1 2026-08-01 "Ratash 0.3.1" "Ratash User Commands"
 .SH NAME
-ratash\-rule\-remove \- Remove one exact, complete Rule String
+ratash\-rule\-remove \- Preview removing one exact, complete Rule String
 .SH SYNOPSIS
 \fBratash rule remove\fR [\fB\-\-check\-host\fR] [\fB\-\-dry\-run\fR] [\fB\-\-expected\-generation\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIRULE\fR>
 .SH DESCRIPTION
-Remove one exact, complete Rule String
+Preview removing one exact, complete Rule String
 .SH OPTIONS
 .TP
 \fB\-\-check\-host\fR \fI<HOST>\fR
@@ -26,3 +26,6 @@ Print help
 .TP
 <\fIRULE\fR>
 Exact, complete Rule String to remove
+.SH PREFLIGHT
+Preview only. Routing changes test OpenAI, GitHub and Google over HTTPS.
+Review the result before running ratash apply <PREFLIGHT_ID>.

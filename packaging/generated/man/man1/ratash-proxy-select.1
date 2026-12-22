@@ -2,11 +2,11 @@
 .el .ds Aq '
 .TH RATASH-PROXY-SELECT 1 2026-08-01 "Ratash 0.3.1" "Ratash User Commands"
 .SH NAME
-ratash\-proxy\-select \- Select one Node in a Proxy Group
+ratash\-proxy\-select \- Preview a Node selection in a Proxy Group
 .SH SYNOPSIS
-\fBratash proxy select\fR [\fB\-\-check\-host\fR] [\fB\-\-dry\-run\fR] [\fB\-\-expected\-generation\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIGROUP\fR> <\fINODE\fR>
+\fBratash proxy select\fR [\fB\-\-check\-host\fR] [\fB\-\-dry\-run\fR] \fB\-\-expected\-generation\fR \fI<GENERATION>\fR [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIGROUP\fR> <\fINODE\fR>
 .SH DESCRIPTION
-Select one Node in a Proxy Group
+Preview a Node selection in a Proxy Group
 .SH OPTIONS
 .TP
 \fB\-\-check\-host\fR \fI<HOST>\fR
@@ -29,3 +29,6 @@ Opaque Proxy Group ID or unique case\-sensitive display name
 .TP
 <\fINODE\fR>
 Source\-aware Node ID or unique case\-sensitive display name
+.SH PREFLIGHT
+Preview only. Routing changes test OpenAI, GitHub and Google over HTTPS.
+Review the result before running ratash apply <PREFLIGHT_ID>.

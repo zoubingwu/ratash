@@ -36,7 +36,8 @@ func (c command) usage(options string) string {
 		switch c.operation {
 		case "rule_add":
 			u += " " + placementUsage
-
+		case "proxy_select":
+			u += " --expected-generation <GENERATION>"
 		}
 	}
 	for _, a := range c.args {
@@ -144,30 +145,13 @@ func (c command) render(long bool) string {
 	section(&b, "Arguments", args, long)
 	section(&b, "Options", c.options(long), long)
 	if c.output == "preflight" {
-		b.WriteString("\nPreview only. Routing changes test OpenAI, GitHub and Google over HTTPS.\nReview the result before running ratash apply <PREFLIGHT_ID>.\n")
+		b.WriteString("\n" + previewHelp + "\n")
+	}
+	if c.path == "help" {
+		b.WriteString("\nUsage: " + agentUsage + "\n")
 	}
 	if c.path == "" {
 		b.WriteString("\nFor automation guidance, run: ratash help agent\n")
 	}
-	return b.String()
-}
-
-func agentHelp() string {
-	var b strings.Builder
-	b.WriteString("Ratash Agent Help\n\nCurrent command surface:\n\n")
-	for _, c := range commands {
-		fmt.Fprintf(&b, "$ ratash%s\n%s\n\n", strings.TrimRight(" "+c.path, " "), c.render(true))
-	}
-	b.WriteString("Safe rule workflow:\n" +
-		"1. Run `ratash rule list --json`.\n" +
-		"2. Copy the complete, case-sensitive Rule String for the target or anchor.\n" +
-		"3. Use exactly one placement option for add only.\n" +
-		"4. Read the current rule list before retrying after `rule_busy`, `rule_not_found`, `rule_ambiguous`, or `rule_already_exists`.\n" +
-		"5. Review the preview. Only ratash apply <PREFLIGHT_ID> commits the change and may interrupt traffic.\n\n" +
-		"Failure recovery:\n" +
-		"- Only run `ratash start --json` with permission to connect. It can restore TUN.\n" +
-		"- Check recovery.status, Core health and tun.effective after failure. Stop on failed recovery.\n" +
-		"- After a mutation response deadline or transport failure, query status and the affected resource before retrying.\n" +
-		"- Retry only a confirmed missing, authorized change after refreshing state. Never replay an unknown outcome.\n")
 	return b.String()
 }
