@@ -183,6 +183,9 @@ func (d *desktop) ready() {
 	close(d.started)
 	mygo.Theme.OnUpdated(d.loadScene)
 	d.openWindow()
+	if runtime.GOOS == "windows" && !elevated() {
+		d.checkSkill(skillSync)
+	}
 	d.loadScene()
 	mygo.App.OnActivate(func(visible bool) {
 		if !visible {
