@@ -157,3 +157,8 @@ complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_s
 complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_subcommand_from probe" -l wait -d 'Wait up to 30 seconds for new results'
 complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_subcommand_from probe" -l expected-generation -d 'Reject a different Runtime Generation' -r
 complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_subcommand_from probe" -l json -d 'Emit a versioned JSON document or NDJSON stream'
+complete -c ratash -n "__fish_ratash_needs_command" -f -a "route" -d 'Inspect routing evidence'
+complete -c ratash -n "__fish_ratash_using_subcommand route; and not __fish_seen_subcommand_from explain" -s h -l help -d 'Print help'
+complete -c ratash -n "__fish_ratash_using_subcommand route; and not __fish_seen_subcommand_from explain" -f -a "explain" -d 'Show observed routes and possible static rules for one host'
+complete -c ratash -n "__fish_ratash_using_subcommand route; and __fish_seen_subcommand_from explain" -s h -l help -d 'Print help'
+complete -c ratash -n "__fish_ratash_using_subcommand route; and __fish_seen_subcommand_from explain" -l json -d 'Emit a versioned JSON document or NDJSON stream'

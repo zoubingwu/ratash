@@ -336,6 +336,29 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(route)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_ratash__subcmd__route_commands" \
+"*::: :->route" \
+&& ret=0
+    case $state in
+    (route)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        case $line[1] in
+(explain)
+_arguments "${_arguments_options[@]}" : \
+'--json[Emit a versioned JSON document or NDJSON stream]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
         esac
     ;;
 esac
@@ -360,6 +383,7 @@ _ratash_commands() {
 'help:Show command help or the AI Agent operation contract' \
 'apply:Commit one reviewed change using its single-use preflight ID' \
 'connections:Inspect active connections' \
+'route:Inspect routing evidence' \
     )
     _describe -t commands 'ratash commands' commands "$@"
 }
@@ -524,6 +548,18 @@ _ratash__subcmd__proxy__subcmd__groups_commands() {
 _ratash__subcmd__latency__subcmd__probe_commands() {
     local commands; commands=()
     _describe -t commands 'ratash latency probe commands' commands "$@"
+}
+(( $+functions[_ratash__subcmd__route_commands] )) ||
+_ratash__subcmd__route_commands() {
+    local commands; commands=(
+'explain:Show observed routes and possible static rules for one host' \
+    )
+    _describe -t commands 'ratash route commands' commands "$@"
+}
+(( $+functions[_ratash__subcmd__route__subcmd__explain_commands] )) ||
+_ratash__subcmd__route__subcmd__explain_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratash route explain commands' commands "$@"
 }
 if [ "$funcstack[1]" = "_ratash" ]; then
     _ratash "$@"

@@ -20,6 +20,7 @@ type telemetry struct {
 	history [300]rates
 	index   int
 	flows   mihomo.Connections
+	flowsAt int64
 	streams map[string]string
 }
 
@@ -71,6 +72,7 @@ func (s *Supervisor) observe(ctx context.Context, kind string) {
 				t.index = (t.index + 1) % len(t.history)
 			case "connections":
 				t.flows = flows
+				t.flowsAt = now
 			}
 			s.mu.Unlock()
 			if kind == "logs" {

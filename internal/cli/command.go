@@ -35,6 +35,8 @@ var commands = []command{
 	{"start", "Start the background Supervisor and wait until it is ready", "start", "lifecycle", nil},
 	{"stop", "Stop the Supervisor and its Managed Core", "stop", "lifecycle", nil},
 	{"restart", "Restart the Supervisor and restore its committed runtime", "restart", "lifecycle", nil},
+	{"route", "Inspect routing evidence", "", "", nil},
+	{"route explain", "Show observed routes and possible static rules for one host", "route_explain", "route", []argument{{"host", "Destination host without scheme, path or port"}}},
 	{"connections", "Inspect active connections", "", "", nil},
 	{"connections list", "List a bounded snapshot of active connections", "get_status", "connections", nil},
 	{"status", "Print one status snapshot", "get_status", "status", nil},
