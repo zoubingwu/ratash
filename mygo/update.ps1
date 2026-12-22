@@ -35,7 +35,7 @@ $message = ''
 try {
     $stopped = & $cli stop --json | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or $null -eq $stopped.data.changed) { throw 'Could not stop Ratash.' }
-    $resume = $env:RATASH_UPDATE_RESUME -eq 'yes' -and $stopped.data.changed
+    $resume = $env:RATASH_UPDATE_RESUME -eq 'yes'
     $source = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($archive))
     $command = "& { $install } ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('$source'))) '$hash'"
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))

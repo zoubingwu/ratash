@@ -19,8 +19,9 @@ import (
 // The desktop talks only to the user Supervisor. Starting it and refreshing
 // Geo data require the installed CLI, even beside a development build.
 type client struct {
-	root string
-	seq  atomic.Uint64
+	root     string
+	seq      atomic.Uint64
+	resuming atomic.Bool
 }
 
 func stateDir() string {
@@ -301,6 +302,36 @@ func refreshGeo(ctx context.Context) string {
 		}
 	}
 	return "Could not update Geo data. Try again later."
+}
+
+func (cl *client) wantsConnection() bool {
+	if cl.root == "" {
+		return false
+	}
+	if _, err := os.Stat(filepath.Join(cl.root, "state", "manifest.json")); err != nil {
+		return false
+	}
+	path := filepath.Join(cl.root, "connection")
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len("connect")) {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	return err == nil && string(data) == "connect"
+}
+
+// The installed CLI rechecks intent under the lifecycle lease. A subscription
+// change must neither kill the launch handshake nor start a second one.
+func (cl *client) resume(ctx context.Context) {
+	if !cl.resuming.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer cl.resuming.Store(false)
+		life, cancel := context.WithTimeout(ctx, 180*time.Second)
+		defer cancel()
+		_ = command(life, "__resume").Run()
+	}()
 }
 
 func (cl *client) stopped() bool {

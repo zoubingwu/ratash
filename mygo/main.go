@@ -355,7 +355,9 @@ func (d *desktop) syncTray() {
 		return m
 	}
 	sep := func() { list = append(list, mygo.Separator()) }
-	if key.running {
+	if d.reconnecting() {
+		add("Disconnect", key.busy, d.toggle)
+	} else if key.running {
 		label := "Stop Ratash"
 		if online {
 			label = "Disconnect"

@@ -183,13 +183,13 @@ func (w *subscription) merge(f streamFrame) (status, error) {
 }
 
 type update struct {
-	early         *earlyRead
-	status        status
-	initial, push bool
-	changes       *proxyUpdate
-	rows          []connection
-	err           error
-	stopped       bool
+	early            *earlyRead
+	status           status
+	initial, push    bool
+	changes          *proxyUpdate
+	rows             []connection
+	err              error
+	stopped, desired bool
 }
 
 const (

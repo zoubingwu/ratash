@@ -61,6 +61,7 @@ type Supervisor struct {
 	cancel             context.CancelFunc
 	workers            sync.WaitGroup
 	maintenance        sync.Once
+	startupErr         error
 	started            time.Time
 	root               string
 	store              *state.Store
@@ -125,23 +126,50 @@ func Open(parent context.Context, root string, open func(context.Context) (Runti
 				st.MigrateRules(config.InferEdits(raw, st.Rules))
 			}
 		}
-		if err := s.connect(ctx); err != nil {
-			cancel()
-			return nil, err
-		}
-		c, err := s.compile(ctx, p, st.Rules)
-		if err != nil {
-			s.Close()
-			return nil, err
-		}
-		// A new owner session and endpoint always require a new Runtime Generation.
-		if _, failure := s.transact(ctx, st.Clone(), c); failure != nil {
-			s.Close()
-			return nil, failure
+		if s.startupErr = s.restoreRuntime(ctx); s.startupErr != nil {
+			// Keep IPC available so a failed connection can still be disconnected.
+			s.mu.Lock()
+			s.setHealth("runtime_recovery", true)
+			s.mu.Unlock()
+			s.maintenance.Do(func() { s.workers.Go(s.maintain) })
 		}
 	}
 	s.workers.Go(s.refreshLoop)
 	return s, nil
+}
+
+// StartupError reports the initial attempt to the requesting CLI while the
+// Supervisor continues to reconcile the saved connection request.
+func (s *Supervisor) StartupError() error { return s.startupErr }
+
+// Called at startup or under tx. A replacement service session has a new
+// controller and secret. Never replay a candidate built for the old session.
+func (s *Supervisor) restoreRuntime(ctx context.Context) error {
+	if s.pending != nil {
+		s.pending.timer.Stop()
+		s.pending = nil
+	}
+	if s.runtime != nil {
+		s.pause()
+		s.core.Close()
+		s.runtime.Close()
+		s.runtime, s.core, s.applied = nil, nil, nil
+	}
+	st := s.current()
+	// A failed rollback can leave a prepared generation behind.
+	floor, err := s.store.Recover(st.Generation)
+	if err != nil {
+		return err
+	}
+	s.generationFloor = max(s.generationFloor, floor)
+	c, err := s.compile(ctx, st.Active(), st.Rules)
+	if err != nil {
+		return err
+	}
+	if _, failure := s.transact(ctx, st.Clone(), c); failure != nil {
+		return failure
+	}
+	return nil
 }
 
 func (s *Supervisor) Close() error {
@@ -190,6 +218,9 @@ func (s *Supervisor) compile(ctx context.Context, p *state.Profile, rules []stri
 }
 
 func (s *Supervisor) compileRaw(ctx context.Context, p *state.Profile, raw []byte, rules []string, edits []state.RuleEdit) (*config.Config, error) {
+	if err := s.connect(ctx); err != nil {
+		return nil, err
+	}
 	c, e := config.CompileWithEdits(raw, rules, edits, s.runtime.Endpoint())
 	if e != nil {
 		return nil, e
@@ -384,48 +415,79 @@ func (s *Supervisor) resume(newProfile bool) {
 	s.mu.Unlock()
 	s.refreshCatalog(ctx)
 	s.maintenance.Do(func() { s.workers.Go(s.maintain) })
+	core := s.core
 	for _, kind := range []string{"connections", "traffic", "logs"} {
-		s.workers.Go(func() { s.observe(ctx, kind) })
+		s.workers.Go(func() { s.observe(ctx, core, kind) })
 	}
-	s.workers.Go(func() { s.probeLoop(ctx) })
+	s.workers.Go(func() { s.probeLoop(ctx, core) })
 }
 
 func (s *Supervisor) maintain() {
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
+	var retry runtimeRetry
 	for {
 		select {
 		case <-s.ctx.Done():
 			return
-		case <-tick.C:
-		}
-		if !s.tx.TryLock() {
-			continue
-		}
-		if s.runtime != nil && s.applied != nil {
-			ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
-			latest, e := s.runtime.Status(ctx)
-			s.drainLogs()
-			if e != nil {
-				latest = 0
+		case now := <-tick.C:
+			if s.tx.TryLock() {
+				s.reconcile(now, &retry)
+				s.tx.Unlock()
 			}
-			s.mu.Lock()
-			changed := latest != s.instance
-			s.mu.Unlock()
+		}
+	}
+}
+
+type runtimeRetry struct {
+	next  time.Time
+	delay time.Duration
+}
+
+// Under tx, let short service restarts finish before replacing an owner
+// session. A new session must compile from the committed Profile Snapshot.
+func (s *Supervisor) reconcile(now time.Time, retry *runtimeRetry) {
+	if s.runtime != nil && s.applied != nil {
+		ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+		latest, err := s.runtime.Status(ctx)
+		s.drainLogs()
+		if err != nil || latest != 0 && s.core.Ready(ctx) != nil {
+			latest = 0
+		}
+		s.mu.Lock()
+		changed := latest != s.instance
+		s.mu.Unlock()
+		if changed {
+			s.pause()
+		}
+		s.setInstance(latest)
+		if latest != 0 {
+			*retry = runtimeRetry{}
 			if changed {
-				s.pause()
-			}
-			s.setInstance(latest)
-			if latest != 0 {
-				if changed {
-					s.resume(true)
-				} else {
-					s.refreshCatalog(ctx)
-				}
+				s.resume(true)
+			} else {
+				s.refreshCatalog(ctx)
 			}
 			cancel()
+			return
 		}
-		s.tx.Unlock()
+		cancel()
+	}
+	if retry.next.IsZero() {
+		retry.delay = 5 * time.Second
+		retry.next = now.Add(retry.delay)
+		return
+	}
+	if now.Before(retry.next) || s.ctx.Err() != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 90*time.Second)
+	defer cancel()
+	if err := s.restoreRuntime(ctx); err == nil {
+		*retry = runtimeRetry{}
+	} else {
+		retry.delay = min(2*retry.delay, time.Minute)
+		retry.next = time.Now().Add(retry.delay)
 	}
 }
 

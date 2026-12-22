@@ -123,7 +123,7 @@ Keep Core, Wrapper, Supervisor, Profile selection, Node selection, Profile Refre
 - Preserve the last confirmed connection view during transient status delays and subscription retries. Log interruptions silently. Keep the right content pane and telemetry updates immediate. Keep sidebar transitions brief and honor reduced motion.
 - Map keyboard and mouse input to the same intent and application operation.
 - Keep rendering free of domain side effects. Keep dense Node grids virtualized, including when filtering or sorting large groups.
-- Closing a window releases list data and detail subscriptions. Quitting the app leaves the Supervisor running. Only explicit user actions may start, restart, or stop TUN.
+- Closing a window releases list data and detail subscriptions. Quitting the app leaves the Supervisor running. Only explicit user actions may change connection intent. Persist it under the lifecycle lease. Desktop startup and IPC recovery may resume a saved Connect through `__resume`. The Supervisor retries a lost runtime with capped backoff. Disconnect clears intent even when already offline. Keep Open at login independent.
 - Keep unsafe code outside the project unless a documented platform boundary requires it.
 
 ## Testing

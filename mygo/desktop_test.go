@@ -224,3 +224,16 @@ func TestProxyPageReuseChecksCorrelationAndLatency(t *testing.T) {
 		t.Fatal("snapshot reuse lost a latency update")
 	}
 }
+
+func TestReconnectCanBeCancelled(t *testing.T) {
+	d := testDesktop()
+	d.receive(update{err: errContact, stopped: true, desired: true})
+	view := ui.NewTester(d.view, 796, 550)
+	if sw, ok := view.Access("Disconnect Ratash"); !ok || sw.Disabled || !view.HasText("Reconnecting…") {
+		t.Fatal("retry must offer Disconnect")
+	}
+	d.receive(update{err: errContact, stopped: true})
+	if d.reconnecting() || d.label() != "Disconnected" {
+		t.Fatal("stop left retry enabled")
+	}
+}

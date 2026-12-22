@@ -324,8 +324,8 @@ func TestProbeWaitAfterRequeue(t *testing.T) {
 	}
 }
 
-func TestV1UpgradeRebindsTheController(t *testing.T) {
-	f, root := fixture(t)
+func loadV1Fixture(t *testing.T, root string) {
+	t.Helper()
 	b, e := os.ReadFile("../state/testdata/v1.json")
 	if e != nil {
 		t.Fatal(e)
@@ -343,6 +343,10 @@ func TestV1UpgradeRebindsTheController(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+}
+func TestV1UpgradeRebindsTheController(t *testing.T) {
+	f, root := fixture(t)
+	loadV1Fixture(t, root)
 	app, e := Open(t.Context(), root, func(context.Context) (Runtime, error) { return f, nil })
 	if e != nil {
 		t.Fatal(e)
@@ -363,4 +367,50 @@ func (f *fixtureRuntime) CheckRoutes(_ context.Context, _ *config.Config, _ []st
 		checks = append(checks, mihomo.Check{Host: host, Passed: !f.offline.Load()})
 	}
 	return checks, nil
+}
+
+func TestReconnectCommittedProfile(t *testing.T) {
+	f, root := fixture(t)
+	loadV1Fixture(t, root)
+	ctx := t.Context()
+	attempts := 0
+	app, err := Open(ctx, root, func(context.Context) (Runtime, error) {
+		attempts++
+		if attempts <= 2 {
+			return nil, errors.New("service offline")
+		}
+		return f, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	app.tx.Lock()
+	defer app.tx.Unlock()
+	if app.StartupError() == nil || app.Identity().Instance != 0 {
+		t.Fatal("failed startup shown as connected")
+	}
+	var retry runtimeRetry
+	app.reconcile(time.Now(), &retry)
+	app.reconcile(retry.next, &retry)
+	if attempts != 2 || retry.delay != 10*time.Second {
+		t.Fatal("missing backoff", attempts, retry)
+	}
+	app.reconcile(retry.next.Add(-time.Second), &retry)
+	if attempts != 2 {
+		t.Fatal("retried early")
+	}
+	app.reconcile(retry.next, &retry)
+	if app.Identity().Instance == 0 || !retry.next.IsZero() {
+		t.Fatal("did not restore saved profile")
+	}
+	f.instance = 0
+	app.reconcile(time.Now(), &retry)
+	if app.Identity().Instance != 0 {
+		t.Fatal("missed runtime loss")
+	}
+	app.reconcile(retry.next, &retry)
+	if app.Identity().Instance == 0 || !slices.Equal(f.history(), []uint64{9, 10}) {
+		t.Fatal("did not replace lost runtime", f.history())
+	}
 }

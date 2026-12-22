@@ -39,6 +39,8 @@ func (d *desktop) view(c *ui.Context) {
 				d.nodeGrid(c)
 			case d.needsSetup() || d.disconnected() && d.tab == profiles:
 				d.welcome(c)
+			case d.reconnecting() && (!d.connected() || d.tab == proxies && d.catalog == nil):
+				d.empty(c, "", d.label(), "", nil)
 			case !d.connected():
 				if d.canToggle() {
 					d.empty(c, "", "Ready to connect", "Connect to route system traffic and DNS using your active profile.", func() { d.button(c, "Connect", "power", "", primary).OnClick(d.toggle) })
@@ -103,14 +105,14 @@ func (d *desktop) sidebar(c *ui.Context) {
 				line(c, "Ratash", 20, 680, p.ink).LetterSpacing(-.6)
 			})
 			row(c, 10).MarginX(9).Height(40).Children(func() {
-				on := d.status.online() && d.pending.op != "stop"
+				on := (d.status.online() || d.reconnecting()) && d.pending.op != "stop"
 				toggleLabel := "Connect Ratash"
 				if on {
 					toggleLabel = "Disconnect Ratash"
 				}
 				ui.Column(c).Grow(1).Gap(2).Children(func() {
 					line(c, d.label(), 13.5, 620, p.ink)
-					if on {
+					if on && d.status.online() {
 						d.reading(c, clockText, elapsed(c.Now().UnixMilli()-d.since), 400, p.muted)
 						if d.visible() && c.Now().UnixMilli()-d.status.at >= 1000 {
 							c.After(1050 * time.Millisecond)
