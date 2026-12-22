@@ -2,15 +2,24 @@
 .el .ds Aq '
 .TH RATASH-LOGS 1 2026-08-01 "Ratash 0.3.1" "Ratash User Commands"
 .SH NAME
-ratash\-logs \- Follow the live Core Log stream
+ratash\-logs \- Read recent or live Core Logs
 .SH SYNOPSIS
-\fBratash logs\fR <\fB\-\-follow\fR> [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR]
+\fBratash logs\fR [\fB\-\-follow\fR] [\fB\-\-tail\fR] [\fB\-\-filter\fR] [\fB\-\-timeout\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR]
 .SH DESCRIPTION
-Follow the live Core Log stream
+Read recent or live Core Logs
 .SH OPTIONS
 .TP
 \fB\-\-follow\fR
 Continue streaming until interrupted
+.TP
+\fB\-\-tail\fR \fI<COUNT>\fR
+Return the latest 1 to 256 matching records (default 50)
+.TP
+\fB\-\-filter\fR \fI<TEXT>\fR
+Match log messages ignoring case
+.TP
+\fB\-\-timeout\fR \fI<DURATION>\fR
+Stop following after this duration (up to 5m)
 .TP
 \fB\-\-json\fR
 Emit a versioned JSON document or NDJSON stream

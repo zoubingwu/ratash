@@ -197,6 +197,10 @@ func (p printer) rules(m object) {
 func human(w io.Writer, kind string, m object) error {
 	p := printer{bufio.NewWriter(w)}
 	switch kind {
+	case "logs":
+		for _, r := range m["records"].([]logRecord) {
+			p.line("%d %-5s %-8s %s", r.Timestamp, strings.ToUpper(r.Level), r.Source, singleLine(r.Message))
+		}
 	case "connections":
 		p.line("Connection stream: %s | Truncated: %s", text(m["stream_health"]), yes(m["truncated"]))
 		for _, v := range array(m["connections"]) {

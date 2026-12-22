@@ -24,6 +24,9 @@ var lists = map[string]listSpec{
 }
 
 func (in *invocation) execute(ctx context.Context, call callFunc) (object, *failure) {
+	if in.output == "logs" {
+		return in.logTail(ctx, call)
+	}
 	spec, isList := lists[in.output]
 	if !isList {
 		op := in.operation

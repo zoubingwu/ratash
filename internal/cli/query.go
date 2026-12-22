@@ -3,15 +3,19 @@ package cli
 import (
 	"strconv"
 	"strings"
+	"time"
 )
 
 type query struct {
 	host, filter string
-	limit        int
+	limit, tail  int
+	timeout      time.Duration
 }
 
 func (c command) queryOptions() []argument {
 	switch c.output {
+	case "logs":
+		return []argument{{"    --tail <COUNT>", "Return the latest 1 to 256 matching records (default 50)"}, {"    --filter <TEXT>", "Match log messages ignoring case"}, {"    --timeout <DURATION>", "Stop following after this duration (up to 5m)"}}
 	case "connections":
 		return []argument{{"    --host <HOST>", "Match a destination host exactly"}, {"    --limit <COUNT>", "Limit the number of records"}}
 	}
@@ -32,6 +36,29 @@ func (in *invocation) queryFlag(flag, value string, inline bool, args []string, 
 			return true, in.usageError("a value is required for " + flag)
 		}
 		switch flag {
+		case "--filter":
+			if in.filter != "" {
+				return true, in.repeated(flag)
+			}
+			in.filter = strings.ToLower(value)
+		case "--tail":
+			if in.tail != 0 {
+				return true, in.repeated(flag)
+			}
+			n, err := strconv.Atoi(value)
+			if err != nil || n < 1 || n > 256 {
+				return true, in.usageError("tail must be between 1 and 256")
+			}
+			in.tail = n
+		case "--timeout":
+			if in.timeout != 0 {
+				return true, in.repeated(flag)
+			}
+			d, err := time.ParseDuration(value)
+			if err != nil || d <= 0 || d > 5*time.Minute {
+				return true, in.usageError("timeout must be positive and at most 5m")
+			}
+			in.timeout = d
 		case "--host":
 			if in.host != "" {
 				return true, in.repeated(flag)

@@ -33,8 +33,7 @@ func (c command) usage(options string) string {
 		switch c.operation {
 		case "rule_add":
 			u += " " + placementUsage
-		case "follow_logs":
-			u += " --follow"
+
 		}
 	}
 	for _, a := range c.args {

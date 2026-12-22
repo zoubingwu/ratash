@@ -171,7 +171,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__logs)
-            opts="-h --follow --json --help"
+            opts="--timeout --filter --tail -h --follow --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

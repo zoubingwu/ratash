@@ -260,6 +260,9 @@ esac
 _arguments "${_arguments_options[@]}" : \
 '--follow[Continue streaming until interrupted]' \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
+'--tail=[Return the latest 1 to 256 matching records (default 50)]:COUNT:_default' \
+'--filter=[Match log messages ignoring case]:TEXT:_default' \
+'--timeout=[Stop following after this duration (up to 5m)]:DURATION:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -319,7 +322,7 @@ _ratash_commands() {
 'proxy:List Proxy Groups and select Nodes' \
 'latency:Inspect latency for Active Profile Nodes' \
 'rule:List and atomically mutate the Local Rule Set' \
-'logs:Follow the live Core Log stream' \
+'logs:Read recent or live Core Logs' \
 'help:Show command help or the AI Agent operation contract' \
 'apply:Commit one reviewed change using its single-use preflight ID' \
 'connections:Inspect active connections' \

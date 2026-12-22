@@ -208,3 +208,25 @@ func TestConnectionScope(t *testing.T) {
 		t.Fatal(code, out.String(), errs.String())
 	}
 }
+
+func TestScopedLogs(t *testing.T) {
+	var out, errs bytes.Buffer
+	call := func(context.Context, string, object) (object, error) {
+		rows := []any{}
+		for i, m := range []string{"first match", "second MATCH", "unrelated"} {
+			rows = append(rows, object{"sequence": i + 1, "timestamp_unix_ms": 123, "level": "info", "source": "core_api", "message": m})
+		}
+		return object{"data": object{"records": rows, "gap": true}}, nil
+	}
+	if code := Run(t.Context(), []string{"logs", "--tail", "1", "--filter", "match", "--json"}, nil, &out, &errs, call, nil); code != 0 || strings.Contains(out.String(), "first") || !strings.Contains(out.String(), "second MATCH") || !strings.Contains(out.String(), `"truncated":true`) {
+		t.Fatal(out.String(), errs.String())
+	}
+	out.Reset()
+	idle := func(ctx context.Context, _ string, _ object, _ func(object) error) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	if code := Run(t.Context(), []string{"logs", "--follow", "--timeout", "10ms", "--json"}, nil, &out, &errs, call, idle); code != 0 || out.Len()+errs.Len() != 0 {
+		t.Fatal(code)
+	}
+}

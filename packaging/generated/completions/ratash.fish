@@ -34,7 +34,7 @@ complete -c ratash -n "__fish_ratash_needs_command" -f -a "profile" -d 'Add, lis
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "proxy" -d 'List Proxy Groups and select Nodes'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "latency" -d 'Inspect latency for Active Profile Nodes'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "rule" -d 'List and atomically mutate the Local Rule Set'
-complete -c ratash -n "__fish_ratash_needs_command" -f -a "logs" -d 'Follow the live Core Log stream'
+complete -c ratash -n "__fish_ratash_needs_command" -f -a "logs" -d 'Read recent or live Core Logs'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "help" -d 'Show command help or the AI Agent operation contract'
 complete -c ratash -n "__fish_ratash_using_subcommand start" -l json -d 'Emit a versioned JSON document or NDJSON stream'
 complete -c ratash -n "__fish_ratash_using_subcommand start" -s h -l help -d 'Print help'
@@ -128,3 +128,6 @@ complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_se
 complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_seen_subcommand_from list" -l host -d 'Match a destination host exactly' -r
 complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_seen_subcommand_from list" -l limit -d 'Limit the number of records' -r
 complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_seen_subcommand_from list" -l json -d 'Emit a versioned JSON document or NDJSON stream'
+complete -c ratash -n "__fish_ratash_using_subcommand logs" -l tail -d 'Return the latest 1 to 256 matching records (default 50)' -r
+complete -c ratash -n "__fish_ratash_using_subcommand logs" -l filter -d 'Match log messages ignoring case' -r
+complete -c ratash -n "__fish_ratash_using_subcommand logs" -l timeout -d 'Stop following after this duration (up to 5m)' -r
