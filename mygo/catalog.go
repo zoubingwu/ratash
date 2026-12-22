@@ -89,6 +89,9 @@ type nodePage struct {
 }
 
 type profile struct {
+	Total     uint64  `json:"total_bytes"`
+	Remaining *uint64 `json:"remaining_bytes"`
+	Expires   int64   `json:"expires_at_unix_ms"`
 	ID, Name  string
 	Active    bool
 	URL       string   `json:"subscription_url"` // Redacted by the Supervisor.

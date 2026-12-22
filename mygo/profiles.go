@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
@@ -162,10 +163,50 @@ func (d *desktop) profilePage(c *ui.Context) {
 				}
 			})
 			line(c, item.URL, 13, 400, p.secondary).MarginLeft(43)
+			d.profileUsage(c, item)
 			line(c, "Updated "+date(item.Updated)+"    ·    Next refresh "+date(item.Next), 12, 400, p.muted).MarginLeft(43)
 			if item.LastError != nil {
 				d.messageBox(c, item.LastError.Message, false, nil, nil)
 			}
 		})
 	}).Grow(1).MarginX(18)
+}
+
+func (d *desktop) profileUsage(c *ui.Context, item profile) {
+	if item.Total == 0 && item.Expires == 0 {
+		return
+	}
+	p := d.palette
+	color := p.blue
+	var percent float32
+	showBar := item.Total > 0 && item.Remaining != nil
+	row(c, 8).MarginLeft(43).Children(func() {
+		if showBar {
+			percent = 100 * float32(*item.Remaining) / float32(item.Total)
+			if percent < 10 {
+				color = p.red
+			} else if percent < 20 {
+				color = p.orange
+			}
+			line(c, bytesText(*item.Remaining)+" left of "+bytesText(item.Total), 13, 550, p.ink)
+		} else if item.Total > 0 {
+			line(c, bytesText(item.Total)+" total", 13, 550, p.ink)
+		}
+		if item.Expires > 0 {
+			expires := time.UnixMilli(item.Expires)
+			label, fg := "Expires ", p.secondary
+			if expires.Before(time.Now()) {
+				label, fg = "Expired ", p.red
+			}
+			if item.Total > 0 {
+				spacer(c)
+			}
+			line(c, label+expires.Format("Jan 2, 2006"), 13, 400, fg)
+		}
+	})
+	if showBar {
+		ui.Box(c).MarginLeft(43).Height(4).Radius(2).Background(p.track).Children(func() {
+			ui.Box(c).WidthPercent(percent).Height(4).Radius(2).Background(color)
+		})
+	}
 }

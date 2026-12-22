@@ -78,7 +78,8 @@ func group(m object) bool {
 }
 
 func profile(m object) bool {
-	fields(m, "id", "name", "subscription_url", "active", "refresh_state", "last_success_at_unix_ms", "next_refresh_at_unix_ms", "last_error")
+	fields(m, "id", "name", "subscription_url", "active", "refresh_state", "last_success_at_unix_ms", "next_refresh_at_unix_ms", "last_error",
+		"total_bytes", "remaining_bytes", "expires_at_unix_ms")
 	url := str(m["subscription_url"])
 	if !state.ValidURL(url) {
 		return false

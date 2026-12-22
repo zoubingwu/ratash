@@ -32,6 +32,7 @@ type Failure struct {
 	Message string `json:"safe_message"`
 }
 type Profile struct {
+	Usage      *Usage      `json:"usage,omitempty"`
 	ID         string      `json:"id"`
 	Name       string      `json:"name"`
 	URL        string      `json:"subscription_url"`
