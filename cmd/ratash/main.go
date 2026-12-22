@@ -84,5 +84,5 @@ func run(ctx context.Context, args []string) int {
 			return 0
 		}
 	}
-	return cli.Run(ctx, args, os.Stdout, os.Stderr, lifecycle.Call, lifecycle.Follow)
+	return cli.Run(ctx, args, os.Stdin, os.Stdout, os.Stderr, lifecycle.Call, lifecycle.Follow)
 }

@@ -193,7 +193,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__profile__subcmd__add)
-            opts="--check-host --expected-generation --dry-run -h --json --help"
+            opts="--stdin --check-host --expected-generation --dry-run -h --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

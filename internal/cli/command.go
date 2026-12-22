@@ -60,9 +60,9 @@ var commands = []command{
 
 type invocation struct {
 	command
-	payload      object
-	json, follow bool
-	help         string
+	payload             object
+	json, follow, stdin bool
+	help                string
 }
 
 const helpHint = "\n\nFor more information, try '--help'."
@@ -181,6 +181,15 @@ func (in *invocation) parseOptions(args []string) string {
 			}
 			in.json = true
 			continue
+		case "--stdin":
+			if in.operation != "profile_add" {
+				return in.unexpected(a)
+			}
+			if in.stdin {
+				return in.repeated(a)
+			}
+			in.stdin = true
+			continue
 		case "--follow":
 			if in.operation != "follow_logs" {
 				return in.unexpected(a)
@@ -259,6 +268,12 @@ func (in *invocation) parseOptions(args []string) string {
 		}
 		position = flag
 		in.payload["placement"] = placement
+	}
+	if in.stdin {
+		if n != 0 {
+			return in.usageError("supply a Subscription URL or --stdin, not both")
+		}
+		n++
 	}
 	var missing []string
 	if in.operation == "proxy_select" && in.payload["expected_generation"] == nil {

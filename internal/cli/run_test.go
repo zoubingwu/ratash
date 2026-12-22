@@ -21,7 +21,7 @@ func TestRulePlacementAndPrivateInput(t *testing.T) {
 		{"rule", "add", "--prepend", "--append", "MATCH,DIRECT", "--json"},
 		{"profile", "add", "ftp://example.test/fake?token=private", "--json"},
 	} {
-		code := Run(t.Context(), args, &out, &errOut, nil, nil)
+		code := Run(t.Context(), args, nil, &out, &errOut, nil, nil)
 		var result envelope
 		if code != 2 || out.Len() != 0 || json.Unmarshal(errOut.Bytes(), &result) != nil || result.Error == nil || result.Error.Code != "usage" || result.Error.Retryable || strings.Contains(errOut.String(), "private") {
 			t.Fatal("invalid usage response")
@@ -36,7 +36,7 @@ func TestRulePlacementAndPrivateInput(t *testing.T) {
 		}
 		return object{"error": object{"code": "rule_busy", "message": "Try again", "retryable": true}}, nil
 	}
-	if code := Run(t.Context(), []string{"rule", "add", "--before=MATCH,DIRECT", rule, "--json"}, &out, &errOut, call, nil); code != 4 || out.Len() != 0 || !strings.Contains(errOut.String(), `"retryable":true`) {
+	if code := Run(t.Context(), []string{"rule", "add", "--before=MATCH,DIRECT", rule, "--json"}, nil, &out, &errOut, call, nil); code != 4 || out.Len() != 0 || !strings.Contains(errOut.String(), `"retryable":true`) {
 		t.Fatal(code, out.String(), errOut.String())
 	}
 }
@@ -60,7 +60,7 @@ func TestLifecycleProjection(t *testing.T) {
 		}
 		return reply("lifecycle", object{"action": "stop", "changed": false, "status": snapshot}), nil
 	}
-	code := Run(t.Context(), []string{"stop", "--json"}, &out, &errOut, call, nil)
+	code := Run(t.Context(), []string{"stop", "--json"}, nil, &out, &errOut, call, nil)
 	var result envelope
 	if code != 0 || errOut.Len() != 0 || json.Unmarshal(out.Bytes(), &result) != nil || result.Version != 1 || result.Data["changed"] != false {
 		t.Fatal(code, out.String(), errOut.String())
@@ -95,7 +95,7 @@ func TestProxyPagesAdvanceIndependentlyAndRejectSnapshotChange(t *testing.T) {
 			calls++
 			return reply("proxy_page", object{"group": g, "snapshot_id": id, "groups_offset": p["groups_offset"], "nodes_offset": p["nodes_offset"], "groups_total": 1, "nodes_total": 129, "groups": groups, "nodes": nodes}), nil
 		}
-		code := Run(t.Context(), []string{"proxy", "list", "Manual", "--json"}, &out, &errOut, call, nil)
+		code := Run(t.Context(), []string{"proxy", "list", "Manual", "--json"}, nil, &out, &errOut, call, nil)
 		if change {
 			if code != 3 || out.Len() != 0 || !strings.Contains(errOut.String(), "protocol_mismatch") {
 				t.Fatal(code, out.String(), errOut.String())
@@ -141,7 +141,7 @@ func TestLogGapResumesFromTailHorizon(t *testing.T) {
 		}
 		return emit(object{"stream": "logs", "item": object{"kind": "gap", "after_sequence": 1, "latest_sequence": 6}})
 	}
-	code := Run(ctx, []string{"logs", "--follow", "--json"}, &out, &errOut, call, follow)
+	code := Run(ctx, []string{"logs", "--follow", "--json"}, nil, &out, &errOut, call, follow)
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	if code != 130 || errOut.Len() != 0 || len(lines) != 2 {
 		t.Fatal(code, out.String(), errOut.String())
@@ -172,6 +172,25 @@ func TestAmbiguousProvidersAreNotSelectionOptions(t *testing.T) {
 		_, f := request(t.Context(), call, op, nil)
 		if f.Code != "node_ambiguous" || (f.Details["candidate_ids"] == nil) != (op == "proxy_select") {
 			t.Fatal(op, f)
+		}
+	}
+}
+
+func TestSubscriptionInputIsPrivate(t *testing.T) {
+	const raw = "https://example.test/path?token=private"
+	for _, input := range []string{raw + "\r\n", raw + "\n" + raw, raw + strings.Repeat("x", 8192)} {
+		var out, errors bytes.Buffer
+		called := false
+		call := func(_ context.Context, op string, p object) (object, error) {
+			called = true
+			if op != "preflight_profile_add" || p["subscription_url"] != raw {
+				t.Fatal("unexpected request")
+			}
+			return nil, fmt.Errorf("offline")
+		}
+		Run(t.Context(), []string{"profile", "add", "--stdin", "--json"}, strings.NewReader(input), &out, &errors, call, nil)
+		if called != (input == raw+"\r\n") || out.Len() != 0 || strings.Contains(errors.String(), "private") {
+			t.Fatal("subscription input mishandled")
 		}
 	}
 }

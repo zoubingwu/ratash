@@ -76,6 +76,7 @@ _arguments "${_arguments_options[@]}" : \
 '--dry-run[Validate without issuing an apply ID]' \
 '--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
 '--check-host=[Also require an HTTPS response from this host]:HOST:_default' \
+'--stdin[Read a single Subscription URL from standard input instead of an argument]' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':subscription_url -- HTTP(S) subscription URL:_default' \

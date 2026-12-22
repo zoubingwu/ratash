@@ -8,6 +8,9 @@ import (
 const placementUsage = "<--prepend|--append|--before <BEFORE>|--after <AFTER>>"
 
 func (a argument) label() string {
+	if a.name == "subscription_url" {
+		return "[SUBSCRIPTION_URL]"
+	}
 	if a.name == "topic" {
 		return "[TOPIC]"
 	}
@@ -43,6 +46,8 @@ func (c command) usage(options string) string {
 func (c command) options(long bool) []argument {
 	var opts []argument
 	switch c.operation {
+	case "profile_add":
+		opts = []argument{{"    --stdin", "Read a single Subscription URL from standard input instead of an argument"}}
 	case "rule_add":
 		opts = []argument{
 			{"    --prepend", "Insert before every existing rule"},

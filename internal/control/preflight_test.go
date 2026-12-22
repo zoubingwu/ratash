@@ -56,7 +56,7 @@ func cliSession(t *testing.T) cliFixture {
 	run := func(want int, args ...string) object {
 		t.Helper()
 		var stdout, stderr bytes.Buffer
-		code := cli.Run(ctx, append(args, "--json"), &stdout, &stderr, request, nil)
+		code := cli.Run(ctx, append(args, "--json"), nil, &stdout, &stderr, request, nil)
 		if code != want || (stdout.Len() == 0) != (code != 0) || (stderr.Len() == 0) != (code == 0) {
 			t.Fatal(args, code, stdout.String(), stderr.String())
 		}
