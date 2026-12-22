@@ -164,7 +164,8 @@ jobs:
     if: inputs.resume_run == ''
     name: Sign the Apple Silicon installer
     needs: [prepare, macos]
-    runs-on: macos-15
+    # Only the build needs an Arm runner. Signing and verification inspect the packaged binaries.
+    runs-on: macos-15-intel
     environment: release
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
@@ -280,7 +281,7 @@ jobs:
     name: Staple and verify the accepted installer
     needs: [prepare, sign, desktop, check_now, check_3, check_15, check_90, check_360, check_720]
     if: ${{ !cancelled() && !failure() && !inputs.check_only && needs.prepare.result == 'success' }}
-    runs-on: macos-15
+    runs-on: macos-15-intel
     environment: release
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
