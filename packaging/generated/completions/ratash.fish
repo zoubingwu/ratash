@@ -64,9 +64,9 @@ complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_sub
 complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
 complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from select" -l json -d 'Emit a versioned JSON document or NDJSON stream'
 complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from select" -s h -l help -d 'Print help'
-complete -c ratash -n "__fish_ratash_using_subcommand latency; and not __fish_seen_subcommand_from list show" -s h -l help -d 'Print help'
-complete -c ratash -n "__fish_ratash_using_subcommand latency; and not __fish_seen_subcommand_from list show" -f -a "list" -d 'List latency samples for all Active Profile Nodes'
-complete -c ratash -n "__fish_ratash_using_subcommand latency; and not __fish_seen_subcommand_from list show" -f -a "show" -d 'Show the latency sample for one Active Profile Node'
+complete -c ratash -n "__fish_ratash_using_subcommand latency; and not __fish_seen_subcommand_from list probe show" -s h -l help -d 'Print help'
+complete -c ratash -n "__fish_ratash_using_subcommand latency; and not __fish_seen_subcommand_from list probe show" -f -a "list" -d 'List latency samples for all Active Profile Nodes'
+complete -c ratash -n "__fish_ratash_using_subcommand latency; and not __fish_seen_subcommand_from list probe show" -f -a "show" -d 'Show the latency sample for one Active Profile Node'
 complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_subcommand_from list" -l json -d 'Emit a versioned JSON document or NDJSON stream'
 complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
 complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_subcommand_from show" -l json -d 'Emit a versioned JSON document or NDJSON stream'
@@ -152,3 +152,8 @@ complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subc
 complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from list" -l limit -d 'Limit the number of matching records' -r
 complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from list" -l offset -d 'Skip matching records from the start' -r
 complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from list" -l target -d 'Match a case-sensitive Policy Target' -r
+complete -c ratash -n "__fish_ratash_using_subcommand latency; and not __fish_seen_subcommand_from list probe show" -f -a "probe" -d 'Schedule a Delay Probe for one Node or all eligible Nodes'
+complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_subcommand_from probe" -s h -l help -d 'Print help'
+complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_subcommand_from probe" -l wait -d 'Wait up to 30 seconds for new results'
+complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_subcommand_from probe" -l expected-generation -d 'Reject a different Runtime Generation' -r
+complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_subcommand_from probe" -l json -d 'Emit a versioned JSON document or NDJSON stream'

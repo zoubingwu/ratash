@@ -268,6 +268,36 @@ func TestSupervisorTransactionsAndDesktopStream(t *testing.T) {
 	}
 }
 
+func TestProbeWaitAfterRequeue(t *testing.T) {
+	p := &probe{id: "node"}
+	s := &Supervisor{
+		st:     &state.State{Generation: 1},
+		view:   &mihomo.Catalog{Nodes: map[string]mihomo.Node{"node": {Name: "Example"}}},
+		probes: probeQueue{nodes: map[string]*probe{p.id: p}, due: deadlines{p}, wake: make(chan struct{}, 1)},
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	done := make(chan object, 1)
+	go func() {
+		result, _ := s.manualProbe(ctx, input{node: p.id, expected: &s.st.Generation, wait: true})
+		done <- result
+	}()
+	select {
+	case <-s.probes.wake:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	s.mu.Lock()
+	at := time.Now().UnixMilli()
+	p.reading = mihomo.Reading{Time: &at, Freshness: "unavailable", Status: "queued"}
+	s.mu.Unlock()
+	result := <-done
+	data, _ := result["data"].(object)
+	if data["completed"] != 1 || data["failed"] != 1 || data["sample"].(object)["probe_status"] != "failed" {
+		t.Fatal(result)
+	}
+}
+
 func TestV1UpgradeRebindsTheController(t *testing.T) {
 	f, root := fixture(t)
 	b, e := os.ReadFile("../state/testdata/v1.json")

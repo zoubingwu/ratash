@@ -25,6 +25,17 @@ var lists = map[string]listSpec{
 }
 
 func (in *invocation) execute(ctx context.Context, call callFunc) (object, *failure) {
+	if in.output == "probe" && in.payload["expected_generation"] == nil {
+		snapshot, f := request(ctx, call, "get_status", object{})
+		if f != nil {
+			return nil, f
+		}
+		gen := obj(snapshot["data"])["runtime_generation"]
+		if !isUint(gen) {
+			return nil, &failure{Code: "core_unavailable", Message: "No active Runtime Generation to probe"}
+		}
+		in.payload["expected_generation"] = gen
+	}
 	if in.output == "logs" {
 		return in.logTail(ctx, call)
 	}

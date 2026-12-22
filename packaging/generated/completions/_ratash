@@ -210,6 +210,15 @@ _arguments "${_arguments_options[@]}" : \
 ':node -- Source-aware Node ID or unique case-sensitive display name:_default' \
 && ret=0
 ;;
+(probe)
+_arguments "${_arguments_options[@]}" : \
+'--wait[Wait up to 30 seconds for new results]' \
+'--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
+'--json[Emit a versioned JSON document or NDJSON stream]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
         esac
     ;;
 esac
@@ -364,6 +373,7 @@ _ratash__subcmd__latency_commands() {
     local commands; commands=(
 'list:List latency samples for all Active Profile Nodes' \
 'show:Show the latency sample for one Active Profile Node' \
+'probe:Schedule a Delay Probe for one Node or all eligible Nodes' \
     )
     _describe -t commands 'ratash latency commands' commands "$@"
 }
@@ -509,6 +519,11 @@ _ratash__subcmd__connections__subcmd__list_commands() {
 _ratash__subcmd__proxy__subcmd__groups_commands() {
     local commands; commands=()
     _describe -t commands 'ratash proxy groups commands' commands "$@"
+}
+(( $+functions[_ratash__subcmd__latency__subcmd__probe_commands] )) ||
+_ratash__subcmd__latency__subcmd__probe_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratash latency probe commands' commands "$@"
 }
 if [ "$funcstack[1]" = "_ratash" ]; then
     _ratash "$@"

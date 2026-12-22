@@ -50,6 +50,7 @@ var commands = []command{
 	{"proxy select", "Select one Node in a Proxy Group", "proxy_select", "preflight", []argument{groupArg, nodeArg}},
 	{"latency", "Inspect latency for Active Profile Nodes", "", "", nil},
 	{"latency list", "List latency samples for all Active Profile Nodes", "latency_list", "latencies", nil},
+	{"latency probe", "Schedule a Delay Probe for one Node or all eligible Nodes", "run_delay_probe", "probe", []argument{{"node", "Optional Node ID or unique name"}}},
 	{"latency show", "Show the latency sample for one Active Profile Node", "latency_show", "latency", []argument{nodeArg}},
 	{"apply", "Commit one reviewed change using its single-use preflight ID", "apply_change", "rule_mutation", []argument{{"preflight_id", "ID returned by the latest preflight"}}},
 	{"rule", "List and atomically mutate the Local Rule Set", "", "", nil},
@@ -185,6 +186,15 @@ func (in *invocation) parseOptions(args []string) string {
 			}
 			in.json = true
 			continue
+		case "--wait":
+			if in.output != "probe" {
+				return in.unexpected(a)
+			}
+			if in.payload["wait"] != nil {
+				return in.repeated(a)
+			}
+			in.payload["wait"] = true
+			continue
 		case "--stdin":
 			if in.operation != "profile_add" {
 				return in.unexpected(a)
@@ -232,7 +242,7 @@ func (in *invocation) parseOptions(args []string) string {
 			in.payload["check_host"] = strings.ToLower(value)
 			continue
 		}
-		if in.output == "preflight" && flag == "--expected-generation" {
+		if (in.output == "preflight" || in.output == "probe") && flag == "--expected-generation" {
 			if in.payload["expected_generation"] != nil {
 				return in.repeated(flag)
 			}
@@ -284,6 +294,13 @@ func (in *invocation) parseOptions(args []string) string {
 			return in.usageError("supply a Subscription URL or --stdin, not both")
 		}
 		n++
+	}
+	if in.output == "probe" {
+		if n == 0 {
+			n++
+		} else if in.payload["node"] == "" {
+			return in.usageError("empty Node")
+		}
 	}
 	var missing []string
 	if in.operation == "proxy_select" && in.payload["expected_generation"] == nil {

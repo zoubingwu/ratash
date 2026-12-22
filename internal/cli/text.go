@@ -238,6 +238,14 @@ func human(w io.Writer, kind string, m object) error {
 		p.line("Previous Node: %s", label(m["previous_node"]))
 		p.line("Persisted: %s", yes(m["persisted"]))
 		p.recovery(obj(m["recovery"]))
+	case "probe":
+		p.line("Delay Probes: %s completed of %s, %s failed", text(m["completed"]), text(m["requested"]), text(m["failed"]))
+		if m["timed_out"] == true {
+			p.line("Deadline reached. Remaining probes are still scheduled.")
+		}
+		if m["sample"] != nil {
+			p.latency(obj(m["sample"]))
+		}
 	case "latencies":
 		rows := array(m["samples"])
 		p.line("Latency Samples: %d", len(rows))

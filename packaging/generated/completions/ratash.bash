@@ -97,6 +97,9 @@ _ratash() {
             ratash__subcmd__proxy,groups)
                 cmd="ratash__subcmd__proxy__subcmd__groups"
                 ;;
+            ratash__subcmd__latency,probe)
+                cmd="ratash__subcmd__latency__subcmd__probe"
+                ;;
             *)
                 ;;
         esac
@@ -132,7 +135,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__latency)
-            opts="-h --help list show"
+            opts="-h --help list show probe"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -455,6 +458,11 @@ _ratash() {
             ;;
         ratash__subcmd__proxy__subcmd__groups)
             opts="--json --offset --limit --filter -h --help"
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        ratash__subcmd__latency__subcmd__probe)
+            opts="--json --expected-generation --wait -h --help"
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;

@@ -76,10 +76,11 @@ var params = map[string]string{
 	"profile_list": "", "profile_list_page": "offset", "profile_add": "subscription_url", "profile_use": "profile", "profile_remove": "profile", "profile_refresh": "profile",
 	"rule_list": "", "rule_list_page": "offset", "rule_add": "rule placement ?expected_generation", "rule_replace": "old_rule new_rule ?expected_generation", "rule_remove": "rule ?expected_generation",
 	"proxy_groups_page": "offset", "proxy_list": "group", "proxy_list_page": "group groups_offset nodes_offset", "proxy_select": "group node ?expected_generation",
-	"delay_probe": "expected_generation ?node", "latency_list": "", "latency_show": "node",
+	"run_delay_probe": "expected_generation ?node ?wait", "delay_probe": "expected_generation ?node", "latency_list": "", "latency_show": "node",
 }
 
 type input struct {
+	wait                          bool
 	checkHost                     string
 	op, profile, url, group, node string
 	offset, groups, nodes         int
@@ -152,6 +153,12 @@ func parse(op string, p object) (in input, ok bool) {
 					return
 				}
 				in.nodes = int(value)
+			}
+		case "wait":
+			var valid bool
+			in.wait, valid = v.(bool)
+			if !valid {
+				return
 			}
 		case "dry_run":
 			var valid bool
@@ -250,6 +257,8 @@ func (s *Supervisor) execute(ctx context.Context, in input) (object, *failure) {
 		return s.rulePage(in)
 	case "proxy_groups_page", "proxy_list", "proxy_list_page":
 		return s.proxyPage(in)
+	case "run_delay_probe":
+		return s.manualProbe(ctx, in)
 	case "latency_list", "latency_show", "delay_probe":
 		return s.latency(in)
 	case "log_tail":
