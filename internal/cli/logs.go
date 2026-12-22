@@ -31,10 +31,10 @@ var errGap = errors.New("log tail required")
 var errOutput = errors.New("log output failed")
 
 type logWriter struct {
-	out    io.Writer
-	json   bool
-	after  any
-	filter string
+	out           io.Writer
+	json          bool
+	after         any
+	filter, level string
 }
 
 func parseLog(m object) (logRecord, *failure) {
@@ -44,7 +44,7 @@ func parseLog(m object) (logRecord, *failure) {
 	level, source := str(m["level"]), str(m["source"])
 	if !validSeq || !validTime || !validText || len(message) > 64<<10 ||
 		(level != "debug" && level != "info" && level != "warn" && level != "error") ||
-		(source != "core_api" && source != "stdout" && source != "stderr") {
+		(source != "core_api" && source != "stdout" && source != "stderr" && source != "supervisor") {
 		return logRecord{}, protocol("The Supervisor IPC log record is invalid")
 	}
 	return logRecord{seq, timestamp, level, source, message}, nil
@@ -56,7 +56,7 @@ func (l *logWriter) write(m object) error {
 		return f
 	}
 	l.after = r.Sequence
-	if !strings.Contains(strings.ToLower(r.Message), l.filter) {
+	if l.level != "" && l.level != r.Level || !strings.Contains(strings.ToLower(r.Message), l.filter) {
 		return nil
 	}
 	var err error
@@ -102,6 +102,15 @@ func (l *logWriter) recover(ctx context.Context, call callFunc) error {
 	if rows == nil || len(rows) > 256 || horizon != nil && !isUint(horizon) {
 		return protocol("The Supervisor IPC log tail is invalid")
 	}
+	if tail["gap"] == true {
+		if l.json {
+			if err := encode(l.out, envelope{Version: 1, Gap: true}); err != nil {
+				return errOutput
+			}
+		} else if _, err := fmt.Fprintln(l.out, "Log stream gap. Resuming from recent records."); err != nil {
+			return errOutput
+		}
+	}
 	for _, v := range rows {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -123,7 +132,7 @@ func (in invocation) followLogs(ctx context.Context, stdout, stderr io.Writer, c
 		ctx, cancel = context.WithTimeout(ctx, in.timeout)
 		defer cancel()
 	}
-	l := logWriter{out: stdout, json: jsonMode, filter: in.filter}
+	l := logWriter{out: stdout, json: jsonMode, filter: in.filter, level: in.level}
 	for ctx.Err() == nil {
 		err := follow(ctx, "follow_logs", object{"after_sequence": l.after}, l.receive)
 		if ctx.Err() == nil && errors.Is(err, errGap) {
@@ -173,9 +182,13 @@ func (in invocation) logTail(ctx context.Context, call callFunc) (object, *failu
 		if err != nil {
 			return nil, err
 		}
-		if strings.Contains(strings.ToLower(r.Message), in.filter) {
+		if (in.level == "" || in.level == r.Level) && strings.Contains(strings.ToLower(r.Message), in.filter) {
 			records = append(records, r)
 		}
+	}
+	if len(rows) > 0 {
+		body["earliest_unix_ms"] = obj(rows[0])["timestamp_unix_ms"]
+		body["latest_unix_ms"] = obj(rows[len(rows)-1])["timestamp_unix_ms"]
 	}
 	body["truncated"] = body["gap"] == true || len(records) > in.tail
 	body["records"] = records[max(0, len(records)-in.tail):]

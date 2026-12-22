@@ -2,21 +2,36 @@
 .el .ds Aq '
 .TH RATASH-LOGS 1 2026-08-01 "Ratash 0.3.4" "Ratash User Commands"
 .SH NAME
-ratash\-logs \- Read recent or live Core Logs
+ratash\-logs \- Read recent, live or archived logs
 .SH SYNOPSIS
-\fBratash logs\fR [\fB\-\-follow\fR] [\fB\-\-tail\fR] [\fB\-\-filter\fR] [\fB\-\-timeout\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR]
+\fBratash logs\fR [\fB\-\-follow\fR] [\fB\-\-since\fR] [\fB\-\-until\fR] [\fB\-\-level\fR] [\fB\-\-filter\fR] [\fB\-\-limit\fR] [\fB\-\-offset\fR] [\fB\-\-tail\fR] [\fB\-\-timeout\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIsubcommands\fR]
 .SH DESCRIPTION
-Read recent or live Core Logs
+Read recent, live or archived logs
 .SH OPTIONS
 .TP
 \fB\-\-follow\fR
 Continue streaming until interrupted
 .TP
-\fB\-\-tail\fR \fI<COUNT>\fR
-Return the latest 1 to 256 matching records (default 50)
+\fB\-\-since\fR \fI<TIME>\fR
+Start history at a duration ago (1h, 7d), local YYYY\-MM\-DD HH:MM[:SS] or RFC3339 (default 24h)
+.TP
+\fB\-\-until\fR \fI<TIME>\fR
+End history before this time (default now)
+.TP
+\fB\-\-level\fR \fI<LEVEL>\fR
+Match exactly debug, info, warn or error
 .TP
 \fB\-\-filter\fR \fI<TEXT>\fR
 Match log messages ignoring case
+.TP
+\fB\-\-limit\fR \fI<COUNT>\fR
+Read 1 to 2000 history records in chronological order (default 256, byte bounded)
+.TP
+\fB\-\-offset\fR \fI<OFFSET>\fR
+Skip matching history records from the start
+.TP
+\fB\-\-tail\fR \fI<COUNT>\fR
+Return the latest 1 to 256 matching records from memory (default 50)
 .TP
 \fB\-\-timeout\fR \fI<DURATION>\fR
 Stop following after this duration (up to 5m)
@@ -26,3 +41,16 @@ Emit a versioned JSON document or NDJSON stream
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help
+.SH SUBCOMMANDS
+.TP
+ratash\-logs\-stats(1)
+Summarize archived logs and likely failures
+.TP
+ratash\-logs\-status(1)
+Inspect local log storage and coverage
+.TP
+ratash\-logs\-config(1)
+Change local log retention and persistence
+.TP
+ratash\-logs\-clear(1)
+Delete archived logs and loss counters

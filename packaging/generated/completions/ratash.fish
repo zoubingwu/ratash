@@ -34,7 +34,7 @@ complete -c ratash -n "__fish_ratash_needs_command" -f -a "profile" -d 'Add, lis
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "proxy" -d 'List Proxy Groups and select Nodes'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "latency" -d 'Inspect latency for Active Profile Nodes'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "rule" -d 'List and atomically mutate the Local Rule Set'
-complete -c ratash -n "__fish_ratash_needs_command" -f -a "logs" -d 'Read recent or live Core Logs'
+complete -c ratash -n "__fish_ratash_needs_command" -f -a "logs" -d 'Read recent, live or archived logs'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "help" -d 'Show command help or the AI Agent operation contract'
 complete -c ratash -n "__fish_ratash_using_subcommand start" -l json -d 'Emit a versioned JSON document or NDJSON stream'
 complete -c ratash -n "__fish_ratash_using_subcommand start" -s h -l help -d 'Print help'
@@ -88,7 +88,7 @@ complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subc
 complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from replace" -s h -l help -d 'Print help'
 complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from remove" -l json -d 'Emit a versioned JSON document or NDJSON stream'
 complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from remove" -s h -l help -d 'Print help'
-complete -c ratash -n "__fish_ratash_using_subcommand logs" -l follow -d 'Continue streaming until interrupted'
+complete -c ratash -n "__fish_ratash_using_subcommand logs; and not __fish_seen_subcommand_from stats status clear config" -l follow -d 'Continue streaming until interrupted'
 complete -c ratash -n "__fish_ratash_using_subcommand logs" -l json -d 'Emit a versioned JSON document or NDJSON stream'
 complete -c ratash -n "__fish_ratash_using_subcommand logs" -s h -l help -d 'Print help'
 complete -c ratash -n "__fish_ratash_using_subcommand help" -s h -l help -d 'Print help (see more with \'--help\')'
@@ -128,9 +128,9 @@ complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_se
 complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_seen_subcommand_from list" -l host -d 'Match a destination host exactly' -r
 complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_seen_subcommand_from list" -l limit -d 'Limit the number of records' -r
 complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_seen_subcommand_from list" -l json -d 'Emit a versioned JSON document or NDJSON stream'
-complete -c ratash -n "__fish_ratash_using_subcommand logs" -l tail -d 'Return the latest 1 to 256 matching records (default 50)' -r
-complete -c ratash -n "__fish_ratash_using_subcommand logs" -l filter -d 'Match log messages ignoring case' -r
-complete -c ratash -n "__fish_ratash_using_subcommand logs" -l timeout -d 'Stop following after this duration (up to 5m)' -r
+complete -c ratash -n "__fish_ratash_using_subcommand logs; and not __fish_seen_subcommand_from stats status clear config" -l tail -d 'Return the latest 1 to 256 matching records (default 50)' -r
+complete -c ratash -n "__fish_ratash_using_subcommand logs; and not __fish_seen_subcommand_from status clear config" -l filter -d 'Match log messages ignoring case' -r
+complete -c ratash -n "__fish_ratash_using_subcommand logs; and not __fish_seen_subcommand_from stats status clear config" -l timeout -d 'Stop following after this duration (up to 5m)' -r
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from list" -l filter -d 'Match the name or Rule String ignoring case' -r
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from list" -l limit -d 'Limit the number of matching records' -r
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from list" -l offset -d 'Skip matching records from the start' -r
@@ -167,3 +167,16 @@ complete -c ratash -n "__fish_ratash_using_subcommand doctor" -s h -l help -d 'P
 complete -c ratash -n "__fish_ratash_using_subcommand doctor" -l json -d 'Emit a versioned JSON document or NDJSON stream'
 complete -c ratash -n "__fish_ratash_using_subcommand help; and __fish_seen_subcommand_from agent" -l json -d 'Emit the agent contract as JSON'
 complete -c ratash -n "__fish_ratash_using_subcommand help; and __fish_seen_subcommand_from agent" -f -a "routing troubleshooting"
+complete -c ratash -n "__fish_ratash_using_subcommand logs; and not __fish_seen_subcommand_from stats status clear config" -f -a "stats" -d 'Summarize archived logs and likely failures'
+complete -c ratash -n "__fish_ratash_using_subcommand logs; and not __fish_seen_subcommand_from stats status clear config" -f -a "status" -d 'Inspect local log storage and coverage'
+complete -c ratash -n "__fish_ratash_using_subcommand logs; and not __fish_seen_subcommand_from stats status clear config" -f -a "config" -d 'Change local log retention and persistence'
+complete -c ratash -n "__fish_ratash_using_subcommand logs; and not __fish_seen_subcommand_from stats status clear config" -f -a "clear" -d 'Delete archived logs and loss counters'
+complete -c ratash -n "__fish_ratash_using_subcommand logs; and not __fish_seen_subcommand_from status clear config" -l since -d 'Start history at a duration ago, a local time or RFC3339' -r
+complete -c ratash -n "__fish_ratash_using_subcommand logs; and not __fish_seen_subcommand_from status clear config" -l until -d 'End history before this time' -r
+complete -c ratash -n "__fish_ratash_using_subcommand logs; and not __fish_seen_subcommand_from status clear config" -l level -d 'Match one log level' -r
+complete -c ratash -n "__fish_ratash_using_subcommand logs; and not __fish_seen_subcommand_from status clear config stats" -l limit -d 'Limit the number of history records' -r
+complete -c ratash -n "__fish_ratash_using_subcommand logs; and not __fish_seen_subcommand_from status clear config stats" -l offset -d 'Skip matching history records' -r
+complete -c ratash -n "__fish_ratash_using_subcommand logs; and __fish_seen_subcommand_from config" -l enabled -d 'Enable or disable persistence' -r
+complete -c ratash -n "__fish_ratash_using_subcommand logs; and __fish_seen_subcommand_from config" -l days -d 'Set retention in days' -r
+complete -c ratash -n "__fish_ratash_using_subcommand logs; and __fish_seen_subcommand_from config" -l max-mb -d 'Set history capacity in MiB' -r
+complete -c ratash -n "__fish_ratash_using_subcommand logs; and __fish_seen_subcommand_from config" -l minimum -d 'Set minimum persisted level' -r

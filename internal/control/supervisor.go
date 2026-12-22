@@ -4,12 +4,14 @@ package control
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/zoubingwu/ratash/internal/config"
+	"github.com/zoubingwu/ratash/internal/loghistory"
 	"github.com/zoubingwu/ratash/internal/mihomo"
 	"github.com/zoubingwu/ratash/internal/state"
 )
@@ -113,10 +115,13 @@ func Open(parent context.Context, root string, open func(context.Context) (Runti
 		cancel()
 		return nil, e
 	}
+	s.logs.history = loghistory.Open(root)
+	s.event("info", "Supervisor started")
 	if p := st.Active(); p != nil {
 		raw, err := store.Snapshot(p)
 		if err != nil || !config.MatchesSaved(raw, st.Rules, st.Config) {
 			cancel()
+			s.logs.history.Close()
 			return nil, state.ErrCorrupt
 		}
 		if st.Overrides == nil {
@@ -175,6 +180,10 @@ func (s *Supervisor) restoreRuntime(ctx context.Context) error {
 func (s *Supervisor) Close() error {
 	s.cancel()
 	s.workers.Wait()
+	defer func() {
+		s.event("info", "Supervisor stopping")
+		s.logs.history.Close()
+	}()
 	s.tx.Lock()
 	defer s.tx.Unlock()
 	if s.pending != nil {
@@ -187,6 +196,12 @@ func (s *Supervisor) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err := s.runtime.Stop(ctx)
+	if err != nil {
+		s.event("error", "Core stop failed")
+	} else {
+		s.event("info", "Core stopped")
+	}
+	s.drainLogs()
 	s.core.Close()
 	return errors.Join(err, s.runtime.Close())
 }
@@ -264,6 +279,9 @@ func (s *Supervisor) setInstance(id uint64) {
 	defer s.mu.Unlock()
 	s.controller = s.runtime.Endpoint().Path
 	if s.instance != id || s.pid != pid {
+		if id != 0 {
+			s.event("info", fmt.Sprintf("Core ready instance=%d", id))
+		}
 		wake(s.identityChanged)
 	}
 	s.pid, s.instance = pid, id
@@ -310,6 +328,11 @@ func (s *Supervisor) phase(phase string, candidate, committed uint64, r object) 
 	if phase == "succeeded" || phase == "failed" {
 		wake(s.identityChanged)
 	}
+	level := "info"
+	if phase == "failed" || phase == "recovering" {
+		level = "error"
+	}
+	s.event(level, fmt.Sprintf("Runtime Apply %s candidate=%d committed=%d", phase, candidate, committed))
 	s.apply = object{"phase": phase, "candidate_generation": optional(candidate), "committed_generation": optional(committed), "recovery": r}
 	s.notify()
 }
@@ -458,6 +481,7 @@ func (s *Supervisor) reconcile(now time.Time, retry *runtimeRetry) {
 		changed := latest != s.instance
 		s.mu.Unlock()
 		if changed {
+			s.event("warn", "Core instance interrupted")
 			s.pause()
 		}
 		s.setInstance(latest)

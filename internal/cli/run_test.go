@@ -250,6 +250,12 @@ func TestAgentContract(t *testing.T) {
 				t.Fatal(row)
 			}
 		}
+		if rows["logs stats"]["effect"] != "read" || rows["logs status"]["effect"] != "read" {
+			t.Fatal(topic)
+		}
+		if topic == "" && (rows["logs clear"]["effect"] != "write" || rows["logs config"]["effect"] != "write") {
+			t.Fatal(rows)
+		}
 		if rows["doctor"] == nil || rows["route explain"] == nil {
 			t.Fatal(topic)
 		}
@@ -262,6 +268,25 @@ func TestAgentContract(t *testing.T) {
 					t.Fatal(c.path)
 				}
 			}
+		}
+	}
+}
+
+func TestArchivedLogWindow(t *testing.T) {
+	args := []string{"logs", "--since", "2026-12-21 14:00", "--until", "2026-12-21 14:01", "--level", "warning", "--filter", "EXAMPLE", "--offset", "90000", "--json"}
+	var out, errs bytes.Buffer
+	call := func(ctx context.Context, op string, p object) (object, error) {
+		if op != "log_history" || p["until"].(int64)-p["since"].(int64) != 60000 || p["level"] != "warn" || p["filter"] != "example" || p["offset"] != 90000 {
+			t.Fatal(op, p)
+		}
+		return reply(op, object{"enabled": true, "minimum": "info", "days": 7, "max_mb": 500, "gap": true, "gap_reasons": []any{"missing_day"}, "next_offset": 90001, "truncated": true, "records": []any{object{"timestamp_unix_ms": p["since"], "level": "warn", "message": "example", "source": "core_api", "private": "hidden"}}}), nil
+	}
+	if code := Run(t.Context(), args, nil, &out, &errs, call, nil); code != 0 || !strings.Contains(out.String(), `"next_offset":90001`) || !strings.Contains(out.String(), "missing_day") || strings.Contains(out.String(), "hidden") {
+		t.Fatal(code, out.String(), errs.String())
+	}
+	for _, args := range [][]string{{"logs", "--follow", "--since", "1h"}, {"logs", "--since", "1h", "--until", "2h"}, {"logs", "config", "--days", "0"}, {"logs", "clear", "--filter", "example"}} {
+		if _, usage := parse(args); usage == "" {
+			t.Fatal(args)
 		}
 	}
 }

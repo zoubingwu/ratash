@@ -230,6 +230,15 @@ func parse(op string, p object) (in input, ok bool) {
 
 // Handle accepts a validated local peer and never reflects raw inputs in errors.
 func (s *Supervisor) Handle(ctx context.Context, op string, payload object, reply func(object) error) {
+	switch op {
+	case "log_history", "log_stats", "log_status", "log_clear", "log_config":
+		result := history(ctx, s.logs.history, op, payload)
+		if op == "log_config" && result["error"] == nil {
+			s.event("info", "Log policy changed")
+		}
+		_ = reply(result)
+		return
+	}
 	in, ok := parse(op, payload)
 	if !ok {
 		_ = reply(object{"error": fail("protocol_mismatch", "The IPC request is invalid")})
@@ -432,6 +441,7 @@ func (s *Supervisor) selectNode(ctx context.Context, in input, st *state.State) 
 		s.mu.Unlock()
 		return nil, fail("external_operation_failed", "The Node selection could not be restored after persistence failed")
 	}
+	s.event("info", "Node selected using "+n.Name)
 	selected := view.Selected(g.ID, n)
 	s.mu.Lock()
 	s.setHealth("selection_compensation", false)

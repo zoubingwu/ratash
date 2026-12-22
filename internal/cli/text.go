@@ -227,7 +227,12 @@ func human(w io.Writer, kind string, m object) error {
 		p.line("Matches: %s of %s | Offset: %s | Truncated: %s", text(m["matched"]), text(m["total"]), text(m["offset"]), yes(m["truncated"]))
 	}
 	switch kind {
+	case "log_history", "log_status", "log_stats", "log_clear", "log_config":
+		p.history(kind, m)
 	case "logs":
+		if m["truncated"] == true {
+			p.line("Recent logs truncated | gap %s | dropped %s", yes(m["gap"]), text(m["dropped_total"]))
+		}
 		for _, r := range m["records"].([]logRecord) {
 			p.line("%d %-5s %-8s %s", r.Timestamp, strings.ToUpper(r.Level), r.Source, singleLine(r.Message))
 		}

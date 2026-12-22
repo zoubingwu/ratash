@@ -22,6 +22,7 @@ type envelope struct {
 	Version int        `json:"schema_version"`
 	Data    object     `json:"data,omitempty"`
 	Error   *failure   `json:"error,omitempty"`
+	Gap     bool       `json:"gap,omitempty"`
 	Event   *logRecord `json:"event,omitempty"`
 }
 
@@ -179,7 +180,7 @@ func request(ctx context.Context, call callFunc, op string, payload object) (obj
 	}
 	if err != nil {
 		switch op {
-		case "apply_change", "start", "stop", "restart", "profile_add", "profile_use", "profile_remove", "proxy_select", "rule_add", "rule_replace", "rule_remove":
+		case "log_clear", "log_config", "apply_change", "start", "stop", "restart", "profile_add", "profile_use", "profile_remove", "proxy_select", "rule_add", "rule_replace", "rule_remove":
 			return nil, &failure{Code: "external_operation_failed", Message: "The IPC mutation outcome is unknown. Query current state before retrying."}
 		}
 		return nil, unavailable()

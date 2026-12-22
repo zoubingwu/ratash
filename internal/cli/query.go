@@ -9,10 +9,10 @@ import (
 )
 
 type query struct {
-	host, filter, target, sort string
-	offset                     *int
-	limit, tail                int
-	timeout                    time.Duration
+	host, filter, target, sort, level string
+	offset                            *int
+	limit, tail                       int
+	timeout                           time.Duration
 }
 
 func (c command) queryOptions() []argument {
@@ -26,8 +26,10 @@ func (c command) queryOptions() []argument {
 			opts = append(opts, argument{"    --sort <ORDER>", "Sort by delay with fresh samples first"})
 		}
 		return opts
-	case "logs":
-		return []argument{{"    --tail <COUNT>", "Return the latest 1 to 256 matching records (default 50)"}, {"    --filter <TEXT>", "Match log messages ignoring case"}, {"    --timeout <DURATION>", "Stop following after this duration (up to 5m)"}}
+	case "logs", "log_stats":
+		return c.logOptions()
+	case "log_config":
+		return []argument{{"    --enabled <BOOL>", "Enable or disable persistence (true or false)"}, {"    --days <DAYS>", "Retain 1 to 90 local calendar days including today"}, {"    --max-mb <MIB>", "Limit history to 1 to 10240 MiB"}, {"    --minimum <LEVEL>", "Persist debug, info, warn or error and higher"}}
 	case "connections":
 		return []argument{{"    --host <HOST>", "Match a destination host exactly"}, {"    --limit <COUNT>", "Limit the number of records"}}
 	}
@@ -48,12 +50,18 @@ func (in *invocation) queryFlag(flag, value string, inline bool, args []string, 
 			return true, in.usageError("a value is required for " + flag)
 		}
 		switch flag {
+		case "--since", "--until", "--level", "--enabled", "--days", "--max-mb", "--minimum":
+			return true, in.logFlag(flag, value)
 		case "--offset":
 			if in.offset != nil {
 				return true, in.repeated(flag)
 			}
 			n, err := strconv.Atoi(value)
-			if err != nil || n < 0 || n > 20000 {
+			if in.output == "logs" {
+				if err != nil || n < 0 {
+					return true, in.usageError("log offset must be nonnegative")
+				}
+			} else if err != nil || n < 0 || n > 20000 {
 				return true, in.usageError("offset must be between 0 and 20000")
 			}
 			in.offset = &n
@@ -103,8 +111,12 @@ func (in *invocation) queryFlag(flag, value string, inline bool, args []string, 
 				return true, in.repeated(flag)
 			}
 			n, err := strconv.Atoi(value)
-			if err != nil || n < 1 || n > 20000 {
-				return true, in.usageError("limit must be between 1 and 20000")
+			maxLimit := 20000
+			if in.output == "logs" {
+				maxLimit = 2000
+			}
+			if err != nil || n < 1 || n > maxLimit {
+				return true, in.usageError("limit must be between 1 and " + strconv.Itoa(maxLimit))
 			}
 			in.limit = n
 		}

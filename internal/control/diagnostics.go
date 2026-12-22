@@ -24,6 +24,11 @@ func (s *Supervisor) setHealth(cause string, active bool) {
 	} else {
 		delete(s.health, cause)
 	}
+	if active {
+		s.event("warn", cause+" failed")
+	} else {
+		s.event("info", cause+" recovered")
+	}
 	s.diagnosticSequence++
 	d := Diagnostic{s.diagnosticSequence, time.Now().UnixMilli(), cause, active, s.st.Generation, s.instance}
 	if len(s.diagnostics) == 256 {

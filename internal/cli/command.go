@@ -61,7 +61,11 @@ var commands = []command{
 	{"rule add", "Preview inserting a Rule String at an explicit position", "rule_add", "preflight", []argument{{"rule", "Complete, case-sensitive Mihomo Rule String to insert"}}},
 	{"rule replace", "Preview replacing one exact, complete Rule String", "rule_replace", "preflight", []argument{{"old_rule", "Exact, complete Rule String to replace"}, {"new_rule", "Complete Rule String to insert in its place"}}},
 	{"rule remove", "Preview removing one exact, complete Rule String", "rule_remove", "preflight", []argument{{"rule", "Exact, complete Rule String to remove"}}},
-	{"logs", "Read recent or live Core Logs", "follow_logs", "logs", nil},
+	{"logs", "Read recent, live or archived logs", "follow_logs", "logs", nil},
+	{"logs stats", "Summarize archived logs and likely failures", "log_stats", "log_stats", nil},
+	{"logs status", "Inspect local log storage and coverage", "log_status", "log_status", nil},
+	{"logs config", "Change local log retention and persistence", "log_config", "log_config", nil},
+	{"logs clear", "Delete archived logs and loss counters", "log_clear", "log_clear", nil},
 	{"help", "Show command help or the AI Agent operation contract", "", "", []argument{{"topic", "Optional audience-specific help topic"}}},
 }
 
@@ -134,6 +138,9 @@ func parse(args []string) (invocation, string) {
 			return in, in.usageError(fmt.Sprintf("unrecognized subcommand '%s'", safe(word)))
 		}
 		in.command = commands[i]
+		if path == "logs" && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+			in.operation = ""
+		}
 	}
 	if in.path == "help" {
 		switch {
@@ -307,6 +314,9 @@ func (in *invocation) parseOptions(args []string) string {
 	}
 	if in.operation == "rule_add" && position == "" {
 		missing = append(missing, placementUsage)
+	}
+	if msg := in.logQuery(); msg != "" {
+		return msg
 	}
 	if in.operation == "follow_logs" {
 		if in.follow && in.tail != 0 {

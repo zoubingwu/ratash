@@ -54,7 +54,7 @@ agent [routing|troubleshooting] [\-\-json]: Stable operation guidance for AI Age
 		}
 	}
 	if children := c.children(false); len(children) != 0 {
-		if c.path == "" {
+		if c.path == "" || c.path == "logs" {
 			synopsis.WriteString(` [\fIsubcommands\fR]`)
 		} else {
 			synopsis.WriteString(` <\fIsubcommands\fR>`)

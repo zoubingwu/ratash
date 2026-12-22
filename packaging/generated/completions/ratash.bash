@@ -22,6 +22,9 @@ _ratash() {
             ratash,latency)
                 cmd="ratash__subcmd__latency"
                 ;;
+            ratash__subcmd__logs,stats|ratash__subcmd__logs,status|ratash__subcmd__logs,clear|ratash__subcmd__logs,config)
+                cmd="ratash__subcmd__logs__subcmd__${i}"
+                ;;
             ratash,logs)
                 cmd="ratash__subcmd__logs"
                 ;;
@@ -188,8 +191,28 @@ _ratash() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        ratash__subcmd__logs__subcmd__stats)
+            opts="-h --help --json --since --until --level --filter"
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        ratash__subcmd__logs__subcmd__status)
+            opts="-h --help --json"
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        ratash__subcmd__logs__subcmd__clear)
+            opts="-h --help --json"
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        ratash__subcmd__logs__subcmd__config)
+            opts="-h --help --json --enabled --days --max-mb --minimum"
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         ratash__subcmd__logs)
-            opts="--timeout --filter --tail -h --follow --json --help"
+            opts="stats status config clear --since --until --level --limit --offset --timeout --filter --tail -h --follow --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
