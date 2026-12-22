@@ -23,6 +23,7 @@ import (
 	"github.com/zoubingwu/ratash/internal/config"
 	"github.com/zoubingwu/ratash/internal/ipc"
 	"github.com/zoubingwu/ratash/internal/mihomo"
+	"github.com/zoubingwu/ratash/internal/state"
 )
 
 type fixtureRuntime struct {
@@ -30,6 +31,7 @@ type fixtureRuntime struct {
 	instance    uint64
 	generations []uint64
 	reject      atomic.Bool
+	offline     atomic.Bool
 	mu          sync.Mutex
 	selects     atomic.Int32
 }
@@ -297,4 +299,12 @@ func TestV1UpgradeRebindsTheController(t *testing.T) {
 	if !strings.Contains(string(st.Config), f.ep.Path) || strings.Contains(string(st.Config), "fixture-session") {
 		t.Fatal("reused old endpoint")
 	}
+}
+
+func (f *fixtureRuntime) CheckRoutes(_ context.Context, _ *config.Config, _ []state.Selection, _ string, extra string) ([]mihomo.Check, error) {
+	var checks []mihomo.Check
+	for _, host := range mihomo.CheckHosts(extra) {
+		checks = append(checks, mihomo.Check{Host: host, Passed: !f.offline.Load()})
+	}
+	return checks, nil
 }

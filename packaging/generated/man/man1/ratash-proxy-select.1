@@ -4,10 +4,13 @@
 .SH NAME
 ratash\-proxy\-select \- Select one Node in a Proxy Group
 .SH SYNOPSIS
-\fBratash proxy select\fR [\fB\-\-dry\-run\fR] [\fB\-\-expected\-generation\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIGROUP\fR> <\fINODE\fR>
+\fBratash proxy select\fR [\fB\-\-check\-host\fR] [\fB\-\-dry\-run\fR] [\fB\-\-expected\-generation\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIGROUP\fR> <\fINODE\fR>
 .SH DESCRIPTION
 Select one Node in a Proxy Group
 .SH OPTIONS
+.TP
+\fB\-\-check\-host\fR \fI<HOST>\fR
+Also require an HTTPS response from this host
 .TP
 \fB\-\-dry\-run\fR
 Validate without issuing an apply ID

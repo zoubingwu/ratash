@@ -93,7 +93,7 @@ func (s *Supervisor) add(ctx context.Context, in input) (object, *failure) {
 		next.RulesRevision = 1
 	}
 	if in.preview {
-		return s.profilePreview(in, "added", next, &next.Profiles[len(next.Profiles)-1], raw, c)
+		return s.profilePreview(ctx, in, "added", next, &next.Profiles[len(next.Profiles)-1], raw, c)
 	}
 	if next.Profiles[len(next.Profiles)-1].Snapshot, e = s.store.SaveSnapshot(raw); e != nil {
 		return nil, internalError()
@@ -128,7 +128,7 @@ func (s *Supervisor) editProfile(ctx context.Context, in input, st *state.State)
 	}
 	if p.ID == st.ActiveID {
 		if in.preview {
-			return s.preview(in, nil, object{"action": "activated", "profile": summary(p, p.ID)})
+			return s.preview(ctx, in, nil, object{"action": "activated", "profile": summary(p, p.ID)})
 		}
 		return mutation("activated", p, p.ID, applyResult("not_required", 0, st.Generation, recovery("not_required", 0))), nil
 	}
@@ -142,7 +142,7 @@ func (s *Supervisor) editProfile(ctx context.Context, in input, st *state.State)
 		return nil, configError(e)
 	}
 	if in.preview {
-		return s.profilePreview(in, "activated", next, next.Active(), nil, c)
+		return s.profilePreview(ctx, in, "activated", next, next.Active(), nil, c)
 	}
 	applied, f := s.transact(ctx, next, c)
 	if f != nil {
@@ -237,7 +237,7 @@ func (s *Supervisor) download(ctx context.Context, captured *state.State, p *sta
 		return failed("validate", configError(e))
 	}
 	if in.preview {
-		return s.profilePreview(in, "refreshed", next, updated, raw, c)
+		return s.profilePreview(ctx, in, "refreshed", next, updated, raw, c)
 	}
 	if updated.Snapshot, e = s.store.SaveSnapshot(raw); e != nil {
 		return failed("validate", internalError())

@@ -229,6 +229,7 @@ func human(w io.Writer, kind string, m object) error {
 		p.rules(m)
 	case "preflight":
 		p.line("Preview only. No change applied.")
+		p.checks(m)
 		if m["selected_node"] != nil {
 			p.line("Group %s: %s -> %s", text(m["group"]), label(m["previous_node"]), label(m["selected_node"]))
 		} else if m["profile"] != nil {
@@ -271,6 +272,8 @@ func humanError(w io.Writer, f *failure) error {
 	p.line("%s", safe(f.Message))
 	d := f.Details
 	switch {
+	case d["stage"] == "connectivity":
+		p.checks(d)
 	case d["conflicting_rule"] != nil:
 		p.line("Conflict at %s: %s", text(d["conflicting_position"]), text(d["conflicting_rule"]))
 	case d["candidates"] != nil:
@@ -292,4 +295,11 @@ func humanError(w io.Writer, f *failure) error {
 		p.line("Failure Category: %s", text(d["failure_category"]))
 	}
 	return p.Flush()
+}
+
+func (p printer) checks(m object) {
+	for _, item := range array(m["checks"]) {
+		check := obj(item)
+		p.line("%s passed=%s http=%s elapsed=%sms reason=%s", text(check["host"]), yes(check["passed"]), text(check["http_status"]), text(check["elapsed_ms"]), text(check["reason"]))
+	}
 }

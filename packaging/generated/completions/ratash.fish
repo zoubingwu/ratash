@@ -113,3 +113,10 @@ complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_s
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from refresh" -l json -d 'Emit a versioned JSON document or NDJSON stream'
 complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from select" -l dry-run -d 'Validate without issuing an apply ID'
 complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from select" -l expected-generation -d 'Reject a different Runtime Generation' -r
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from add" -l check-host -d 'Also require an HTTPS response from this host' -r
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from use" -l check-host -d 'Also require an HTTPS response from this host' -r
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from refresh" -l check-host -d 'Also require an HTTPS response from this host' -r
+complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from select" -l check-host -d 'Also require an HTTPS response from this host' -r
+complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from add" -l check-host -d 'Also require an HTTPS response from this host' -r
+complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from replace" -l check-host -d 'Also require an HTTPS response from this host' -r
+complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from remove" -l check-host -d 'Also require an HTTPS response from this host' -r

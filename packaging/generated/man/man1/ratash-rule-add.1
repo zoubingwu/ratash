@@ -4,7 +4,7 @@
 .SH NAME
 ratash\-rule\-add \- Insert one complete Rule String at an explicit position
 .SH SYNOPSIS
-\fBratash rule add\fR [\fB\-\-prepend\fR] [\fB\-\-append\fR] [\fB\-\-before\fR] [\fB\-\-after\fR] [\fB\-\-dry\-run\fR] [\fB\-\-expected\-generation\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIRULE\fR>
+\fBratash rule add\fR [\fB\-\-prepend\fR] [\fB\-\-append\fR] [\fB\-\-before\fR] [\fB\-\-after\fR] [\fB\-\-check\-host\fR] [\fB\-\-dry\-run\fR] [\fB\-\-expected\-generation\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIRULE\fR>
 .SH DESCRIPTION
 Insert one complete Rule String at an explicit position
 .SH OPTIONS
@@ -20,6 +20,9 @@ Insert before this exact, complete Rule String
 .TP
 \fB\-\-after\fR \fI<AFTER>\fR
 Insert after this exact, complete Rule String
+.TP
+\fB\-\-check\-host\fR \fI<HOST>\fR
+Also require an HTTPS response from this host
 .TP
 \fB\-\-dry\-run\fR
 Validate without issuing an apply ID
