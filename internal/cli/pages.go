@@ -49,6 +49,9 @@ func (in *invocation) execute(ctx context.Context, call callFunc) (object, *fail
 		if f != nil {
 			return nil, f
 		}
+		if result["output"] == "status" && in.output == "doctor" {
+			return diagnose(obj(result["data"]))
+		}
 		if result["output"] == "status" && in.output == "connections" {
 			return in.connections(obj(result["data"]))
 		}

@@ -32,6 +32,7 @@ type fixtureRuntime struct {
 	generations []uint64
 	reject      atomic.Bool
 	offline     atomic.Bool
+	quietLogs   atomic.Bool
 	mu          sync.Mutex
 	selects     atomic.Int32
 }
@@ -92,6 +93,10 @@ func fixture(t *testing.T) (*fixtureRuntime, string) {
 			}
 			defer conn.Close()
 			if path == "/logs" {
+				if f.quietLogs.Load() {
+					_, _, _ = conn.ReadMessage()
+					return
+				}
 				path = "/log"
 			}
 			data, e := os.ReadFile("../../fixtures/mihomo/v1.19.28" + path + ".json")

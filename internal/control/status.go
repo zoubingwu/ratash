@@ -40,7 +40,13 @@ func (s *Supervisor) observe(ctx context.Context, kind string) {
 	delay := 250 * time.Millisecond
 	for ctx.Err() == nil {
 		s.stream(ctx, kind, "connecting")
-		_ = s.core.Subscribe(ctx, kind, func(frame []byte) error {
+		_ = s.core.Subscribe(ctx, kind, func() {
+			// An established log stream can be quiet indefinitely. Traffic and
+			// connection streams require fresh frames before reporting health.
+			if kind == "logs" {
+				s.stream(ctx, kind, "healthy")
+			}
+		}, func(frame []byte) error {
 			now := time.Now().UnixMilli()
 			var sample rates
 			var flows mihomo.Connections

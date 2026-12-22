@@ -284,3 +284,28 @@ func TestRouteEvidence(t *testing.T) {
 		t.Fatal(stale)
 	}
 }
+
+func TestDoctorDoesNotConnect(t *testing.T) {
+	f := cliSession(t)
+	result := f.call(0, "doctor")
+	issues := result["issues"].([]any)
+	if result["healthy"] != false || len(issues) != 1 || issues[0] != "no_active_profile" || result["connections"] != nil || len(f.history()) != 0 {
+		t.Fatal(result)
+	}
+}
+
+func TestDoctorWithIdleLogStream(t *testing.T) {
+	f := cliSession(t)
+	f.quietLogs.Store(true)
+	f.apply("profile", "add", f.url)
+	for deadline := time.Now().Add(2 * time.Second); ; {
+		result := f.call(0, "doctor")
+		if result["healthy"] == true {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(result["issues"])
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

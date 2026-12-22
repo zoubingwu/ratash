@@ -162,3 +162,6 @@ complete -c ratash -n "__fish_ratash_using_subcommand route; and not __fish_seen
 complete -c ratash -n "__fish_ratash_using_subcommand route; and not __fish_seen_subcommand_from explain" -f -a "explain" -d 'Show observed routes and possible static rules for one host'
 complete -c ratash -n "__fish_ratash_using_subcommand route; and __fish_seen_subcommand_from explain" -s h -l help -d 'Print help'
 complete -c ratash -n "__fish_ratash_using_subcommand route; and __fish_seen_subcommand_from explain" -l json -d 'Emit a versioned JSON document or NDJSON stream'
+complete -c ratash -n "__fish_ratash_needs_command" -f -a "doctor" -d 'Check local runtime health without connecting or sending traffic'
+complete -c ratash -n "__fish_ratash_using_subcommand doctor" -s h -l help -d 'Print help'
+complete -c ratash -n "__fish_ratash_using_subcommand doctor" -l json -d 'Emit a versioned JSON document or NDJSON stream'
