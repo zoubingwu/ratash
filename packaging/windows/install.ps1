@@ -62,7 +62,7 @@ New-Item -ItemType Directory -Force -Path "$root\service" | Out-Null
 icacls.exe "$root\service" /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
 if ($LASTEXITCODE) { throw 'Could not restrict the service state directory.' }
 Set-Content -LiteralPath "$root\owner.sid" -Value $sid -Encoding Ascii
-foreach ($item in 'ratash.exe', 'ratash-mihomo.exe', 'desktop', 'geodata', 'licenses') {
+foreach ($item in 'ratash.exe', 'ratash-mihomo.exe', 'desktop', 'geodata', 'licenses', 'skills') {
     Copy-Item -LiteralPath "$PSScriptRoot\$item" -Destination $root -Recurse -Force
 }
 if (!$service) {

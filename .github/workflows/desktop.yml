@@ -50,6 +50,8 @@ jobs:
           test "$(cat architecture)" = "$(uname -m)"
           ./ratash --version
           test -s io.ratash.desktop.png
+          cmp skills/ratash/SKILL.md "$GITHUB_WORKSPACE/skills/ratash/SKILL.md"
+          cmp skills/ratash/agents/openai.yaml "$GITHUB_WORKSPACE/skills/ratash/agents/openai.yaml"
           go version -m desktop/Ratash | grep -F github.com/egoist/mygo
           go version -m desktop/Ratash | grep -F "GOARCH=$(go env GOARCH)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

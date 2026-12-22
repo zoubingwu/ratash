@@ -60,6 +60,8 @@ Before switching routes, both preview and apply require HTTPS checks to `api.ope
 
 See the [Ratash agent skill](skills/ratash/SKILL.md). Run `ratash help agent --json` for the installed command contract or `ratash help agent troubleshooting` for read-only commands.
 
+To enable the skill, link or copy the bundled `ratash` folder into your agent's skills directory. Find it at `/usr/local/share/ratash/skills/ratash` on macOS and Linux or `C:\Program Files\Ratash\skills\ratash` on Windows. The installer leaves your agent settings alone.
+
 ## Updates and removal
 
 Choose **Settings → Check for Updates**. Desktop updates install on quit without interrupting your connection. Full updates require administrator approval and briefly interrupt traffic. On Linux, full updates require `pkexec` and a graphical polkit agent.

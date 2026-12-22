@@ -50,6 +50,10 @@ foreach ($asset in $catalog.assets) {
 curl.exe -fsSL --retry 3 "https://raw.githubusercontent.com/MetaCubeX/mihomo/$core/LICENSE" -o "$licenses\Mihomo-GPL-3.0.txt"
 curl.exe -fsSL --retry 3 "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/$($catalog.source_commit)/LICENSE" -o "$licenses\MetaCubeX-meta-rules-dat-GPL-3.0.txt"
 Copy-Item $manifest, 'packaging\macos\GeoData-NOTICE.txt' $licenses
+$skill = Join-Path $out 'skills\ratash'
+New-Item -ItemType Directory -Force -Path "$skill\agents" | Out-Null
+Copy-Item 'skills\ratash\SKILL.md' $skill
+Copy-Item 'skills\ratash\agents\openai.yaml' "$skill\agents"
 Copy-Item 'packaging\windows\install.ps1' $out
 
 foreach ($exe in @('ratash.exe', 'desktop\Ratash.exe', 'ratash-mihomo.exe')) {

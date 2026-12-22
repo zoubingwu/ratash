@@ -60,6 +60,8 @@ download "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/$source_com
 cp "$manifest" packaging/macos/GeoData-NOTICE.txt "$out/licenses/"
 ./scripts/validate-pinned-mihomo-geodata.sh "$out/ratash-mihomo" "$work/geodata"
 install -m 0644 "$work/geodata/Country.mmdb" "$work/geodata/GeoSite.dat" "$out/geodata/"
+install -Dm 0644 skills/ratash/SKILL.md "$out/skills/ratash/SKILL.md"
+install -Dm 0644 skills/ratash/agents/openai.yaml "$out/skills/ratash/agents/openai.yaml"
 cp packaging/linux/* "$out/"
 chmod -R u=rwX,go=rX "$out"
 chmod 0755 "$out/ratash" "$out/ratash-mihomo" "$out/desktop/Ratash" "$out/install.sh"
