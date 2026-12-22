@@ -33,6 +33,12 @@ func (s *Supervisor) stream(ctx context.Context, kind, state string) {
 	if s.telemetry.streams == nil {
 		s.telemetry.streams = map[string]string{}
 	}
+	if kind == "logs" && state == "disconnected" {
+		s.event("warn", "Core log stream disconnected")
+	}
+	if kind == "logs" && state == "healthy" {
+		s.event("info", "Core log stream connected")
+	}
 	s.telemetry.streams[kind] = state
 }
 
@@ -82,6 +88,13 @@ func (s *Supervisor) observe(ctx context.Context, core *mihomo.Client, kind stri
 			}
 			s.mu.Unlock()
 			if kind == "logs" {
+				switch log.Type {
+				case "warning":
+					log.Type = "warn"
+				case "debug", "info", "warn", "error":
+				default:
+					log.Type = "error"
+				}
 				s.logs.append(logRecord{Time: now, Level: log.Type, Source: "core_api", Message: log.Payload})
 			}
 			return nil

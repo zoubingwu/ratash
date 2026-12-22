@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/zoubingwu/ratash/internal/loghistory"
 )
 
 type logRecord struct {
@@ -16,7 +19,12 @@ type logRecord struct {
 	Message  string `json:"message"`
 }
 
+func (s *Supervisor) event(level, msg string) {
+	s.logs.append(logRecord{Time: time.Now().UnixMilli(), Level: level, Source: "supervisor", Message: msg})
+}
+
 type logBuffer struct {
+	history          *loghistory.Store
 	mu               sync.Mutex
 	records          []logRecord
 	bytes            int
@@ -34,6 +42,9 @@ func (b *logBuffer) notify() {
 func (b *logBuffer) skip(n uint64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.history != nil {
+		b.history.Drop(n)
+	}
 	b.horizon += n
 	b.dropped += n
 	b.notify()
@@ -48,6 +59,11 @@ func (b *logBuffer) append(r logRecord) {
 	defer b.mu.Unlock()
 	b.horizon++
 	r.Sequence = b.horizon
+	if b.history != nil {
+		// Use Supervisor receipt time for both delayed process output and API
+		// events so midnight rotation never reopens a compressed day.
+		b.history.Append(loghistory.Record{Time: time.Now().UnixMilli(), Level: r.Level, Source: r.Source, Message: r.Message})
+	}
 	b.records = append(b.records, r)
 	b.bytes += len(r.Message)
 	for len(b.records) > 10000 || b.bytes > 32<<20 {
@@ -127,6 +143,17 @@ func (s *Supervisor) drainLogs() {
 		level := "info"
 		if source == "stderr" {
 			level = "error"
+		}
+		// Mihomo process output also carries logrus levels.
+		if _, rest, ok := strings.Cut(msg, "level="); ok {
+			switch name, _, _ := strings.Cut(rest, " "); name {
+			case "debug", "info", "error":
+				level = name
+			case "warn", "warning":
+				level = "warn"
+			case "fatal", "panic":
+				level = "error"
+			}
 		}
 		s.logs.append(logRecord{Time: at, Source: source, Level: level, Message: msg})
 	}, s.logs.skip)

@@ -4,6 +4,7 @@ package lifecycle
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -187,6 +188,21 @@ func Call(ctx context.Context, op string, p object) (object, error) {
 	default:
 		result, err := ipc.Call(ctx, endpoint(root), op, p)
 		if errors.Is(err, ipc.ErrContact) {
+			switch op {
+			case "log_history", "log_stats", "log_status", "log_clear", "log_config":
+				if lease, e := acquire(root, "supervisor"); e == nil {
+					defer lease.Close()
+					raw, e := json.Marshal(control.OfflineHistory(ctx, root, op, p))
+					if e != nil {
+						return nil, e
+					}
+					dec := json.NewDecoder(bytes.NewReader(raw))
+					dec.UseNumber()
+					var reply object
+					e = dec.Decode(&reply)
+					return reply, e
+				}
+			}
 			return unavailable(), nil
 		}
 		return result, err

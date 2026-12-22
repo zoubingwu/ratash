@@ -152,6 +152,7 @@ func (s *Supervisor) probeLoop(ctx context.Context, core *mihomo.Client) {
 func (s *Supervisor) measure(ctx context.Context, core *mihomo.Client, p *probe, n mihomo.Node) {
 	job, cancel := context.WithTimeout(ctx, 5*time.Second)
 	delay, e := core.Probe(job, n)
+	timedOut := job.Err() == context.DeadlineExceeded
 	cancel()
 	now := time.Now()
 	s.mu.Lock()
@@ -164,6 +165,11 @@ func (s *Supervisor) measure(ctx context.Context, core *mihomo.Client, p *probe,
 	if e == nil {
 		p.reading = mihomo.Reading{Delay: &delay, Time: &at, Status: "succeeded", Freshness: "fresh"}
 	} else {
+		reason := "Delay Probe failed using "
+		if timedOut {
+			reason = "Delay Probe timeout using "
+		}
+		s.event("warn", reason+n.Name)
 		p.reading = mihomo.Reading{Time: &at, Status: "failed", Freshness: "unavailable"}
 	}
 	p.due = now.Add(probeInterval)
