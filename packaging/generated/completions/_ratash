@@ -355,6 +355,13 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(doctor)
+_arguments "${_arguments_options[@]}" : \
+'--json[Emit a versioned JSON document or NDJSON stream]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
         esac
     ;;
 esac
@@ -384,6 +391,7 @@ _ratash_commands() {
 'apply:Commit one reviewed change using its single-use preflight ID' \
 'connections:Inspect active connections' \
 'route:Inspect routing evidence' \
+'doctor:Check local runtime health without connecting or sending traffic' \
     )
     _describe -t commands 'ratash commands' commands "$@"
 }
@@ -560,6 +568,11 @@ _ratash__subcmd__route_commands() {
 _ratash__subcmd__route__subcmd__explain_commands() {
     local commands; commands=()
     _describe -t commands 'ratash route explain commands' commands "$@"
+}
+(( $+functions[_ratash__subcmd__doctor_commands] )) ||
+_ratash__subcmd__doctor_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratash doctor commands' commands "$@"
 }
 if [ "$funcstack[1]" = "_ratash" ]; then
     _ratash "$@"

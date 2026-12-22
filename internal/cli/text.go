@@ -226,6 +226,11 @@ func human(w io.Writer, kind string, m object) error {
 			r := obj(v)
 			p.line("%s %s %s:%s | %s %s | %s", text(r["network"]), text(r["host"]), text(r["destination_ip"]), text(r["destination_port"]), text(r["rule"]), text(r["rule_payload"]), joined(r["chains"]))
 		}
+	case "doctor":
+		p.status(m)
+		p.line("TUN effective: %s", yes(obj(m["tun"])["effective"]))
+		p.line("Issues: %s", joined(m["issues"]))
+		p.recovery(obj(obj(m["runtime_apply"])["recovery"]))
 	case "status":
 		p.status(m)
 	case "lifecycle":

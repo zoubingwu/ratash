@@ -106,6 +106,9 @@ _ratash() {
             ratash__subcmd__route,explain)
                 cmd="ratash__subcmd__route__subcmd__explain"
                 ;;
+            ratash,doctor)
+                cmd="ratash__subcmd__doctor"
+                ;;
             *)
                 ;;
         esac
@@ -113,7 +116,7 @@ _ratash() {
 
     case "${cmd}" in
         ratash)
-            opts="-h -V --help --version start stop restart status profile proxy latency rule logs help apply connections route"
+            opts="-h -V --help --version start stop restart status profile proxy latency rule logs help apply connections route doctor"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -478,6 +481,11 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__route__subcmd__explain)
+            opts="--json -h --help"
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        ratash__subcmd__doctor)
             opts="--json -h --help"
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0

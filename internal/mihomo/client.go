@@ -122,7 +122,7 @@ func (c *Client) Probe(ctx context.Context, n Node) (uint64, error) {
 
 // Subscribe opens one generation-scoped stream. Closing the owning context
 // interrupts an idle reader, including a log stream with no pending messages.
-func (c *Client) Subscribe(ctx context.Context, kind string, receive func([]byte) error) error {
+func (c *Client) Subscribe(ctx context.Context, kind string, opened func(), receive func([]byte) error) error {
 	path := "/" + kind
 	switch kind {
 	case "logs":
@@ -142,6 +142,7 @@ func (c *Client) Subscribe(ctx context.Context, kind string, receive func([]byte
 	cancel := context.AfterFunc(ctx, func() { socket.Close() })
 	defer cancel()
 	socket.SetReadLimit(16 << 20)
+	opened()
 	for {
 		if kind != "logs" {
 			socket.SetReadDeadline(time.Now().Add(10 * time.Second))

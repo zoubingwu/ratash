@@ -187,6 +187,9 @@ func project(kind string, m object) bool {
 	case "connections":
 		fields(m, "connections", "connection_count", "truncated", "runtime_generation", "stream_health")
 		return array(m["connections"]) != nil
+	case "doctor":
+		_, ok := m["healthy"].(bool)
+		return ok
 	case "status":
 		return status(m)
 	case "profiles":
