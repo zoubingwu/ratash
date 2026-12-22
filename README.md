@@ -60,7 +60,9 @@ Before switching routes, both preview and apply require HTTPS checks to `api.ope
 
 See the [Ratash agent skill](skills/ratash/SKILL.md). Run `ratash help agent --json` for the installed command contract or `ratash help agent troubleshooting` for read-only commands.
 
-To enable the skill, link or copy the bundled `ratash` folder into your agent's skills directory. Find it at `/usr/local/share/ratash/skills/ratash` on macOS and Linux or `C:\Program Files\Ratash\skills\ratash` on Windows. The installer leaves your agent settings alone.
+Choose **Settings → Agent skill → Install** to add the skill to `~/.agents/skills/ratash`. A checkmark confirms that the files match the bundled skill. Ratash leaves existing files in place.
+
+If your agent uses another directory, link or copy the bundled `ratash` folder there. Find it at `/usr/local/share/ratash/skills/ratash` on macOS and Linux or `C:\Program Files\Ratash\skills\ratash` on Windows. The installer leaves your agent settings alone.
 
 ## Updates and removal
 

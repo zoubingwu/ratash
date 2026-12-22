@@ -234,7 +234,7 @@ func (d *desktop) show(t tab) {
 		d.openWindow()
 		d.loadScene()
 		if d.tab == settings {
-			d.checkLogin(false)
+			d.checkSettings()
 		}
 	}
 	if d.win.IsMinimized() {

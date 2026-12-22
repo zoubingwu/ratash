@@ -2,7 +2,6 @@ package main
 
 import (
 	"runtime"
-	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -67,11 +66,7 @@ func (d *desktop) view(c *ui.Context) {
 func (d *desktop) nav(c *ui.Context, t tab) {
 	p := d.palette
 	selected := t == d.tab
-	gap := float32(10)
-	if t == connections && d.status.Count >= 100 {
-		gap = 6
-	}
-	btn := row(c.Key(t), gap).Height(37).PaddingX(12).Radius(13).Focusable().Role(ui.RoleButton).Label(pages[t]).AccessSelected(selected).FocusRingColor(p.blue).OnClick(func() { d.navigate(t) })
+	btn := row(c.Key(t), 10).Height(37).PaddingX(12).Radius(13).Focusable().Role(ui.RoleButton).Label(pages[t]).AccessSelected(selected).FocusRingColor(p.blue).OnClick(func() { d.navigate(t) })
 	if t == settings {
 		btn.Grow(1)
 	}
@@ -91,9 +86,6 @@ func (d *desktop) nav(c *ui.Context, t tab) {
 	btn.Children(func() {
 		icon(c, symbols[t], 18, symbol)
 		line(c, pages[t], 14, weight, fg).Grow(1).LetterSpacing(-.22)
-		if t == connections && d.status.Streams.Connections == "healthy" {
-			d.reading(c, countText, strconv.Itoa(d.status.Count), 530, p.muted)
-		}
 	})
 }
 

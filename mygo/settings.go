@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -15,6 +17,31 @@ func (d *desktop) appearance(value string) {
 		d.loadScene()
 	}
 	d.save()
+}
+
+func (d *desktop) checkSettings() {
+	d.checkLogin(false)
+	d.checkSkill(false)
+}
+
+func (d *desktop) checkSkill(install bool) {
+	if d.checkingSkill || d.win == nil {
+		return
+	}
+	d.checkingSkill, d.skillError = true, ""
+	go func() {
+		home, err := os.UserHomeDir()
+		var installed bool
+		if err == nil {
+			installed, err = configureSkill(bundledSkill(), filepath.Join(home, skillDir), install)
+		}
+		d.update(func() {
+			d.checkingSkill, d.skillInstalled = false, installed
+			if err != nil {
+				d.skillError = err.Error()
+			}
+		})
+	}()
 }
 
 func (d *desktop) checkLogin(toggle bool) {
@@ -93,6 +120,21 @@ func (d *desktop) settingsPage(c *ui.Context) {
 				d.history = history{}
 				d.save()
 			})
+			row(c, 10).Height(45).Border(.5, p.line).BorderWidth(.5, 0, 0, 0).Children(func() {
+				line(c, "Agent skill", 14, 400, p.ink)
+				line(c, "~/"+skillDir, 12, 400, p.muted).Grow(1)
+				if d.skillInstalled && !d.checkingSkill {
+					icon(c, "check", 16, p.green)
+					line(c, "Installed", 13, 500, p.green)
+				} else {
+					d.button(c, "Install", "", "Install Ratash agent skill", small|off(d.checkingSkill)).OnClick(func() {
+						d.checkSkill(true)
+					})
+				}
+			})
+			if d.skillError != "" {
+				d.messageBox(c, d.skillError, false, nil, nil)
+			}
 		})
 		line(c, "Network", 16, 620, p.ink).Margin(20, 0, 9, 4)
 		surface(ui.Column(c), p).Padding(6, 16).Children(func() { d.network(c) })
