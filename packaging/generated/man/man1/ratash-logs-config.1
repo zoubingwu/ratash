@@ -1,0 +1,28 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH RATASH-LOGS-CONFIG 1 2026-08-01 "Ratash 0.3.4" "Ratash User Commands"
+.SH NAME
+ratash\-logs\-config \- Change local log retention and persistence
+.SH SYNOPSIS
+\fBratash logs config\fR [\fB\-\-enabled\fR] [\fB\-\-days\fR] [\fB\-\-max\-mb\fR] [\fB\-\-minimum\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR]
+.SH DESCRIPTION
+Change local log retention and persistence
+.SH OPTIONS
+.TP
+\fB\-\-enabled\fR \fI<BOOL>\fR
+Enable or disable persistence (true or false)
+.TP
+\fB\-\-days\fR \fI<DAYS>\fR
+Retain 1 to 90 local calendar days including today
+.TP
+\fB\-\-max\-mb\fR \fI<MIB>\fR
+Limit history to 1 to 10240 MiB
+.TP
+\fB\-\-minimum\fR \fI<LEVEL>\fR
+Persist debug, info, warn or error and higher
+.TP
+\fB\-\-json\fR
+Emit a versioned JSON document or NDJSON stream
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

@@ -1,0 +1,28 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH RATASH-LOGS-STATS 1 2026-08-01 "Ratash 0.3.4" "Ratash User Commands"
+.SH NAME
+ratash\-logs\-stats \- Summarize archived logs and likely failures
+.SH SYNOPSIS
+\fBratash logs stats\fR [\fB\-\-since\fR] [\fB\-\-until\fR] [\fB\-\-level\fR] [\fB\-\-filter\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR]
+.SH DESCRIPTION
+Summarize archived logs and likely failures
+.SH OPTIONS
+.TP
+\fB\-\-since\fR \fI<TIME>\fR
+Start history at a duration ago (1h, 7d), local YYYY\-MM\-DD HH:MM[:SS] or RFC3339 (default 24h)
+.TP
+\fB\-\-until\fR \fI<TIME>\fR
+End history before this time (default now)
+.TP
+\fB\-\-level\fR \fI<LEVEL>\fR
+Match exactly debug, info, warn or error
+.TP
+\fB\-\-filter\fR \fI<TEXT>\fR
+Match log messages ignoring case
+.TP
+\fB\-\-json\fR
+Emit a versioned JSON document or NDJSON stream
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

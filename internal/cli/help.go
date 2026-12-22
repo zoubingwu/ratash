@@ -127,7 +127,7 @@ func section(b *strings.Builder, name string, rows []argument, long bool) {
 func (c command) render(long bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n\nUsage: %s\n", c.description, c.usage("[OPTIONS]"))
-	if c.operation == "" {
+	if c.operation == "" || c.path == "logs" {
 		section(&b, "Commands", c.children(long), false)
 	}
 	var args []argument

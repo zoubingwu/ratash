@@ -167,8 +167,10 @@ func project(kind string, m object) bool {
 		fields(m, "action", "changed", "status")
 		_, ok := m["changed"].(bool)
 		return ok && str(m["action"]) != "" && status(obj(m["status"]))
+	case "log_history", "log_status", "log_stats", "log_clear", "log_config":
+		return historyView(kind, m)
 	case "logs":
-		fields(m, "records", "dropped_total", "gap", "sequence_horizon", "truncated")
+		fields(m, "records", "dropped_total", "gap", "sequence_horizon", "truncated", "earliest_unix_ms", "latest_unix_ms")
 		_, ok := m["records"].([]logRecord)
 		return ok
 	case "route":

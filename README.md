@@ -64,6 +64,32 @@ Choose **Settings → Agent skill → Install** to add the skill to `~/.agents/s
 
 If your agent uses another directory, link or copy the bundled `ratash` folder there. Find it at `/usr/local/share/ratash/skills/ratash` on macOS and Linux or `C:\Program Files\Ratash\skills\ratash` on Windows. The installer leaves your agent settings alone.
 
+### Investigate an earlier incident
+
+Check the available dates and look for a spike before reading individual messages. These commands also work while disconnected.
+
+```sh
+ratash logs status
+ratash logs stats --since 24h
+ratash logs --since "2026-12-22 14:00" --until "2026-12-22 15:00" --filter github.com
+ratash logs --since 7d --level error --limit 100 --json
+```
+
+Times use the computer’s local zone unless you supply RFC3339 with an offset. The start is inclusive and the end exclusive. A day in a relative query means 24 hours. History pages run oldest first. Repeat the same fixed interval and filters with `--offset` set to `next_offset` to continue. The default page has up to 256 records. Use `--limit` for up to 2,000, subject to the response byte budget.
+
+Without a time or paging option, `ratash logs` reads recent messages from memory, including Debug. Use `ratash logs --follow` for live output. Add `--json` to any log command. Statistics count messages. One incident may produce several messages or match several categories. Check the reported coverage and gaps before drawing conclusions.
+
+Ratash keeps local logs at Info and above for seven calendar days including today, up to 500 MiB. Run `ratash logs status` to find the directory. Today’s file is plain text. Older days are compressed automatically. Space limits can shorten retention. Files use the time the Supervisor received each event. URLs and common credential fields are redacted before storage. Logs can still contain destinations, Node names and other private information.
+
+```sh
+ratash logs config --days 3 --max-mb 100 --minimum warn
+ratash logs config --minimum debug
+ratash logs config --enabled false
+ratash logs config --enabled true --days 7 --max-mb 500 --minimum info
+```
+
+Settings apply immediately. Lowering limits can delete older records. Disabling persistence leaves existing files available. `ratash logs clear` permanently deletes the archive and resets loss counters. The live memory buffer remains available.
+
 ## Updates and removal
 
 Choose **Settings → Check for Updates**. Desktop updates install on quit without interrupting your connection. Full updates require administrator approval and briefly interrupt traffic. On Linux, full updates require `pkexec` and a graphical polkit agent.

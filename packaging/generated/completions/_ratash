@@ -292,6 +292,11 @@ esac
 ;;
 (logs)
 _arguments "${_arguments_options[@]}" : \
+'--since=[Start history at a duration ago, a local time or RFC3339]:VALUE:_default' \
+'--until=[End history before this time]:VALUE:_default' \
+'--level=[Match one log level]:VALUE:_default' \
+'--limit=[Limit the number of history records]:VALUE:_default' \
+'--offset=[Skip matching history records]:VALUE:_default' \
 '--follow[Continue streaming until interrupted]' \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
 '--tail=[Return the latest 1 to 256 matching records (default 50)]:COUNT:_default' \
@@ -299,7 +304,51 @@ _arguments "${_arguments_options[@]}" : \
 '--timeout=[Stop following after this duration (up to 5m)]:DURATION:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
+":: :_ratash__subcmd__logs_commands" \
+"*::: :->logs" \
 && ret=0
+if [[ $state = logs ]]; then
+    words=($line[1] "${words[@]}")
+    (( CURRENT += 1 ))
+    case $line[1] in
+        (stats)
+_arguments "${_arguments_options[@]}" : \
+'--since=[Start history at a duration ago, a local time or RFC3339]:VALUE:_default' \
+'--until=[End history before this time]:VALUE:_default' \
+'--level=[Match one log level]:VALUE:_default' \
+'--filter=[Match log messages ignoring case]:VALUE:_default' \
+'--json[Emit a versioned JSON document]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+        (status)
+_arguments "${_arguments_options[@]}" : \
+'--json[Emit a versioned JSON document]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+        (clear)
+_arguments "${_arguments_options[@]}" : \
+'--json[Emit a versioned JSON document]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+        (config)
+_arguments "${_arguments_options[@]}" : \
+'--enabled=[Enable or disable persistence]:VALUE:_default' \
+'--days=[Set retention in days]:VALUE:_default' \
+'--max-mb=[Set history capacity in MiB]:VALUE:_default' \
+'--minimum=[Set minimum persisted level]:VALUE:_default' \
+'--json[Emit a versioned JSON document]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+    esac
+fi
 ;;
 (help)
 _arguments "${_arguments_options[@]}" : \
@@ -388,7 +437,7 @@ _ratash_commands() {
 'proxy:List Proxy Groups and select Nodes' \
 'latency:Inspect latency for Active Profile Nodes' \
 'rule:List and atomically mutate the Local Rule Set' \
-'logs:Read recent or live Core Logs' \
+'logs:Read recent, live or archived logs' \
 'help:Show command help or the AI Agent operation contract' \
 'apply:Commit one reviewed change using its single-use preflight ID' \
 'connections:Inspect active connections' \
@@ -423,8 +472,33 @@ _ratash__subcmd__latency__subcmd__show_commands() {
 }
 (( $+functions[_ratash__subcmd__logs_commands] )) ||
 _ratash__subcmd__logs_commands() {
-    local commands; commands=()
+    local commands; commands=(
+'stats:Summarize archived logs and likely failures' \
+'status:Inspect local log storage and coverage' \
+'config:Change local log retention and persistence' \
+'clear:Delete archived logs and loss counters' \
+    )
     _describe -t commands 'ratash logs commands' commands "$@"
+}
+(( $+functions[_ratash__subcmd__logs__subcmd__stats_commands] )) ||
+_ratash__subcmd__logs__subcmd__stats_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratash logs stats commands' commands "$@"
+}
+(( $+functions[_ratash__subcmd__logs__subcmd__status_commands] )) ||
+_ratash__subcmd__logs__subcmd__status_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratash logs status commands' commands "$@"
+}
+(( $+functions[_ratash__subcmd__logs__subcmd__clear_commands] )) ||
+_ratash__subcmd__logs__subcmd__clear_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratash logs clear commands' commands "$@"
+}
+(( $+functions[_ratash__subcmd__logs__subcmd__config_commands] )) ||
+_ratash__subcmd__logs__subcmd__config_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratash logs config commands' commands "$@"
 }
 (( $+functions[_ratash__subcmd__profile_commands] )) ||
 _ratash__subcmd__profile_commands() {
