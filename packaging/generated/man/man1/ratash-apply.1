@@ -1,0 +1,19 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH RATASH-APPLY 1 2026-08-01 "Ratash 0.3.1" "Ratash User Commands"
+.SH NAME
+ratash\-apply \- Commit one reviewed change using its single\-use preflight ID
+.SH SYNOPSIS
+\fBratash apply\fR [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIPREFLIGHT_ID\fR>
+.SH DESCRIPTION
+Commit one reviewed change using its single\-use preflight ID
+.SH OPTIONS
+.TP
+\fB\-\-json\fR
+Emit a versioned JSON document or NDJSON stream
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+<\fIPREFLIGHT_ID\fR>
+ID returned by the latest preflight

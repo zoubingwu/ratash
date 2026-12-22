@@ -201,6 +201,8 @@ _arguments "${_arguments_options[@]}" : \
 '--prepend[Insert before every existing rule]' \
 '--append[Insert after every existing rule]' \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
+'--dry-run[Validate without issuing an apply ID]' \
+'--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':rule -- Complete, case-sensitive Mihomo Rule String to insert:_default' \
@@ -209,6 +211,8 @@ _arguments "${_arguments_options[@]}" : \
 (replace)
 _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
+'--dry-run[Validate without issuing an apply ID]' \
+'--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':old_rule -- Exact, complete Rule String to replace:_default' \
@@ -218,6 +222,8 @@ _arguments "${_arguments_options[@]}" : \
 (remove)
 _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
+'--dry-run[Validate without issuing an apply ID]' \
+'--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':rule -- Exact, complete Rule String to remove:_default' \
@@ -242,6 +248,13 @@ _arguments "${_arguments_options[@]}" : \
 '::topic -- Optional audience-specific help topic:((agent\:"Stable operation guidance for AI Agents and scripts"))' \
 && ret=0
 ;;
+(apply)
+_arguments "${_arguments_options[@]}" : \
+'--json[Emit a versioned JSON document or NDJSON stream]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
         esac
     ;;
 esac
@@ -260,6 +273,7 @@ _ratash_commands() {
 'rule:List and atomically mutate the Local Rule Set' \
 'logs:Follow the live Core Log stream' \
 'help:Show command help or the AI Agent operation contract' \
+'apply:Commit one reviewed change using its single-use preflight ID' \
     )
     _describe -t commands 'ratash commands' commands "$@"
 }
@@ -390,6 +404,11 @@ _ratash__subcmd__stop_commands() {
     _describe -t commands 'ratash stop commands' commands "$@"
 }
 
+(( $+functions[_ratash__subcmd__apply_commands] )) ||
+_ratash__subcmd__apply_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratash apply commands' commands "$@"
+}
 if [ "$funcstack[1]" = "_ratash" ]; then
     _ratash "$@"
 else

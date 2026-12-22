@@ -67,6 +67,7 @@ type Supervisor struct {
 
 	// tx serializes candidate producers. Network and disk work never hold mu.
 	tx              sync.Mutex
+	pending         *pendingChange
 	generationFloor uint64
 	runtime         Runtime
 	core            *mihomo.Client
@@ -140,6 +141,10 @@ func (s *Supervisor) Close() error {
 	s.workers.Wait()
 	s.tx.Lock()
 	defer s.tx.Unlock()
+	if s.pending != nil {
+		s.pending.timer.Stop()
+		s.pending = nil
+	}
 	if s.runtime == nil {
 		return nil
 	}

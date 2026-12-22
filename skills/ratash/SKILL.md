@@ -29,7 +29,7 @@ Prefer opaque IDs from JSON responses. A case-sensitive unique display name is s
 1. Copy the complete, case-sensitive Rule String for the target or anchor from `ratash rule list --json`.
 2. Perform one operation with `ratash rule add`, `ratash rule replace`, or `ratash rule remove`.
 3. For add, provide exactly one placement: `--prepend`, `--append`, `--before '<anchor>'`, or `--after '<anchor>'`.
-4. Inspect the Runtime Apply and recovery fields in the response.
+4. Review the preview. Require the current Runtime Generation with `--expected-generation`. Only `ratash apply <preflight_id> --json` commits the change. It may interrupt traffic. Check the result and verify a new connection.
 5. After `rule_busy`, `rule_not_found`, `rule_ambiguous`, or `rule_already_exists`, read the current rule list again before retrying the complete operation.
 
 ## Recover from failures

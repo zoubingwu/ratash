@@ -5,6 +5,7 @@ package cli
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/zoubingwu/ratash"
@@ -45,11 +46,12 @@ var commands = []command{
 	{"latency", "Inspect latency for Active Profile Nodes", "", "", nil},
 	{"latency list", "List latency samples for all Active Profile Nodes", "latency_list", "latencies", nil},
 	{"latency show", "Show the latency sample for one Active Profile Node", "latency_show", "latency", []argument{nodeArg}},
+	{"apply", "Commit one reviewed change using its single-use preflight ID", "apply_change", "rule_mutation", []argument{{"preflight_id", "ID returned by the latest preflight"}}},
 	{"rule", "List and atomically mutate the Local Rule Set", "", "", nil},
 	{"rule list", "List Local Rule Set entries in effective order", "rule_list_page", "rules", nil},
-	{"rule add", "Insert one complete Rule String at an explicit position", "rule_add", "rule_mutation", []argument{{"rule", "Complete, case-sensitive Mihomo Rule String to insert"}}},
-	{"rule replace", "Replace one exact, complete Rule String", "rule_replace", "rule_mutation", []argument{{"old_rule", "Exact, complete Rule String to replace"}, {"new_rule", "Complete Rule String to insert in its place"}}},
-	{"rule remove", "Remove one exact, complete Rule String", "rule_remove", "rule_mutation", []argument{{"rule", "Exact, complete Rule String to remove"}}},
+	{"rule add", "Insert one complete Rule String at an explicit position", "rule_add", "preflight", []argument{{"rule", "Complete, case-sensitive Mihomo Rule String to insert"}}},
+	{"rule replace", "Replace one exact, complete Rule String", "rule_replace", "preflight", []argument{{"old_rule", "Exact, complete Rule String to replace"}, {"new_rule", "Complete Rule String to insert in its place"}}},
+	{"rule remove", "Remove one exact, complete Rule String", "rule_remove", "preflight", []argument{{"rule", "Exact, complete Rule String to remove"}}},
 	{"logs", "Follow the live Core Log stream", "follow_logs", "logs", nil},
 	{"help", "Show command help or the AI Agent operation contract", "", "", []argument{{"topic", "Optional audience-specific help topic"}}},
 }
@@ -185,6 +187,29 @@ func (in *invocation) parseOptions(args []string) string {
 				return in.repeated(a)
 			}
 			in.follow = true
+			continue
+		}
+		flag, value, hasValue := strings.Cut(a, "=")
+		if in.output == "preflight" && flag == "--dry-run" && !hasValue {
+			if in.payload["dry_run"] != nil {
+				return in.repeated(flag)
+			}
+			in.payload["dry_run"] = true
+			continue
+		}
+		if in.output == "preflight" && flag == "--expected-generation" {
+			if in.payload["expected_generation"] != nil {
+				return in.repeated(flag)
+			}
+			if !hasValue && i+1 < len(args) {
+				i++
+				value = args[i]
+			}
+			n, err := strconv.ParseUint(value, 10, 64)
+			if err != nil {
+				return in.usageError("expected a decimal Runtime Generation")
+			}
+			in.payload["expected_generation"] = n
 			continue
 		}
 		if in.operation != "rule_add" {

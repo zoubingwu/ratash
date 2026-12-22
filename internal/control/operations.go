@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,7 +71,8 @@ func candidates(kind string, ids []string, name func(string) string) object {
 }
 
 var params = map[string]string{
-	"get_status": "", "subscribe_status": "?after_sequence", "subscribe_summary": "", "subscribe_proxies": "", "follow_logs": "?after_sequence", "log_tail": "?after_sequence",
+	"apply_change": "preflight_id",
+	"get_status":   "", "subscribe_status": "?after_sequence", "subscribe_summary": "", "subscribe_proxies": "", "follow_logs": "?after_sequence", "log_tail": "?after_sequence",
 	"profile_list": "", "profile_list_page": "offset", "profile_add": "subscription_url", "profile_use": "profile", "profile_remove": "profile", "profile_refresh": "profile",
 	"rule_list": "", "rule_list_page": "offset", "rule_add": "rule placement ?expected_generation", "rule_replace": "old_rule new_rule ?expected_generation", "rule_remove": "rule ?expected_generation",
 	"proxy_list": "group", "proxy_list_page": "group groups_offset nodes_offset", "proxy_select": "group node ?expected_generation",
@@ -82,10 +84,23 @@ type input struct {
 	offset, groups, nodes         int
 	expected, after               *uint64
 	change                        config.Mutation
+	preview, dryRun               bool
+	preflightID                   string
 }
 
 func parse(op string, p object) (in input, ok bool) {
+	if name, preview := strings.CutPrefix(op, "preflight_"); preview {
+		switch name {
+		case "rule_add", "rule_replace", "rule_remove":
+			op, in.preview = name, true
+		default:
+			return
+		}
+	}
 	schema, found := params[op]
+	if in.preview {
+		schema += " ?dry_run"
+	}
 	if !found {
 		return
 	}
@@ -134,6 +149,12 @@ func parse(op string, p object) (in input, ok bool) {
 				}
 				in.nodes = int(value)
 			}
+		case "dry_run":
+			var valid bool
+			in.dryRun, valid = v.(bool)
+			if !valid {
+				return
+			}
 		case "placement":
 			place, isMap := v.(object)
 			if !isMap {
@@ -159,6 +180,8 @@ func parse(op string, p object) (in input, ok bool) {
 				return
 			}
 			switch k {
+			case "preflight_id":
+				in.preflightID = text
 			case "profile":
 				in.profile = text
 			case "subscription_url":
@@ -233,7 +256,7 @@ func (s *Supervisor) execute(ctx context.Context, in input) (object, *failure) {
 		}
 		defer s.endActivation()
 	}
-	if in.change.Action != "" {
+	if in.change.Action != "" || in.op == "apply_change" {
 		if !s.tx.TryLock() {
 			return nil, busy()
 		}
@@ -246,16 +269,19 @@ func (s *Supervisor) execute(ctx context.Context, in input) (object, *failure) {
 		return nil, stale()
 	}
 	switch in.op {
+	case "apply_change":
+		return s.applyChange(ctx, in.preflightID)
 	case "profile_use", "profile_remove":
 		return s.editProfile(ctx, in, st)
 	case "proxy_select":
 		return s.selectNode(ctx, in, st)
 	default:
-		return s.mutate(ctx, in.change, st)
+		return s.mutate(ctx, in, st)
 	}
 }
 
-func (s *Supervisor) mutate(ctx context.Context, m config.Mutation, st *state.State) (object, *failure) {
+func (s *Supervisor) mutate(ctx context.Context, in input, st *state.State) (object, *failure) {
+	m := in.change
 	if st.Active() == nil {
 		return nil, fail("rules_uninitialized", "The Local Rule Set is uninitialized")
 	}
@@ -278,6 +304,10 @@ func (s *Supervisor) mutate(ctx context.Context, m config.Mutation, st *state.St
 		}
 		return nil, f
 	}
+	result := object{"action": m.Action, "changed_rule": m.Rule, "previous_rule": optional(m.Old), "resulting_position": index}
+	if in.preview && m.Action == "replaced" && m.Old == m.Rule {
+		return s.preview(in, nil, result)
+	}
 	next.Rules = rows
 	if m.Action != "replaced" || m.Old != m.Rule {
 		if next.RulesRevision == ^uint64(0) {
@@ -289,11 +319,24 @@ func (s *Supervisor) mutate(ctx context.Context, m config.Mutation, st *state.St
 	if e != nil {
 		return nil, configError(e)
 	}
+	if in.preview {
+		change := &pendingChange{next: next, config: c, result: result}
+		details := maps.Clone(result)
+		if m.Action != "added" {
+			target := m.Old
+			if m.Action == "removed" {
+				target = m.Rule
+			}
+			details["previous_position"] = slices.Index(st.Rules, target)
+		}
+		return s.preview(in, change, details)
+	}
 	applied, f := s.transact(ctx, next, c)
 	if f != nil {
 		return nil, f
 	}
-	return output("rule_mutation", object{"action": m.Action, "changed_rule": m.Rule, "previous_rule": optional(m.Old), "resulting_position": index, "runtime_apply": applied}), nil
+	result["runtime_apply"] = applied
+	return output("rule_mutation", result), nil
 }
 
 func (s *Supervisor) selectNode(ctx context.Context, in input, st *state.State) (object, *failure) {

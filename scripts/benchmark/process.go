@@ -86,10 +86,11 @@ func (s session) start(ctx context.Context, role string) (*worker, error) {
 
 type result struct {
 	Data struct {
-		Profiles []json.RawMessage `json:"profiles"`
-		Rules    []json.RawMessage `json:"rules"`
-		Nodes    []json.RawMessage `json:"nodes"`
-		Queue    struct {
+		Preflight string            `json:"preflight_id"`
+		Profiles  []json.RawMessage `json:"profiles"`
+		Rules     []json.RawMessage `json:"rules"`
+		Nodes     []json.RawMessage `json:"nodes"`
+		Queue     struct {
 			Count int      `json:"active_node_count"`
 			Stale *float64 `json:"stale_ratio"`
 		} `json:"probe_queue"`
@@ -207,7 +208,11 @@ func (s session) load(ctx context.Context, f *coreFixture, url string, superviso
 	}
 	old := ruleText(rules - 1)
 	start := time.Now()
-	if _, e = s.run(ctx, "rule", "replace", old, strings.TrimSuffix(old, "PROXY")+"DIRECT"); e != nil {
+	preview, e := s.run(ctx, "rule", "replace", old, strings.TrimSuffix(old, "PROXY")+"DIRECT")
+	if e != nil {
+		return e
+	}
+	if _, e = s.run(ctx, "apply", preview.Data.Preflight); e != nil {
 		return e
 	}
 	m["rule_single_mutation_20000_ms"] = elapsed(start)

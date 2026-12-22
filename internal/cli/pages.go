@@ -26,7 +26,11 @@ var lists = map[string]listSpec{
 func (in invocation) execute(ctx context.Context, call callFunc) (object, *failure) {
 	spec, isList := lists[in.output]
 	if !isList {
-		result, f := request(ctx, call, in.operation, in.payload)
+		op := in.operation
+		if in.output == "preflight" {
+			op = "preflight_" + op
+		}
+		result, f := request(ctx, call, op, in.payload)
 		if f != nil {
 			return nil, f
 		}

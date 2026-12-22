@@ -31,7 +31,7 @@ func TestRulePlacementAndPrivateInput(t *testing.T) {
 	const rule = "AND,((DOMAIN,Example.com),(NETWORK,TCP)),Proxy Group"
 	call := func(ctx context.Context, op string, p object) (object, error) {
 		want := object{"rule": rule, "placement": object{"position": "before", "anchor": "MATCH,DIRECT"}}
-		if op != "rule_add" || !reflect.DeepEqual(p, want) {
+		if op != "preflight_rule_add" || !reflect.DeepEqual(p, want) {
 			t.Fatal(op, p)
 		}
 		return object{"error": object{"code": "rule_busy", "message": "Try again", "retryable": true}}, nil

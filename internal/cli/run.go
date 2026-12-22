@@ -92,7 +92,7 @@ func (f *failure) exitCode() int {
 		return 2
 	case "supervisor_unavailable", "protocol_mismatch":
 		return 3
-	case "profile_ambiguous", "profile_active", "profile_not_found", "proxy_group_not_found", "node_not_found", "node_ambiguous", "rules_uninitialized", "rule_busy", "rule_not_found", "rule_ambiguous", "rule_already_exists", "policy_target_not_found", "profile_field_unsupported":
+	case "preflight_invalid", "profile_ambiguous", "profile_active", "profile_not_found", "proxy_group_not_found", "node_not_found", "node_ambiguous", "rules_uninitialized", "rule_busy", "rule_not_found", "rule_ambiguous", "rule_already_exists", "policy_target_not_found", "profile_field_unsupported":
 		return 4
 	case "tun_permission_denied", "tun_unsupported", "core_unavailable", "external_operation_failed", "operation_unavailable":
 		return 5
@@ -153,7 +153,7 @@ func request(ctx context.Context, call callFunc, op string, payload object) (obj
 	}
 	if err != nil {
 		switch op {
-		case "start", "stop", "restart", "profile_add", "profile_use", "profile_remove", "proxy_select", "rule_add", "rule_replace", "rule_remove":
+		case "apply_change", "start", "stop", "restart", "profile_add", "profile_use", "profile_remove", "proxy_select", "rule_add", "rule_replace", "rule_remove":
 			return nil, &failure{Code: "external_operation_failed", Message: "The IPC mutation outcome is unknown. Query current state before retrying."}
 		}
 		return nil, unavailable()

@@ -82,6 +82,9 @@ _ratash() {
             ratash__subcmd__rule,replace)
                 cmd="ratash__subcmd__rule__subcmd__replace"
                 ;;
+            ratash,apply)
+                cmd="ratash__subcmd__apply"
+                ;;
             *)
                 ;;
         esac
@@ -89,7 +92,7 @@ _ratash() {
 
     case "${cmd}" in
         ratash)
-            opts="-h -V --help --version start stop restart status profile proxy latency rule logs help"
+            opts="-h -V --help --version start stop restart status profile proxy latency rule logs help apply"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -313,7 +316,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__rule__subcmd__add)
-            opts="-h --prepend --append --before --after --json --help"
+            opts="--expected-generation --dry-run -h --prepend --append --before --after --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -349,7 +352,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__rule__subcmd__remove)
-            opts="-h --json --help"
+            opts="--expected-generation --dry-run -h --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -363,7 +366,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__rule__subcmd__replace)
-            opts="-h --json --help"
+            opts="--expected-generation --dry-run -h --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -415,6 +418,11 @@ _ratash() {
                     COMPREPLY=()
                     ;;
             esac
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        ratash__subcmd__apply)
+            opts="--json -h --help"
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;

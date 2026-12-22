@@ -53,6 +53,9 @@ func (c command) options(long bool) []argument {
 	case "follow_logs":
 		opts = []argument{{"    --follow", "Continue streaming until interrupted"}}
 	}
+	if c.output == "preflight" {
+		opts = append(opts, argument{"    --dry-run", "Validate without issuing an apply ID"}, argument{"    --expected-generation <GENERATION>", "Reject a different Runtime Generation"})
+	}
 	if c.operation != "" {
 		opts = append(opts, argument{"    --json", "Emit a versioned JSON document or NDJSON stream"})
 	}
@@ -130,6 +133,9 @@ func (c command) render(long bool) string {
 	}
 	section(&b, "Arguments", args, long)
 	section(&b, "Options", c.options(long), long)
+	if c.output == "preflight" {
+		b.WriteString("\nPreview only. Review the result before running ratash apply <PREFLIGHT_ID>.\n")
+	}
 	if c.path == "" {
 		b.WriteString("\nFor automation guidance, run: ratash help agent\n")
 	}
@@ -147,7 +153,7 @@ func agentHelp() string {
 		"2. Copy the complete, case-sensitive Rule String for the target or anchor.\n" +
 		"3. Use exactly one placement option for add only.\n" +
 		"4. Read the current rule list before retrying after `rule_busy`, `rule_not_found`, `rule_ambiguous`, or `rule_already_exists`.\n" +
-		"5. Inspect the Runtime Apply result before continuing.\n\n" +
+		"5. Review the preview. Only ratash apply <PREFLIGHT_ID> commits the change and may interrupt traffic.\n\n" +
 		"Failure recovery:\n" +
 		"- Only run `ratash start --json` with permission to connect. It can restore TUN.\n" +
 		"- Check recovery.status, Core health and tun.effective after failure. Stop on failed recovery.\n" +
