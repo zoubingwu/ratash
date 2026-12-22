@@ -1,6 +1,8 @@
 # Ratash
 
-Ratash is a native desktop proxy client for [Mihomo](https://github.com/MetaCubeX/mihomo) with a CLI for scripts and AI agents. It routes traffic and DNS through a TUN interface using Clash rules and leaves your system proxy settings unchanged.
+Ratash is an agent-friendly proxy client for macOS, Linux, and Windows, powered by [Mihomo](https://github.com/MetaCubeX/mihomo). AI agents can use the CLI to inspect live logs, diagnose routing issues, and edit the same rules you see in the native desktop app.
+
+Ratash routes traffic and DNS through a TUN interface using Clash rules and leaves your system proxy settings unchanged.
 
 Switch between recent nodes from the menu bar or system tray. Open the app to compare latency, edit routing rules, or see which rule matched a connection. The desktop and CLI share the same profiles, rules, and active connection.
 
@@ -67,9 +69,15 @@ Use **Connections** to see which rule and route a request used. In **Logs**, fil
 
 On macOS, turn off **Settings → Show menu bar icon** to hide the icon and speeds. Click Ratash in the Dock to reopen the window.
 
-### Command line
+### AI agents and the CLI
 
-Run `ratash status` for a single snapshot. For automation, use `--json` for structured output and `ratash help agent` for the command reference. The [Ratash agent skill](skills/ratash/SKILL.md) covers common workflows.
+You can ask an agent to investigate why a domain uses the wrong proxy and change how it routes. The [Ratash agent skill](skills/ratash/SKILL.md) and `ratash help agent` explain how to do this through the CLI.
+
+1. Follow live Mihomo logs with `ratash logs --follow --json` while you reproduce the issue.
+2. Read the rules in matching order with `ratash rule list --json`.
+3. Use `ratash rule add`, `ratash rule replace`, or `ratash rule remove` to make the requested change, then repeat the request and check the logs.
+
+### Common commands
 
 ```sh
 ratash start
