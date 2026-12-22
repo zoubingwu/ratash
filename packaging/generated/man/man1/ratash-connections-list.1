@@ -1,0 +1,22 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH RATASH-CONNECTIONS-LIST 1 2026-08-01 "Ratash 0.3.1" "Ratash User Commands"
+.SH NAME
+ratash\-connections\-list \- List a bounded snapshot of active connections
+.SH SYNOPSIS
+\fBratash connections list\fR [\fB\-\-host\fR] [\fB\-\-limit\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR]
+.SH DESCRIPTION
+List a bounded snapshot of active connections
+.SH OPTIONS
+.TP
+\fB\-\-host\fR \fI<HOST>\fR
+Match a destination host exactly
+.TP
+\fB\-\-limit\fR \fI<COUNT>\fR
+Limit the number of records
+.TP
+\fB\-\-json\fR
+Emit a versioned JSON document or NDJSON stream
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

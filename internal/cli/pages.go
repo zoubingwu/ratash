@@ -34,6 +34,9 @@ func (in *invocation) execute(ctx context.Context, call callFunc) (object, *fail
 		if f != nil {
 			return nil, f
 		}
+		if result["output"] == "status" && in.output == "connections" {
+			return in.connections(obj(result["data"]))
+		}
 		if op == "apply_change" && (result["output"] == "profile_mutation" || result["output"] == "proxy_selection") {
 			in.output = str(result["output"])
 		}

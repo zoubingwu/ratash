@@ -58,6 +58,7 @@ func (c command) options(long bool) []argument {
 	case "follow_logs":
 		opts = []argument{{"    --follow", "Continue streaming until interrupted"}}
 	}
+	opts = append(opts, c.queryOptions()...)
 	if c.output == "preflight" {
 		opts = append(opts, argument{"    --check-host <HOST>", "Also require an HTTPS response from this host"}, argument{"    --dry-run", "Validate without issuing an apply ID"}, argument{"    --expected-generation <GENERATION>", "Reject a different Runtime Generation"})
 	}
