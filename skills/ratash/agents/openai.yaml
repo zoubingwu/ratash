@@ -1,4 +1,4 @@
 interface:
   display_name: "Ratash"
-  short_description: "Operate Ratash safely through its CLI"
-  default_prompt: "Use $ratash to inspect Ratash status and perform one precise operation."
+  short_description: "Trace routes and preview proxy changes safely"
+  default_prompt: "Use $ratash to check which rule and proxy handled my request and preview a fix if needed."

@@ -45,16 +45,20 @@ Choose **Add subscription**, paste an HTTP or HTTPS Clash subscription URL, then
 
 ## CLI and AI agents
 
-To investigate a routing issue, follow the logs while reproducing the request, then check the rules in matching order.
+While a request is active, check the matched rule and proxy chain. Replace `github.com` with the host you want to inspect.
 
 ```sh
-ratash status
-ratash logs --follow --json
-# Press Ctrl+C to stop following logs.
-ratash rule list --json
+ratash doctor
+ratash route explain github.com
+ratash logs --filter github.com --tail 10
+ratash proxy groups --json
 ```
 
-For agent workflows, see the [Ratash agent skill](skills/ratash/SKILL.md) or run `ratash help agent`.
+**CLI edits now return a preview.** This covers rule edits, node selection and adding, refreshing or switching profiles. Review the change and any warning about starting or restarting the Core. Only `ratash apply <preflight_id>` commits it. The latest ID works once within five minutes. Use `--dry-run` to check without generating an ID.
+
+Before switching routes, both preview and apply require HTTPS checks to `api.openai.com`, `github.com` and `www.gstatic.com` through a temporary Core with TUN disabled. Add `--check-host example.com` to test one more host. A failed check leaves the current configuration in place. A successful check cannot guarantee uninterrupted traffic during a restart.
+
+See the [Ratash agent skill](skills/ratash/SKILL.md). Run `ratash help agent --json` for the installed command contract or `ratash help agent troubleshooting` for read-only commands.
 
 ## Updates and removal
 
