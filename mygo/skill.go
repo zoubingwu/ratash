@@ -9,6 +9,18 @@ import (
 
 const skillDir = ".agents/skills/ratash"
 
+type skillAction int
+
+const (
+	skillCheck skillAction = iota
+	skillInstall
+	skillSync
+)
+
+var skillNames = [...]string{"SKILL.md", "agents/openai.yaml"}
+
+type skillFiles [len(skillNames)]string
+
 func bundledSkill() string {
 	if runtime.GOOS == "windows" {
 		return `C:\Program Files\Ratash\skills\ratash`
@@ -16,10 +28,10 @@ func bundledSkill() string {
 	return "/usr/local/share/ratash/skills/ratash"
 }
 
-func configureSkill(source, target string, install bool) (bool, error) {
+func configureSkill(source, target string, action skillAction) (bool, error) {
 	_, err := os.Lstat(target)
 	missing := errors.Is(err, os.ErrNotExist)
-	if missing && !install {
+	if missing && action != skillInstall {
 		return false, nil
 	}
 	if err != nil && !missing {
@@ -31,12 +43,14 @@ func configureSkill(source, target string, install bool) (bool, error) {
 		return false, errors.New("The bundled skill is missing or unreadable. Reinstall Ratash to restore it.")
 	}
 	if missing {
-		if err := installSkill(source, target); err != nil {
+		if err := installSkill(source, target, bundle); err != nil {
 			return false, err
 		}
 	}
 
-	// Recognize manual copies as well as links. Never replace an existing skill.
+	if action == skillSync {
+		return syncSkillCopy(target, bundle)
+	}
 	current, err := readSkill(target)
 	if err != nil || current != bundle {
 		return false, errors.New("Move the existing skill aside to install the bundled version.")
@@ -44,9 +58,9 @@ func configureSkill(source, target string, install bool) (bool, error) {
 	return true, nil
 }
 
-func readSkill(dir string) ([2]string, error) {
-	var files [2]string
-	for i, name := range [...]string{"SKILL.md", "agents/openai.yaml"} {
+func readSkill(dir string) (skillFiles, error) {
+	var files skillFiles
+	for i, name := range skillNames {
 		path := filepath.Join(dir, name)
 		info, err := os.Stat(path)
 		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
@@ -61,7 +75,7 @@ func readSkill(dir string) ([2]string, error) {
 	return files, nil
 }
 
-func installSkill(source, target string) error {
+func installSkill(source, target string, bundle skillFiles) error {
 	parent := filepath.Dir(target)
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
@@ -70,14 +84,5 @@ func installSkill(source, target string) error {
 		return os.Symlink(source, target)
 	}
 
-	// Windows may require elevation for symlinks. Publish only a complete copy.
-	tmp, err := os.MkdirTemp(parent, ".ratash-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tmp)
-	if err := os.CopyFS(tmp, os.DirFS(source)); err != nil {
-		return err
-	}
-	return os.Rename(tmp, target)
+	return installSkillCopy(target, bundle)
 }

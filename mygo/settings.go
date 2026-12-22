@@ -21,10 +21,10 @@ func (d *desktop) appearance(value string) {
 
 func (d *desktop) checkSettings() {
 	d.checkLogin(false)
-	d.checkSkill(false)
+	d.checkSkill(skillCheck)
 }
 
-func (d *desktop) checkSkill(install bool) {
+func (d *desktop) checkSkill(action skillAction) {
 	if d.checkingSkill || d.win == nil {
 		return
 	}
@@ -33,7 +33,7 @@ func (d *desktop) checkSkill(install bool) {
 		home, err := os.UserHomeDir()
 		var installed bool
 		if err == nil {
-			installed, err = configureSkill(bundledSkill(), filepath.Join(home, skillDir), install)
+			installed, err = configureSkill(bundledSkill(), filepath.Join(home, skillDir), action)
 		}
 		d.update(func() {
 			d.checkingSkill, d.skillInstalled = false, installed
@@ -128,7 +128,7 @@ func (d *desktop) settingsPage(c *ui.Context) {
 					line(c, "Installed", 13, 500, p.green)
 				} else {
 					d.button(c, "Install", "", "Install Ratash agent skill", small|off(d.checkingSkill)).OnClick(func() {
-						d.checkSkill(true)
+						d.checkSkill(skillInstall)
 					})
 				}
 			})
