@@ -163,3 +163,15 @@ func TestFailedRecoveryStopsRetries(t *testing.T) {
 		t.Fatal(f)
 	}
 }
+
+func TestAmbiguousProvidersAreNotSelectionOptions(t *testing.T) {
+	call := func(context.Context, string, object) (object, error) {
+		return object{"error": object{"code": "node_ambiguous", "message": "Ambiguous", "retryable": false, "details": object{"candidate_ids": []string{"a", "b"}}}}, nil
+	}
+	for _, op := range []string{"proxy_select", "latency_show"} {
+		_, f := request(t.Context(), call, op, nil)
+		if f.Code != "node_ambiguous" || (f.Details["candidate_ids"] == nil) != (op == "proxy_select") {
+			t.Fatal(op, f)
+		}
+	}
+}

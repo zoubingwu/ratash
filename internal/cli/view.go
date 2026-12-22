@@ -190,6 +190,10 @@ func project(kind string, m object) bool {
 			n := obj(row)
 			fields(n, "id", "name", "member_kind", "source", "candidate_ids", "proxy_type", "availability", "selected", "delay_ms", "sampled_at_unix_ms", "freshness", "probe_status")
 			fields(obj(n["source"]), "kind", "provider_name")
+			n["selectable"] = obj(m["group"])["selectable"] == true && n["availability"] == "available" && str(n["id"]) != ""
+			if n["member_kind"] == "ambiguous" {
+				delete(n, "candidate_ids")
+			}
 			if str(n["name"]) == "" || str(n["member_kind"]) == "" {
 				return false
 			}
