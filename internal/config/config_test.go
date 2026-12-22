@@ -147,3 +147,23 @@ func TestRuleMutationPreservesCompleteStrings(t *testing.T) {
 		t.Fatalf("idempotent replacement failed: %v %v %s", got, pos, code)
 	}
 }
+
+func TestRuleShadow(t *testing.T) {
+	for _, tc := range []struct {
+		first            string
+		index            int
+		overlap, certain bool
+	}{
+		{"MATCH,DIRECT", 1, true, true},
+		{"MATCH,Selector", 0, true, false},
+		{"MATCH,PASS", 1, false, false},
+		{"DOMAIN-SUFFIX,example.com,TCPOnly", 1, true, false},
+		{"DOMAIN-SUFFIX,example.com.,DIRECT", 1, false, false},
+		{"DOMAIN-SUFFIX,example.com,REJECT", 1, true, true},
+	} {
+		conflict, certain := Shadow([]string{tc.first, "DOMAIN,api.example.com,DIRECT"}, tc.index)
+		if (conflict != nil) != tc.overlap || certain != tc.certain {
+			t.Fatal(tc.first, conflict, certain)
+		}
+	}
+}

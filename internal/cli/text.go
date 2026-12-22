@@ -234,6 +234,9 @@ func human(w io.Writer, kind string, m object) error {
 			p.line("Previous Rule: %s", text(m["previous_rule"]))
 		}
 		p.line("Position: %s -> %s", text(m["previous_position"]), text(m["resulting_position"]))
+		if m["possible_shadow"] != nil {
+			p.line("Check for rule overlap with %s. The Policy Target may allow fallthrough.", text(m["possible_shadow"]))
+		}
 		if m["changed"] == false {
 			p.line("Already up to date.")
 		}
@@ -259,6 +262,8 @@ func humanError(w io.Writer, f *failure) error {
 	p.line("%s", safe(f.Message))
 	d := f.Details
 	switch {
+	case d["conflicting_rule"] != nil:
+		p.line("Conflict at %s: %s", text(d["conflicting_position"]), text(d["conflicting_rule"]))
 	case d["candidates"] != nil:
 		name := map[string]string{"profile": "Profile", "proxy_group": "Proxy Group", "node": "Node", "rule": "Rule"}[str(d["selector"])]
 		p.line("%s candidates:", name)

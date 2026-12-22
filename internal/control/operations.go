@@ -308,6 +308,13 @@ func (s *Supervisor) mutate(ctx context.Context, in input, st *state.State) (obj
 	if in.preview && m.Action == "replaced" && m.Old == m.Rule {
 		return s.preview(in, nil, result)
 	}
+	if in.preview && index != nil {
+		if conflict, certain := config.Shadow(rows, *index); certain {
+			return nil, &failure{Code: "rule_shadowed", Message: "Rule order would leave a rule unreachable. Check the conflicting Rule String and placement.", Details: object{"conflicting_rule": conflict.Text, "conflicting_position": conflict.Index}}
+		} else if conflict != nil {
+			result["possible_shadow"] = conflict.Text
+		}
+	}
 	next.Rules = rows
 	if m.Action != "replaced" || m.Old != m.Rule {
 		if next.RulesRevision == ^uint64(0) {

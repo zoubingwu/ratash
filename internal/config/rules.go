@@ -175,3 +175,56 @@ func (m Mutation) Apply(rules []string) ([]string, *int, string) {
 	}
 	return rules, &i, ""
 }
+
+// CoversDomain reports only simple destination predicates. Provider, logical
+// and IP rules require a Core observation to establish a match.
+func (r Rule) CoversDomain(host string, suffix bool) bool {
+	if len(r.Params) != 0 || r.Payload == nil {
+		return false
+	}
+	domain := strings.ToLower(*r.Payload)
+	host = strings.ToLower(host)
+	switch r.Kind {
+	case "DOMAIN":
+		return !suffix && host == domain
+	case "DOMAIN-SUFFIX":
+		return host == domain || strings.HasSuffix(host, "."+domain)
+	}
+	return false
+}
+
+// Nodes may lack UDP support and Proxy Groups may select PASS. Only a
+// known terminal action can prove that later matches are unreachable.
+func (r Rule) terminal() bool {
+	return r.Target == "DIRECT" || r.Target == "REJECT" || r.Target == "REJECT-DROP"
+}
+
+// Shadow distinguishes guaranteed conflicts from possible fallthrough.
+func Shadow(rows []string, index int) (conflict *Rule, certain bool) {
+	target, err := ParseRule(index, rows[index])
+	if err != nil {
+		return nil, false
+	}
+	if target.Kind == "MATCH" && target.Target != "PASS" && len(target.Params) == 0 && index+1 < len(rows) {
+		next, _ := ParseRule(index+1, rows[index+1])
+		if target.terminal() {
+			return &next, true
+		}
+		conflict = &next
+	}
+	for i, s := range rows[:index] {
+		r, e := ParseRule(i, s)
+		if e != nil || r.Target == "PASS" || len(r.Params) != 0 {
+			continue
+		}
+		if r.Kind == "MATCH" || (target.Kind == "DOMAIN" || target.Kind == "DOMAIN-SUFFIX") && r.CoversDomain(*target.Payload, target.Kind == "DOMAIN-SUFFIX") {
+			if r.terminal() {
+				return &r, true
+			}
+			if conflict == nil {
+				conflict = &r
+			}
+		}
+	}
+	return conflict, false
+}

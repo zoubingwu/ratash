@@ -76,6 +76,20 @@ func TestRulePreflight(t *testing.T) {
 	f := cliSession(t)
 	f.call(0, "profile", "add", f.url)
 	original := f.app.current()
+	for _, args := range [][]string{
+		{"--append", "DOMAIN,other.test,DIRECT"},
+		{"--before", "MATCH,Manual", "DOMAIN,api.example.com,DIRECT"},
+	} {
+		warning := f.call(0, append([]string{"rule", "add", "--dry-run"}, args...)...)
+		if warning["possible_shadow"] == nil {
+			t.Fatal(warning)
+		}
+	}
+	problem := f.call(4, "rule", "add", "--prepend", "MATCH,DIRECT")
+	if problem["code"] != "rule_shadowed" || problem["details"].(object)["conflicting_rule"] == nil {
+		t.Fatal(problem)
+	}
+	f.call(0, "rule", "add", "--before", "MATCH,Manual", "DOMAIN,notexample.com,DIRECT", "--dry-run")
 	args := []string{"rule", "add", "--before", "MATCH,Manual", "DOMAIN,other.test,DIRECT"}
 	f.call(4, "rule", "add", "--prepend", "DOMAIN,other.test,missing")
 	f.call(5, append(args, "--expected-generation", "0")...)

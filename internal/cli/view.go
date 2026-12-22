@@ -233,7 +233,7 @@ func project(kind string, m object) bool {
 		}
 		return true
 	case "preflight":
-		fields(m, "operation", "changed", "restart_core", "preflight_id", "expires_at_unix_ms", "runtime_generation", "action", "changed_rule", "previous_rule", "previous_position", "resulting_position")
+		fields(m, "operation", "changed", "restart_core", "preflight_id", "expires_at_unix_ms", "runtime_generation", "action", "changed_rule", "previous_rule", "previous_position", "resulting_position", "possible_shadow")
 		_, ok := m["changed"].(bool)
 		return ok && str(m["operation"]) != "" && str(m["changed_rule"]) != ""
 	case "rule_mutation":
@@ -247,7 +247,7 @@ func errorDetails(d object) object {
 	if ids := d["application_candidate_ids"]; ids != nil {
 		d["candidate_ids"] = ids
 	}
-	fields(d, "candidate_ids", "selector", "candidates", "stage", "candidate_generation", "committed_generation", "recovery", "lifecycle_stage", "failure_category")
+	fields(d, "conflicting_rule", "conflicting_position", "candidate_ids", "selector", "candidates", "stage", "candidate_generation", "committed_generation", "recovery", "lifecycle_stage", "failure_category")
 	if candidates := array(d["candidates"]); candidates != nil {
 		ids := make([]any, 0, len(candidates))
 		for _, v := range candidates {
