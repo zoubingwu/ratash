@@ -56,7 +56,7 @@ var commands = []command{
 	{"rule add", "Insert one complete Rule String at an explicit position", "rule_add", "preflight", []argument{{"rule", "Complete, case-sensitive Mihomo Rule String to insert"}}},
 	{"rule replace", "Replace one exact, complete Rule String", "rule_replace", "preflight", []argument{{"old_rule", "Exact, complete Rule String to replace"}, {"new_rule", "Complete Rule String to insert in its place"}}},
 	{"rule remove", "Remove one exact, complete Rule String", "rule_remove", "preflight", []argument{{"rule", "Exact, complete Rule String to remove"}}},
-	{"logs", "Follow the live Core Log stream", "follow_logs", "logs", nil},
+	{"logs", "Read recent or live Core Logs", "follow_logs", "logs", nil},
 	{"help", "Show command help or the AI Agent operation contract", "", "", []argument{{"topic", "Optional audience-specific help topic"}}},
 }
 
@@ -291,8 +291,16 @@ func (in *invocation) parseOptions(args []string) string {
 	if in.operation == "rule_add" && position == "" {
 		missing = append(missing, placementUsage)
 	}
-	if in.operation == "follow_logs" && !in.follow {
-		missing = append(missing, "--follow")
+	if in.operation == "follow_logs" {
+		if in.follow && in.tail != 0 {
+			return in.usageError("--tail and --follow are mutually exclusive")
+		}
+		if !in.follow && in.timeout != 0 {
+			return in.usageError("--timeout requires --follow")
+		}
+		if !in.follow && in.tail == 0 {
+			in.tail = 50
+		}
 	}
 	for _, a := range in.args[n:] {
 		missing = append(missing, a.label())

@@ -76,8 +76,8 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		}
 		in.payload["subscription_url"] = url
 	}
-	if in.operation == "follow_logs" {
-		return followLogs(ctx, in.json, stdout, stderr, call, follow)
+	if in.follow {
+		return in.followLogs(ctx, stdout, stderr, call, follow)
 	}
 	body, fail := in.execute(ctx, call)
 	if fail != nil {

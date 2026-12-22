@@ -166,6 +166,10 @@ func project(kind string, m object) bool {
 		fields(m, "action", "changed", "status")
 		_, ok := m["changed"].(bool)
 		return ok && str(m["action"]) != "" && status(obj(m["status"]))
+	case "logs":
+		fields(m, "records", "dropped_total", "gap", "sequence_horizon", "truncated")
+		_, ok := m["records"].([]logRecord)
+		return ok
 	case "connections":
 		fields(m, "connections", "connection_count", "truncated", "runtime_generation", "stream_health")
 		return array(m["connections"]) != nil

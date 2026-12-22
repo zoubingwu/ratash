@@ -31,11 +31,7 @@ func manualPage(c command) string {
 			}
 			parts[i] = bold(flag)
 		}
-		if strings.TrimSpace(o.name) == "--follow" {
-			fmt.Fprintf(&synopsis, " <%s>", parts[0])
-		} else {
-			fmt.Fprintf(&synopsis, " [%s]", strings.Join(parts, "|"))
-		}
+		fmt.Fprintf(&synopsis, " [%s]", strings.Join(parts, "|"))
 		fmt.Fprintf(&details, ".TP\n%s%s\n%s\n", strings.Join(parts, ", "), value, escape(o.description))
 	}
 	for _, a := range c.args {
