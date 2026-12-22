@@ -197,6 +197,12 @@ func (p printer) rules(m object) {
 func human(w io.Writer, kind string, m object) error {
 	p := printer{bufio.NewWriter(w)}
 	switch kind {
+	case "connections":
+		p.line("Connection stream: %s | Truncated: %s", text(m["stream_health"]), yes(m["truncated"]))
+		for _, v := range array(m["connections"]) {
+			r := obj(v)
+			p.line("%s %s %s:%s | %s %s | %s", text(r["network"]), text(r["host"]), text(r["destination_ip"]), text(r["destination_port"]), text(r["rule"]), text(r["rule_payload"]), joined(r["chains"]))
+		}
 	case "status":
 		p.status(m)
 	case "lifecycle":

@@ -278,6 +278,31 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(connections)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_ratash__subcmd__connections_commands" \
+"*::: :->connections" \
+&& ret=0
+    case $state in
+    (connections)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        case $line[1] in
+(list)
+_arguments "${_arguments_options[@]}" : \
+'--host=[Match a destination host exactly]:HOST:_default' \
+'--limit=[Limit the number of records]:COUNT:_default' \
+'--json[Emit a versioned JSON document or NDJSON stream]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
         esac
     ;;
 esac
@@ -297,6 +322,7 @@ _ratash_commands() {
 'logs:Follow the live Core Log stream' \
 'help:Show command help or the AI Agent operation contract' \
 'apply:Commit one reviewed change using its single-use preflight ID' \
+'connections:Inspect active connections' \
     )
     _describe -t commands 'ratash commands' commands "$@"
 }
@@ -437,6 +463,18 @@ _ratash__subcmd__apply_commands() {
 _ratash__subcmd__profile__subcmd__refresh_commands() {
     local commands; commands=()
     _describe -t commands 'ratash profile refresh commands' commands "$@"
+}
+(( $+functions[_ratash__subcmd__connections_commands] )) ||
+_ratash__subcmd__connections_commands() {
+    local commands; commands=(
+'list:List a bounded snapshot of active connections' \
+    )
+    _describe -t commands 'ratash connections commands' commands "$@"
+}
+(( $+functions[_ratash__subcmd__connections__subcmd__list_commands] )) ||
+_ratash__subcmd__connections__subcmd__list_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratash connections list commands' commands "$@"
 }
 if [ "$funcstack[1]" = "_ratash" ]; then
     _ratash "$@"

@@ -194,3 +194,17 @@ func TestSubscriptionInputIsPrivate(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectionScope(t *testing.T) {
+	var out, errs bytes.Buffer
+	call := func(context.Context, string, object) (object, error) {
+		return reply("status", object{
+			"connection_count": 3, "stream_health": object{"connections": "healthy"},
+			"connections": []any{object{"host": "other.test"}, object{"host": "example.com", "rule": "DOMAIN", "private": "secret"}},
+		}), nil
+	}
+	code := Run(t.Context(), []string{"connections", "list", "--host", "EXAMPLE.com.", "--json"}, nil, &out, &errs, call, nil)
+	if code != 0 || !strings.Contains(out.String(), `"truncated":true`) || !strings.Contains(out.String(), `"rule":"DOMAIN"`) || strings.Contains(out.String(), "other.test") || strings.Contains(out.String(), "secret") {
+		t.Fatal(code, out.String(), errs.String())
+	}
+}

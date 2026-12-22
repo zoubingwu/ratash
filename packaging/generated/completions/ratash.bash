@@ -88,6 +88,12 @@ _ratash() {
             ratash__subcmd__profile,refresh)
                 cmd="ratash__subcmd__profile__subcmd__refresh"
                 ;;
+            ratash,connections)
+                cmd="ratash__subcmd__connections"
+                ;;
+            ratash__subcmd__connections,list)
+                cmd="ratash__subcmd__connections__subcmd__list"
+                ;;
             *)
                 ;;
         esac
@@ -95,7 +101,7 @@ _ratash() {
 
     case "${cmd}" in
         ratash)
-            opts="-h -V --help --version start stop restart status profile proxy latency rule logs help apply"
+            opts="-h -V --help --version start stop restart status profile proxy latency rule logs help apply connections"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -431,6 +437,16 @@ _ratash() {
             ;;
         ratash__subcmd__profile__subcmd__refresh)
             opts="--check-host --json --expected-generation --dry-run -h --help"
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        ratash__subcmd__connections)
+            opts="-h --help list"
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        ratash__subcmd__connections__subcmd__list)
+            opts="--json --limit --host -h --help"
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;

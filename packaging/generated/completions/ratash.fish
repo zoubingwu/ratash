@@ -121,3 +121,10 @@ complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subc
 complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from replace" -l check-host -d 'Also require an HTTPS response from this host' -r
 complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from remove" -l check-host -d 'Also require an HTTPS response from this host' -r
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from add" -l stdin -d 'Read a single Subscription URL from standard input instead of an argument'
+complete -c ratash -n "__fish_ratash_needs_command" -f -a "connections" -d 'Inspect active connections'
+complete -c ratash -n "__fish_ratash_using_subcommand connections; and not __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
+complete -c ratash -n "__fish_ratash_using_subcommand connections; and not __fish_seen_subcommand_from list" -f -a "list" -d 'List a bounded snapshot of active connections'
+complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
+complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_seen_subcommand_from list" -l host -d 'Match a destination host exactly' -r
+complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_seen_subcommand_from list" -l limit -d 'Limit the number of records' -r
+complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_seen_subcommand_from list" -l json -d 'Emit a versioned JSON document or NDJSON stream'

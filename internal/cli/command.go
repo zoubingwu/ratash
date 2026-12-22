@@ -35,6 +35,8 @@ var commands = []command{
 	{"start", "Start the background Supervisor and wait until it is ready", "start", "lifecycle", nil},
 	{"stop", "Stop the Supervisor and its Managed Core", "stop", "lifecycle", nil},
 	{"restart", "Restart the Supervisor and restore its committed runtime", "restart", "lifecycle", nil},
+	{"connections", "Inspect active connections", "", "", nil},
+	{"connections list", "List a bounded snapshot of active connections", "get_status", "connections", nil},
 	{"status", "Print one status snapshot", "get_status", "status", nil},
 	{"profile", "Add, list, activate, and remove subscription Profiles", "", "", nil},
 	{"profile add", "Download, validate, and save an HTTP(S) subscription", "profile_add", "preflight", []argument{{"subscription_url", "HTTP(S) subscription URL"}}},
@@ -59,6 +61,7 @@ var commands = []command{
 }
 
 type invocation struct {
+	query
 	command
 	payload             object
 	json, follow, stdin bool
@@ -201,6 +204,12 @@ func (in *invocation) parseOptions(args []string) string {
 			continue
 		}
 		flag, value, hasValue := strings.Cut(a, "=")
+		if matched, msg := in.queryFlag(flag, value, hasValue, args, &i); matched {
+			if msg != "" {
+				return msg
+			}
+			continue
+		}
 		if in.output == "preflight" && flag == "--dry-run" && !hasValue {
 			if in.payload["dry_run"] != nil {
 				return in.repeated(flag)
