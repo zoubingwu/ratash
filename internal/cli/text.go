@@ -229,11 +229,18 @@ func human(w io.Writer, kind string, m object) error {
 		p.rules(m)
 	case "preflight":
 		p.line("Preview only. No change applied.")
-		p.line("Rule %s: %s", text(m["action"]), text(m["changed_rule"]))
-		if m["previous_rule"] != nil {
-			p.line("Previous Rule: %s", text(m["previous_rule"]))
+		if m["profile"] != nil {
+			p.line("Profile %s: %s", text(m["action"]), label(m["profile"]))
+			if m["start_core"] == true {
+				p.line("Applying starts the Core and enables TUN.")
+			}
+		} else {
+			p.line("Rule %s: %s", text(m["action"]), text(m["changed_rule"]))
+			if m["previous_rule"] != nil {
+				p.line("Previous Rule: %s", text(m["previous_rule"]))
+			}
+			p.line("Position: %s -> %s", text(m["previous_position"]), text(m["resulting_position"]))
 		}
-		p.line("Position: %s -> %s", text(m["previous_position"]), text(m["resulting_position"]))
 		if m["possible_shadow"] != nil {
 			p.line("Check for rule overlap with %s. The Policy Target may allow fallthrough.", text(m["possible_shadow"]))
 		}

@@ -44,11 +44,11 @@ complete -c ratash -n "__fish_ratash_using_subcommand restart" -l json -d 'Emit 
 complete -c ratash -n "__fish_ratash_using_subcommand restart" -s h -l help -d 'Print help'
 complete -c ratash -n "__fish_ratash_using_subcommand status" -l json -d 'Emit a versioned JSON document or NDJSON stream'
 complete -c ratash -n "__fish_ratash_using_subcommand status" -s h -l help -d 'Print help'
-complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use remove" -s h -l help -d 'Print help'
-complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use remove" -f -a "add" -d 'Download, validate, and save an HTTP(S) subscription'
-complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use remove" -f -a "list" -d 'List saved Profiles and their refresh state'
-complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use remove" -f -a "use" -d 'Activate a validated Profile Snapshot'
-complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use remove" -f -a "remove" -d 'Remove an Inactive Profile'
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use refresh remove" -s h -l help -d 'Print help'
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use refresh remove" -f -a "add" -d 'Download, validate, and save an HTTP(S) subscription'
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use refresh remove" -f -a "list" -d 'List saved Profiles and their refresh state'
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use refresh remove" -f -a "use" -d 'Activate a validated Profile Snapshot'
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use refresh remove" -f -a "remove" -d 'Remove an Inactive Profile'
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from add" -l json -d 'Emit a versioned JSON document or NDJSON stream'
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from add" -s h -l help -d 'Print help'
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from list" -l json -d 'Emit a versioned JSON document or NDJSON stream'
@@ -102,3 +102,12 @@ complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subc
 complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from replace" -l expected-generation -d 'Reject a different Runtime Generation' -r
 complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from remove" -l dry-run -d 'Validate without issuing an apply ID'
 complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from remove" -l expected-generation -d 'Reject a different Runtime Generation' -r
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from add" -l dry-run -d 'Validate without issuing an apply ID'
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from add" -l expected-generation -d 'Reject a different Runtime Generation' -r
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from use" -l dry-run -d 'Validate without issuing an apply ID'
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from use" -l expected-generation -d 'Reject a different Runtime Generation' -r
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use refresh remove" -f -a "refresh" -d 'Preview a freshly downloaded Profile Snapshot'
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from refresh" -s h -l help -d 'Print help'
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from refresh" -l dry-run -d 'Validate without issuing an apply ID'
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from refresh" -l expected-generation -d 'Reject a different Runtime Generation' -r
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from refresh" -l json -d 'Emit a versioned JSON document or NDJSON stream'

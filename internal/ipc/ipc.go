@@ -101,9 +101,9 @@ func exchange(ctx context.Context, path, op string, payload Object, stream bool,
 	}
 	deadline := time.Now().Add(15 * time.Second)
 	switch op {
-	case "profile_add", "profile_refresh":
+	case "profile_add", "profile_refresh", "preflight_profile_add", "preflight_profile_refresh":
 		deadline = time.Now().Add(180 * time.Second)
-	case "apply_change", "preflight_rule_add", "preflight_rule_replace", "preflight_rule_remove", "profile_use", "profile_remove", "proxy_select", "rule_add", "rule_replace", "rule_remove", "shutdown":
+	case "apply_change", "preflight_profile_use", "preflight_rule_add", "preflight_rule_replace", "preflight_rule_remove", "profile_use", "profile_remove", "proxy_select", "rule_add", "rule_replace", "rule_remove", "shutdown":
 		deadline = time.Now().Add(55 * time.Second)
 	}
 	for {

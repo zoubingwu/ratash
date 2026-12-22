@@ -151,8 +151,17 @@ func rss(ctx context.Context, pid int) (float64, error) {
 	return n * 1024, nil
 }
 
+func (s session) commit(ctx context.Context, args ...string) error {
+	preview, e := s.run(ctx, args...)
+	if e != nil {
+		return e
+	}
+	_, e = s.run(ctx, "apply", preview.Data.Preflight)
+	return e
+}
+
 func (s session) load(ctx context.Context, f *coreFixture, url string, supervisor int, m measurements) error {
-	if _, e := s.run(ctx, "profile", "add", url+"/0.yaml"); e != nil {
+	if e := s.commit(ctx, "profile", "add", url+"/0.yaml"); e != nil {
 		return e
 	}
 	deadline := time.Now().Add(90 * time.Second)
@@ -187,7 +196,7 @@ func (s session) load(ctx context.Context, f *coreFixture, url string, superviso
 		}
 	}
 	for i := 1; i < profiles; i++ {
-		if _, e := s.run(ctx, "profile", "add", fmt.Sprintf("%s/%d.yaml", url, i)); e != nil {
+		if e := s.commit(ctx, "profile", "add", fmt.Sprintf("%s/%d.yaml", url, i)); e != nil {
 			return e
 		}
 	}
@@ -208,11 +217,7 @@ func (s session) load(ctx context.Context, f *coreFixture, url string, superviso
 	}
 	old := ruleText(rules - 1)
 	start := time.Now()
-	preview, e := s.run(ctx, "rule", "replace", old, strings.TrimSuffix(old, "PROXY")+"DIRECT")
-	if e != nil {
-		return e
-	}
-	if _, e = s.run(ctx, "apply", preview.Data.Preflight); e != nil {
+	if e = s.commit(ctx, "rule", "replace", old, strings.TrimSuffix(old, "PROXY")+"DIRECT"); e != nil {
 		return e
 	}
 	m["rule_single_mutation_20000_ms"] = elapsed(start)

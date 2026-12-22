@@ -74,7 +74,7 @@ func cliSession(t *testing.T) cliFixture {
 
 func TestRulePreflight(t *testing.T) {
 	f := cliSession(t)
-	f.call(0, "profile", "add", f.url)
+	f.apply("profile", "add", f.url)
 	original := f.app.current()
 	for _, args := range [][]string{
 		{"--append", "DOMAIN,other.test,DIRECT"},
@@ -117,5 +117,33 @@ func TestRulePreflight(t *testing.T) {
 	f.call(4, "apply", stale["preflight_id"].(string))
 	if len(f.app.current().Rules) != 3 {
 		t.Fatal("stale mutation applied")
+	}
+}
+
+func (f cliFixture) apply(args ...string) object {
+	p := f.call(0, args...)
+	return f.call(0, "apply", p["preflight_id"].(string))
+}
+
+func TestProfilePreflight(t *testing.T) {
+	f := cliSession(t)
+	add := f.call(0, "profile", "add", f.url)
+	if add["start_core"] != true || f.app.current().Active() != nil || len(f.history()) != 0 {
+		t.Fatal(add)
+	}
+	first := f.call(0, "apply", add["preflight_id"].(string))["profile"].(object)
+	other := f.apply("profile", "add", f.url+"?two")["profile"].(object)
+	f.apply("profile", "refresh", other["id"].(string))
+	if len(f.history()) != 1 || f.app.current().ActiveID != first["id"] {
+		t.Fatal(f.history())
+	}
+	use := f.call(0, "profile", "use", other["id"].(string))
+	if len(f.history()) != 1 || use["restart_core"] != true {
+		t.Fatal(use)
+	}
+	f.call(0, "apply", use["preflight_id"].(string))
+	f.apply("profile", "refresh", other["id"].(string))
+	if len(f.history()) != 3 || f.app.current().ActiveID != other["id"] {
+		t.Fatal(f.history())
 	}
 }

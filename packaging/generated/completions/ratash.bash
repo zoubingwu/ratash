@@ -85,6 +85,9 @@ _ratash() {
             ratash,apply)
                 cmd="ratash__subcmd__apply"
                 ;;
+            ratash__subcmd__profile,refresh)
+                cmd="ratash__subcmd__profile__subcmd__refresh"
+                ;;
             *)
                 ;;
         esac
@@ -176,7 +179,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__profile)
-            opts="-h --help add list use remove"
+            opts="-h --help add list use remove refresh"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -190,7 +193,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__profile__subcmd__add)
-            opts="-h --json --help"
+            opts="--expected-generation --dry-run -h --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -232,7 +235,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__profile__subcmd__use)
-            opts="-h --json --help"
+            opts="--expected-generation --dry-run -h --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -423,6 +426,11 @@ _ratash() {
             ;;
         ratash__subcmd__apply)
             opts="--json -h --help"
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        ratash__subcmd__profile__subcmd__refresh)
+            opts="--json --expected-generation --dry-run -h --help"
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;

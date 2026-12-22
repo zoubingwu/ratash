@@ -91,7 +91,7 @@ type input struct {
 func parse(op string, p object) (in input, ok bool) {
 	if name, preview := strings.CutPrefix(op, "preflight_"); preview {
 		switch name {
-		case "rule_add", "rule_replace", "rule_remove":
+		case "rule_add", "rule_replace", "rule_remove", "profile_add", "profile_use", "profile_refresh":
 			op, in.preview = name, true
 		default:
 			return
@@ -100,6 +100,9 @@ func parse(op string, p object) (in input, ok bool) {
 	schema, found := params[op]
 	if in.preview {
 		schema += " ?dry_run"
+		if strings.HasPrefix(op, "profile_") {
+			schema += " ?expected_generation"
+		}
 	}
 	if !found {
 		return
@@ -246,11 +249,11 @@ func (s *Supervisor) execute(ctx context.Context, in input) (object, *failure) {
 	case "log_tail":
 		return s.logs.tail(in.after), nil
 	case "profile_add":
-		return s.add(ctx, in.url)
+		return s.add(ctx, in)
 	case "profile_refresh":
-		return s.refresh(ctx, in.profile)
+		return s.refresh(ctx, in)
 	}
-	if in.op == "profile_use" {
+	if in.op == "profile_use" && !in.preview {
 		if !s.beginActivation() {
 			return nil, &failure{"operation_unavailable", "Profile activation was superseded by a newer request", true, nil}
 		}

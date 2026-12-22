@@ -233,9 +233,9 @@ func project(kind string, m object) bool {
 		}
 		return true
 	case "preflight":
-		fields(m, "operation", "changed", "restart_core", "preflight_id", "expires_at_unix_ms", "runtime_generation", "action", "changed_rule", "previous_rule", "previous_position", "resulting_position", "possible_shadow")
+		fields(m, "profile", "start_core", "operation", "changed", "restart_core", "preflight_id", "expires_at_unix_ms", "runtime_generation", "action", "changed_rule", "previous_rule", "previous_position", "resulting_position", "possible_shadow")
 		_, ok := m["changed"].(bool)
-		return ok && str(m["operation"]) != "" && str(m["changed_rule"]) != ""
+		return ok && str(m["operation"]) != "" && (str(m["changed_rule"]) != "" || profile(obj(m["profile"])))
 	case "rule_mutation":
 		fields(m, "action", "changed_rule", "previous_rule", "resulting_position", "runtime_apply")
 		return str(m["action"]) != "" && str(m["changed_rule"]) != "" && runtimeApply(obj(m["runtime_apply"]))

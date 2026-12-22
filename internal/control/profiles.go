@@ -49,7 +49,8 @@ func mutation(action string, p *state.Profile, active string, applied object) ob
 	return output("profile_mutation", object{"action": action, "profile": summary(p, active), "runtime_apply": applied})
 }
 
-func (s *Supervisor) add(ctx context.Context, url string) (object, *failure) {
+func (s *Supervisor) add(ctx context.Context, in input) (object, *failure) {
+	url := in.url
 	if !state.ValidURL(url) {
 		return nil, fail("invalid_subscription_url", "The Subscription URL is invalid")
 	}
@@ -65,19 +66,18 @@ func (s *Supervisor) add(ctx context.Context, url string) (object, *failure) {
 	s.tx.Lock()
 	defer s.tx.Unlock()
 	st := s.current()
+	if in.expected != nil && *in.expected != st.Generation {
+		return nil, stale()
+	}
 	if len(st.Profiles) >= 1000 {
 		return nil, fail("external_operation_failed", "The Profile limit was reached")
 	}
 	if s.connect(ctx) != nil {
 		return nil, unavailable("The Core service is unavailable")
 	}
-	snapshot, e := s.store.SaveSnapshot(raw)
-	if e != nil {
-		return nil, internalError()
-	}
 	now := time.Now()
-	p := state.Profile{ID: id, Name: state.Name(url, id, title), URL: url, Snapshot: snapshot, Revision: 1, Success: now.UnixMilli(), Next: now.Add(refreshInterval).UnixMilli(), Selections: []state.Selection{}}
-	c, e := s.compile(ctx, &p, nil)
+	p := state.Profile{ID: id, Name: state.Name(url, id, title), URL: url, Revision: 1, Success: now.UnixMilli(), Next: now.Add(refreshInterval).UnixMilli(), Selections: []state.Selection{}}
+	c, e := s.compileRaw(ctx, &p, nil, raw)
 	if e != nil {
 		s.store.Prune()
 		return nil, configError(e)
@@ -91,6 +91,14 @@ func (s *Supervisor) add(ctx context.Context, url string) (object, *failure) {
 		next.ActiveRevision = 1
 		next.Rules = c.Rules
 		next.RulesRevision = 1
+	}
+	if in.preview {
+		return s.profilePreview(in, "added", next, &next.Profiles[len(next.Profiles)-1], raw, c)
+	}
+	if next.Profiles[len(next.Profiles)-1].Snapshot, e = s.store.SaveSnapshot(raw); e != nil {
+		return nil, internalError()
+	}
+	if st.Active() == nil {
 		applied, f = s.transact(ctx, next, c)
 	} else {
 		f = s.metadata(next)
@@ -119,6 +127,9 @@ func (s *Supervisor) editProfile(ctx context.Context, in input, st *state.State)
 		return mutation("removed", p, next.ActiveID, nil), nil
 	}
 	if p.ID == st.ActiveID {
+		if in.preview {
+			return s.preview(in, nil, object{"action": "activated", "profile": summary(p, p.ID)})
+		}
 		return mutation("activated", p, p.ID, applyResult("not_required", 0, st.Generation, recovery("not_required", 0))), nil
 	}
 	next.ActiveID = p.ID
@@ -129,6 +140,9 @@ func (s *Supervisor) editProfile(ctx context.Context, in input, st *state.State)
 	c, e := s.compile(ctx, p, st.Rules)
 	if e != nil {
 		return nil, configError(e)
+	}
+	if in.preview {
+		return s.profilePreview(in, "activated", next, next.Active(), nil, c)
 	}
 	applied, f := s.transact(ctx, next, c)
 	if f != nil {
@@ -165,9 +179,9 @@ func (s *Supervisor) release(id string) {
 	wake(s.refreshWake)
 }
 
-func (s *Supervisor) refresh(ctx context.Context, key string) (object, *failure) {
+func (s *Supervisor) refresh(ctx context.Context, in input) (object, *failure) {
 	captured := s.current()
-	p, f := profile(captured, key)
+	p, f := profile(captured, in.profile)
 	if f != nil {
 		return nil, f
 	}
@@ -175,21 +189,24 @@ func (s *Supervisor) refresh(ctx context.Context, key string) (object, *failure)
 		return nil, refreshBusy()
 	}
 	defer s.release(p.ID)
-	return s.download(ctx, captured, p)
+	return s.download(ctx, captured, p, in)
 }
 
-func (s *Supervisor) download(ctx context.Context, captured *state.State, p *state.Profile) (object, *failure) {
+func (s *Supervisor) download(ctx context.Context, captured *state.State, p *state.Profile, in input) (object, *failure) {
 	raw, _, downloadErr := state.Download(ctx, p.URL, ratash.Version)
 	s.tx.Lock()
 	defer s.tx.Unlock()
 	st := s.current()
 	existing, _ := st.Find(p.ID)
-	if existing == nil || existing.Revision != p.Revision || st.ActiveID == p.ID && captured.ActiveRevision != st.ActiveRevision {
+	if in.expected != nil && *in.expected != st.Generation || existing == nil || existing.Revision != p.Revision || st.ActiveID == p.ID && captured.ActiveRevision != st.ActiveRevision {
 		return nil, stale()
 	}
 	now := time.Now()
 	nextAt := now.Add(refreshInterval).UnixMilli()
 	failed := func(stage string, f *failure) (object, *failure) {
+		if in.preview {
+			return nil, f
+		}
 		copy := st.Clone()
 		old, _ := copy.Find(p.ID)
 		old.Next = nextAt
@@ -202,13 +219,8 @@ func (s *Supervisor) download(ctx context.Context, captured *state.State, p *sta
 	if downloadErr != nil {
 		return failed("download", fail("external_operation_failed", "Profile download failed"))
 	}
-	snapshot, e := s.store.SaveSnapshot(raw)
-	if e != nil {
-		return failed("validate", internalError())
-	}
 	next := st.Clone()
 	updated, _ := next.Find(p.ID)
-	updated.Snapshot = snapshot
 	updated.Success = now.UnixMilli()
 	updated.Next = nextAt
 	updated.LastError = nil
@@ -220,9 +232,15 @@ func (s *Supervisor) download(ctx context.Context, captured *state.State, p *sta
 	if p.ID == st.ActiveID {
 		rules = st.Rules
 	}
-	c, e := s.compile(ctx, updated, rules)
+	c, e := s.compileRaw(ctx, updated, rules, raw)
 	if e != nil {
 		return failed("validate", configError(e))
+	}
+	if in.preview {
+		return s.profilePreview(in, "refreshed", next, updated, raw, c)
+	}
+	if updated.Snapshot, e = s.store.SaveSnapshot(raw); e != nil {
+		return failed("validate", internalError())
 	}
 	if p.ID == st.ActiveID {
 		if _, f := s.transact(ctx, next, c); f != nil {
@@ -257,7 +275,7 @@ func (s *Supervisor) refreshLoop() {
 				if s.reserve(due.ID) {
 					s.workers.Go(func() {
 						defer s.release(due.ID)
-						_, f := s.download(s.ctx, st, due)
+						_, f := s.download(s.ctx, st, due, input{})
 						if f != nil && f.Code == "internal" {
 							select {
 							case <-time.After(time.Minute):
