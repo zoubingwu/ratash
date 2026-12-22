@@ -18,6 +18,7 @@ type listSpec struct {
 }
 
 var lists = map[string]listSpec{
+	"groups":   {"Group", "group_page", []collection{{"groups", "", 10000}}},
 	"profiles": {"Profile", "profile_page", []collection{{"profiles", "", 1000}}},
 	"proxies":  {"Proxy", "proxy_page", []collection{{"groups", "groups_", 10000}, {"nodes", "nodes_", 10000}}},
 	"rules":    {"Rule", "rule_page", []collection{{"rules", "", 20000}}},
@@ -89,7 +90,7 @@ func (spec listSpec) read(ctx context.Context, call callFunc, in invocation) (ob
 		}
 		if result == nil {
 			result = object{}
-			for _, key := range []string{"snapshot_id", "group", "revision", "initialized"} {
+			for _, key := range []string{"snapshot_id", "runtime_generation", "group", "revision", "initialized"} {
 				if v := page[key]; v != nil {
 					result[key] = v
 				}
@@ -103,7 +104,7 @@ func (spec listSpec) read(ctx context.Context, call callFunc, in invocation) (ob
 				result[c.name] = make([]any, 0, total)
 			}
 		} else {
-			for _, key := range []string{"snapshot_id", "group", "revision", "initialized"} {
+			for _, key := range []string{"snapshot_id", "runtime_generation", "group", "revision", "initialized"} {
 				if !reflect.DeepEqual(result[key], page[key]) {
 					return nil, changed
 				}

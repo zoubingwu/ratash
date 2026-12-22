@@ -45,6 +45,7 @@ var commands = []command{
 	{"profile refresh", "Preview a freshly downloaded Profile Snapshot", "profile_refresh", "preflight", []argument{profileArg}},
 	{"profile remove", "Remove an Inactive Profile", "profile_remove", "profile_mutation", []argument{profileArg}},
 	{"proxy", "List Proxy Groups and select Nodes", "", "", nil},
+	{"proxy groups", "List Proxy Groups and their selected Nodes", "proxy_groups_page", "groups", nil},
 	{"proxy list", "List the Nodes exposed by one Proxy Group", "proxy_list_page", "proxies", []argument{groupArg}},
 	{"proxy select", "Select one Node in a Proxy Group", "proxy_select", "preflight", []argument{groupArg, nodeArg}},
 	{"latency", "Inspect latency for Active Profile Nodes", "", "", nil},

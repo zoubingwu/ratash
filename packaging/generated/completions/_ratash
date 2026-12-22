@@ -85,6 +85,9 @@ _arguments "${_arguments_options[@]}" : \
 (list)
 _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
+'--filter=[Match the name or Rule String ignoring case]:TEXT:_default' \
+'--limit=[Limit the number of matching records]:COUNT:_default' \
+'--offset=[Skip matching records from the start]:OFFSET:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -139,6 +142,10 @@ _arguments "${_arguments_options[@]}" : \
             (list)
 _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
+'--filter=[Match the name or Rule String ignoring case]:TEXT:_default' \
+'--limit=[Limit the number of matching records]:COUNT:_default' \
+'--offset=[Skip matching records from the start]:OFFSET:_default' \
+'--sort=[Sort by delay with fresh samples first]:ORDER:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':group -- Opaque Proxy Group ID or unique case-sensitive display name:_default' \
@@ -154,6 +161,16 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 ':group -- Opaque Proxy Group ID or unique case-sensitive display name:_default' \
 ':node -- Source-aware Node ID or unique case-sensitive display name:_default' \
+&& ret=0
+;;
+(groups)
+_arguments "${_arguments_options[@]}" : \
+'--filter=[Match the name or Rule String ignoring case]:TEXT:_default' \
+'--limit=[Limit the number of matching records]:COUNT:_default' \
+'--offset=[Skip matching records from the start]:OFFSET:_default' \
+'--json[Emit a versioned JSON document or NDJSON stream]' \
+'-h[Print help]' \
+'--help[Print help]' \
 && ret=0
 ;;
         esac
@@ -177,6 +194,10 @@ _arguments "${_arguments_options[@]}" : \
             (list)
 _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
+'--filter=[Match the name or Rule String ignoring case]:TEXT:_default' \
+'--limit=[Limit the number of matching records]:COUNT:_default' \
+'--offset=[Skip matching records from the start]:OFFSET:_default' \
+'--sort=[Sort by delay with fresh samples first]:ORDER:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -210,6 +231,10 @@ _arguments "${_arguments_options[@]}" : \
             (list)
 _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
+'--filter=[Match the name or Rule String ignoring case]:TEXT:_default' \
+'--limit=[Limit the number of matching records]:COUNT:_default' \
+'--offset=[Skip matching records from the start]:OFFSET:_default' \
+'--target=[Match a case-sensitive Policy Target]:TARGET:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -393,6 +418,7 @@ _ratash__subcmd__proxy_commands() {
     local commands; commands=(
 'list:List the Nodes exposed by one Proxy Group' \
 'select:Select one Node in a Proxy Group' \
+'groups:List Proxy Groups and their selected Nodes' \
     )
     _describe -t commands 'ratash proxy commands' commands "$@"
 }
@@ -478,6 +504,11 @@ _ratash__subcmd__connections_commands() {
 _ratash__subcmd__connections__subcmd__list_commands() {
     local commands; commands=()
     _describe -t commands 'ratash connections list commands' commands "$@"
+}
+(( $+functions[_ratash__subcmd__proxy__subcmd__groups_commands] )) ||
+_ratash__subcmd__proxy__subcmd__groups_commands() {
+    local commands; commands=()
+    _describe -t commands 'ratash proxy groups commands' commands "$@"
 }
 if [ "$funcstack[1]" = "_ratash" ]; then
     _ratash "$@"

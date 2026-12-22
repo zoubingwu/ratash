@@ -203,3 +203,20 @@ func TestCandidateNetworkFailurePreservesRuntime(t *testing.T) {
 		t.Fatal("changed live selection")
 	}
 }
+
+func TestScopedCatalog(t *testing.T) {
+	f := cliSession(t)
+	f.apply("profile", "add", f.url)
+	groups := f.call(0, "proxy", "groups", "--filter", "man")
+	if groups["runtime_generation"] != "1" || len(groups["groups"].([]any)) != 1 {
+		t.Fatal(groups)
+	}
+	rules := f.call(0, "rule", "list", "--target", "Manual", "--offset", "1", "--limit", "1")
+	if rules["matched"] != float64(2) || rules["rules"].([]any)[0].(object)["index"] != float64(1) {
+		t.Fatal(rules)
+	}
+	members := f.call(0, "proxy", "list", "Manual", "--filter", "CORE", "--limit", "1", "--sort", "delay")
+	if members["groups"] != nil || members["runtime_generation"] != "1" || len(members["nodes"].([]any)) != 1 {
+		t.Fatal(members)
+	}
+}

@@ -1,19 +1,31 @@
 package cli
 
 import (
+	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
 
 type query struct {
-	host, filter string
-	limit, tail  int
-	timeout      time.Duration
+	host, filter, target, sort string
+	offset                     *int
+	limit, tail                int
+	timeout                    time.Duration
 }
 
 func (c command) queryOptions() []argument {
 	switch c.output {
+	case "profiles", "proxies", "rules", "latencies", "groups":
+		opts := []argument{{"    --filter <TEXT>", "Match the name or Rule String ignoring case"}, {"    --limit <COUNT>", "Limit the number of matching records"}, {"    --offset <OFFSET>", "Skip matching records from the start"}}
+		switch c.output {
+		case "rules":
+			opts = append(opts, argument{"    --target <TARGET>", "Match a case-sensitive Policy Target"})
+		case "proxies", "latencies":
+			opts = append(opts, argument{"    --sort <ORDER>", "Sort by delay with fresh samples first"})
+		}
+		return opts
 	case "logs":
 		return []argument{{"    --tail <COUNT>", "Return the latest 1 to 256 matching records (default 50)"}, {"    --filter <TEXT>", "Match log messages ignoring case"}, {"    --timeout <DURATION>", "Stop following after this duration (up to 5m)"}}
 	case "connections":
@@ -36,6 +48,28 @@ func (in *invocation) queryFlag(flag, value string, inline bool, args []string, 
 			return true, in.usageError("a value is required for " + flag)
 		}
 		switch flag {
+		case "--offset":
+			if in.offset != nil {
+				return true, in.repeated(flag)
+			}
+			n, err := strconv.Atoi(value)
+			if err != nil || n < 0 || n > 20000 {
+				return true, in.usageError("offset must be between 0 and 20000")
+			}
+			in.offset = &n
+		case "--target":
+			if in.target != "" {
+				return true, in.repeated(flag)
+			}
+			in.target = value
+		case "--sort":
+			if in.sort != "" {
+				return true, in.repeated(flag)
+			}
+			if value != "delay" {
+				return true, in.usageError("expected --sort delay")
+			}
+			in.sort = value
 		case "--filter":
 			if in.filter != "" {
 				return true, in.repeated(flag)
@@ -107,4 +141,53 @@ func (q query) connections(m object) (object, *failure) {
 		body["runtime_generation"] = gen
 	}
 	return body, nil
+}
+
+// Scope the validated snapshot after pagination to preserve original indexes
+// and a consistent generation, including with older Supervisors.
+func (in invocation) scope(body object) {
+	if in.filter == "" && in.limit == 0 && in.target == "" && in.sort == "" && in.offset == nil {
+		return
+	}
+	key, name := in.output, "name"
+	switch in.output {
+	case "proxies":
+		key = "nodes"
+		delete(body, "groups")
+	case "rules":
+		name = "rule_string"
+	case "latencies":
+		key, name = "samples", "node_name"
+	case "profiles", "groups":
+	default:
+		return
+	}
+	rows := array(body[key])
+	body["total"] = len(rows)
+	rows = slices.DeleteFunc(rows, func(v any) bool {
+		m := obj(v)
+		return in.target != "" && str(m["policy_target"]) != in.target || in.filter != "" && !strings.Contains(strings.ToLower(str(m[name])), in.filter)
+	})
+	if in.sort == "delay" {
+		rank := func(v any) uint64 {
+			m := obj(v)
+			if ms, ok := unsigned(m["delay_ms"]); ok && m["freshness"] == "fresh" && m["probe_status"] == "succeeded" {
+				return ms
+			}
+			return ^uint64(0)
+		}
+		slices.SortStableFunc(rows, func(a, b any) int { return cmp.Compare(rank(a), rank(b)) })
+	}
+	body["matched"] = len(rows)
+	start := 0
+	if in.offset != nil {
+		start = min(*in.offset, len(rows))
+	}
+	end := len(rows)
+	if in.limit != 0 {
+		end = min(end, start+in.limit)
+	}
+	body[key] = rows[start:end]
+	body["offset"] = start
+	body["truncated"] = start != 0 || end < len(rows)
 }
