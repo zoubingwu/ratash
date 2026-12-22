@@ -36,7 +36,7 @@ Prefer opaque IDs from JSON responses. A case-sensitive unique display name is s
 
 - For `supervisor_unavailable`, run `ratash start --json` when starting Ratash is within the user's request, then verify with `ratash status --json`.
 - After a Runtime Apply failure, inspect `ratash status --json` and reread the affected resource. The response identifies the candidate, committed generation, and recovery outcome.
-- Treat `retryable: true` as permission to refresh state and repeat the complete requested operation within a bounded retry policy.
+- Stop on failed recovery. A committed generation alone does not establish connectivity. Check `data.core.lifecycle` and `data.tun.effective`. After a timeout or transport error, reread the affected resource and never replay an unknown outcome. Retry at most once for a transient error when the intended change is still missing and authorized.
 - Preserve Subscription URL credentials. Do not print, log, or copy a raw URL from local state or diagnostics.
 
 For live logs, run `ratash logs --follow --json` and consume one versioned NDJSON event per line until the requested observation is complete or the user interrupts the command.

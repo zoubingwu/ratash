@@ -145,13 +145,13 @@ func agentHelp() string {
 	b.WriteString("Safe rule workflow:\n" +
 		"1. Run `ratash rule list --json`.\n" +
 		"2. Copy the complete, case-sensitive Rule String for the target or anchor.\n" +
-		"3. Change one rule with exactly one placement option.\n" +
+		"3. Use exactly one placement option for add only.\n" +
 		"4. Read the current rule list before retrying after `rule_busy`, `rule_not_found`, `rule_ambiguous`, or `rule_already_exists`.\n" +
 		"5. Inspect the Runtime Apply result before continuing.\n\n" +
 		"Failure recovery:\n" +
-		"- For `supervisor_unavailable`, run `ratash start --json`, then `ratash status --json`.\n" +
-		"- After a Runtime Apply failure, the last committed Runtime Generation remains active. Run `ratash status --json` and reread the affected resource before the next mutation.\n" +
+		"- Only run `ratash start --json` with permission to connect. It can restore TUN.\n" +
+		"- Check recovery.status, Core health and tun.effective after failure. Stop on failed recovery.\n" +
 		"- After a mutation response deadline or transport failure, query status and the affected resource before retrying.\n" +
-		"- Treat `retryable: true` as permission to refresh state and retry the complete operation.\n")
+		"- Retry only a confirmed missing, authorized change after refreshing state. Never replay an unknown outcome.\n")
 	return b.String()
 }
