@@ -344,6 +344,12 @@ func (s *Supervisor) mutate(ctx context.Context, in input, st *state.State) (obj
 		if next.RulesRevision == ^uint64(0) {
 			return nil, internalError()
 		}
+		if next.Overrides != nil {
+			if len(next.Overrides.Edits) >= state.MaxRuleEdits {
+				return nil, fail("operation_unavailable", "The local rule edit limit has been reached")
+			}
+			next.Overrides.Edits = append(next.Overrides.Edits, m.Edit())
+		}
 		next.RulesRevision++
 	}
 	c, e := s.compile(ctx, next.Active(), rows)

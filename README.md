@@ -40,7 +40,7 @@ Both previews are unsigned. Installation and live TUN capture still need verific
 Choose **Add subscription**, paste an HTTP or HTTPS Clash subscription URL, then choose **Add and connect**. Routing starts immediately. **Quitting the app leaves the connection running.** Use the connection switch to disconnect.
 
 - **Proxies** lets you select a node, test latency, or right-click a node to add it to Favorites.
-- **Profiles** lets you refresh or switch subscriptions. The first subscription supplies your initial rules. Edits in **Rules** survive refreshes and profile changes.
+- **Profiles** lets you refresh or switch subscriptions. Ratash reapplies your **Rules** edits to each subscription’s latest rules. Edits that depend on a specific rule wait until that exact rule appears once. Ratash skips additions and replacements that would duplicate an existing rule.
 - **Connections** shows which rule and route matched each request. Open **Logs** for details.
 
 ## CLI and AI agents

@@ -374,14 +374,25 @@ func controllerField() string {
 	return "external-controller-unix"
 }
 
+func profileRules(m doc) ([]string, error) {
+	if rawRules, present := m["rules"]; present && rawRules == nil {
+		return nil, ErrInvalid
+	}
+	return list(m["rules"])
+}
+
 func Compile(raw []byte, rules []string, ep Endpoint) (*Config, error) {
+	return CompileWithEdits(raw, rules, nil, ep)
+}
+
+func CompileWithEdits(raw []byte, rules []string, edits []state.RuleEdit, ep Endpoint) (*Config, error) {
 	if len(raw) > 16<<20 {
 		return nil, ErrInvalid
 	}
-	return compile(raw, rules, ep)
+	return compile(raw, rules, edits, ep)
 }
 
-func compile(raw []byte, rules []string, ep Endpoint) (*Config, error) {
+func compile(raw []byte, rules []string, edits []state.RuleEdit, ep Endpoint) (*Config, error) {
 	pipe := runtime.GOOS == "windows" && strings.HasPrefix(ep.Path, `\\.\pipe\ratash-core-`)
 	if (!pipe && !filepath.IsAbs(ep.Path)) || ep.Secret == "" || strings.ContainsRune(ep.Path, 0) {
 		return nil, ErrInvalid
@@ -390,15 +401,15 @@ func compile(raw []byte, rules []string, ep Endpoint) (*Config, error) {
 	if e != nil {
 		return nil, e
 	}
-	if rawRules, present := m["rules"]; present && rawRules == nil {
-		return nil, ErrInvalid
-	}
-	profileRules, e := list(m["rules"])
+	base, e := profileRules(m)
 	if e != nil {
 		return nil, e
 	}
 	if rules == nil {
-		rules = profileRules
+		rules, e = overlay(base, edits)
+		if e != nil {
+			return nil, e
+		}
 	}
 	if len(rules) > 20000 {
 		return nil, ErrInvalid
@@ -441,7 +452,7 @@ func compile(raw []byte, rules []string, ep Endpoint) (*Config, error) {
 // Verify independently recompiles the received bytes using the service-owned
 // controller and secret. Only this canonical representation may reach the Core.
 func Verify(raw []byte, ep Endpoint) (*Config, error) {
-	c, e := compile(raw, nil, ep)
+	c, e := compile(raw, nil, nil, ep)
 	if e != nil || !bytes.Equal(c.YAML, raw) {
 		return nil, ErrInvalid
 	}

@@ -65,7 +65,7 @@
 - An Inactive Profile refresh updates stored state only. An Active Profile refresh commits after a successful Runtime Apply.
 - Treat every Profile Snapshot as untrusted input. Apply the bundled configuration policy to security-sensitive, authoritative, and Ratash-consumed structural fields; preserve Core-owned fields and require the pinned `mihomo -t` validator to accept the Effective Configuration.
 - Ship digest-pinned `Country.mmdb` and `GeoSite.dat`. Fetch `GeoIP.dat` and `ASN.mmdb` only when required. Keep Core downloads disabled and ignore Profile Geo-data URLs. Never restart the Core for a database update. Keep the last applied snapshot available for rollback.
-- The Local Rule Set fully replaces the Profile Snapshot's top-level `rules` field.
+- Compose the Local Rule Set from the Active Profile Snapshot's top-level `rules` and shared, ordered local edits on activation and refresh. Replay exact, unique Rule String targets only. Persist the edits and effective order together. Keep ambiguous legacy lists intact if migration cannot reproduce their order.
 - Effective Configuration always uses Rule mode, TUN DNS hijacking, dual-stack Fake-IP ranges, and the fixed HTTP/TLS/QUIC domain sniffer. Sniffed domains become the routing destination so Core Info logs and Routing Rules retain domain context. These domain-recovery settings are Wrapper-owned and have no user-facing configuration surface.
 - Rule mutations use complete, case-sensitive Rule Strings and the shared configuration transaction path.
 - Delay Probes cover the deduplicated Node set of the Active Profile only. Manual probes advance existing deadlines and individual requests get priority for up to one worker batch. Keep the last sample until a replacement arrives. Manual and scheduled Profile Refresh share the same bounded reservations through completion.
@@ -107,7 +107,7 @@ Use these terms with their exact meanings and capitalization:
 - **Latency Sample**: one Delay Probe result with its time and Probe Generation.
 - **Routing Rule**: one ordered Mihomo matching rule.
 - **Rule String**: the complete, case-sensitive Mihomo YAML string for a Routing Rule.
-- **Local Rule Set**: the authoritative ordered rules stored locally.
+- **Local Rule Set**: the ordered result of applying shared local edits to the Active Profile's rules.
 - **Rule Mutation**: one atomic add, replace, or remove operation.
 - **Policy Target**: the Proxy Group, Node, or built-in action selected by a rule.
 - **One-shot CLI**: one `ratash` command that performs an operation and exits.

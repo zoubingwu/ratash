@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -308,4 +310,59 @@ func TestDoctorWithIdleLogStream(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+func TestSubscriptionRuleOverrides(t *testing.T) {
+	f := cliSession(t)
+	const (
+		a   = "DOMAIN,a.test,DIRECT"
+		b   = "DOMAIN,b.test,DIRECT"
+		c   = "DOMAIN,c.test,DIRECT"
+		x   = "DOMAIN,x.test,DIRECT"
+		y   = "DOMAIN,b.test,REJECT"
+		end = "MATCH,DIRECT"
+	)
+	var source atomic.Value
+	publish := func(rules ...string) { source.Store("rules:\n  - " + strings.Join(rules, "\n  - ") + "\n") }
+	publish(a, b, end)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, source.Load().(string))
+	}))
+	defer server.Close()
+	first := f.apply("profile", "add", server.URL+"/first.yaml")["profile"].(object)["id"].(string)
+	f.apply("rule", "add", "--before", end, x)
+	f.apply("rule", "remove", a)
+	f.apply("rule", "replace", b, y)
+	check := func(want ...string) {
+		t.Helper()
+		saved, err := f.app.store.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(saved.Rules, want) || !slices.Equal(f.app.current().Rules, want) || saved.Overrides == nil || len(saved.Overrides.Edits) != 3 {
+			t.Fatal(saved.Rules, saved.Overrides)
+		}
+	}
+	check(y, x, end)
+	publish(c, a, b, end)
+	before := f.app.current()
+	preview := f.call(0, "profile", "refresh", first)
+	check(y, x, end)
+	f.reject.Store(true)
+	f.call(5, "apply", preview["preflight_id"].(string))
+	check(y, x, end)
+	f.apply("profile", "refresh", first)
+	check(c, y, x, end)
+	current := f.app.current()
+	raw, err := f.app.store.Snapshot(current.Active())
+	if err != nil || string(raw) != source.Load().(string) || current.RulesRevision != before.RulesRevision+1 {
+		t.Fatal("snapshot or revision mismatch", err)
+	}
+	publish(a, c)
+	second := f.apply("profile", "add", server.URL+"/second.yaml")["profile"].(object)["id"].(string)
+	check(c, y, x, end)
+	f.apply("profile", "use", second)
+	check(c)
+	f.apply("profile", "use", first)
+	check(c, y, x, end)
 }
