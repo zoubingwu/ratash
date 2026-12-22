@@ -230,3 +230,38 @@ func TestScopedLogs(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+
+func TestAgentContract(t *testing.T) {
+	for _, topic := range []string{"", "routing", "troubleshooting"} {
+		args := []string{"help", "agent", "--json"}
+		if topic != "" {
+			args = append(args, topic)
+		}
+		var out, stderr bytes.Buffer
+		var e envelope
+		if Run(t.Context(), args, nil, &out, &stderr, nil, nil) != 0 || json.Unmarshal(out.Bytes(), &e) != nil || e.Version != 1 {
+			t.Fatal(out.String(), stderr.String())
+		}
+		rows := map[string]object{}
+		for _, v := range array(e.Data["commands"]) {
+			row := obj(v)
+			rows[str(row["command"])] = row
+			if topic == "troubleshooting" && row["effect"] != "read" {
+				t.Fatal(row)
+			}
+		}
+		if rows["doctor"] == nil || rows["route explain"] == nil {
+			t.Fatal(topic)
+		}
+		if topic != "troubleshooting" && (rows["rule add"]["effect"] != "preview" || rows["apply"]["effect"] != "apply" || !strings.Contains(str(rows["proxy select"]["usage"]), "--expected-generation")) {
+			t.Fatal(topic)
+		}
+		if topic == "" {
+			for _, c := range commands {
+				if c.operation != "" && rows[c.path] == nil {
+					t.Fatal(c.path)
+				}
+			}
+		}
+	}
+}

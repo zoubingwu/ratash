@@ -31,7 +31,11 @@ func manualPage(c command) string {
 			}
 			parts[i] = bold(flag)
 		}
-		fmt.Fprintf(&synopsis, " [%s]", strings.Join(parts, "|"))
+		if c.operation == "proxy_select" && parts[0] == bold("--expected-generation") {
+			fmt.Fprintf(&synopsis, " %s%s", parts[0], value)
+		} else {
+			fmt.Fprintf(&synopsis, " [%s]", strings.Join(parts, "|"))
+		}
 		fmt.Fprintf(&details, ".TP\n%s%s\n%s\n", strings.Join(parts, ", "), value, escape(o.description))
 	}
 	for _, a := range c.args {
@@ -44,7 +48,7 @@ func manualPage(c command) string {
 \fIPossible values:\fR
 .RS 14
 .IP \(bu 2
-agent: Stable operation guidance for AI Agents and scripts
+agent [routing|troubleshooting] [\-\-json]: Stable operation guidance for AI Agents and scripts
 .RE
 `)
 		}
@@ -59,6 +63,9 @@ agent: Stable operation guidance for AI Agents and scripts
 		for _, child := range children {
 			fmt.Fprintf(&details, ".TP\n%s(1)\n%s\n", escape(title+"-"+child.name), escape(child.description))
 		}
+	}
+	if c.output == "preflight" {
+		fmt.Fprintf(&details, ".SH PREFLIGHT\n%s\n", escape(previewHelp))
 	}
 	if c.path == "" {
 		fmt.Fprintf(&details, ".SH EXTRA\nFor automation guidance, run: ratash help agent\n.SH VERSION\nv%s\n", ratash.Version)

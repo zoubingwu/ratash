@@ -2,11 +2,11 @@
 .el .ds Aq '
 .TH RATASH-RULE-REPLACE 1 2026-08-01 "Ratash 0.3.1" "Ratash User Commands"
 .SH NAME
-ratash\-rule\-replace \- Replace one exact, complete Rule String
+ratash\-rule\-replace \- Preview replacing one exact, complete Rule String
 .SH SYNOPSIS
 \fBratash rule replace\fR [\fB\-\-check\-host\fR] [\fB\-\-dry\-run\fR] [\fB\-\-expected\-generation\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIOLD_RULE\fR> <\fINEW_RULE\fR>
 .SH DESCRIPTION
-Replace one exact, complete Rule String
+Preview replacing one exact, complete Rule String
 .SH OPTIONS
 .TP
 \fB\-\-check\-host\fR \fI<HOST>\fR
@@ -29,3 +29,6 @@ Exact, complete Rule String to replace
 .TP
 <\fINEW_RULE\fR>
 Complete Rule String to insert in its place
+.SH PREFLIGHT
+Preview only. Routing changes test OpenAI, GitHub and Google over HTTPS.
+Review the result before running ratash apply <PREFLIGHT_ID>.

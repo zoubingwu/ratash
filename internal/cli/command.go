@@ -42,15 +42,15 @@ var commands = []command{
 	{"doctor", "Check local runtime health without connecting or sending traffic", "get_status", "doctor", nil},
 	{"status", "Print one status snapshot", "get_status", "status", nil},
 	{"profile", "Add, list, activate, and remove subscription Profiles", "", "", nil},
-	{"profile add", "Download, validate, and save an HTTP(S) subscription", "profile_add", "preflight", []argument{{"subscription_url", "HTTP(S) subscription URL"}}},
+	{"profile add", "Preview an HTTP(S) subscription from --stdin or a URL", "profile_add", "preflight", []argument{{"subscription_url", "HTTP(S) subscription URL"}}},
 	{"profile list", "List saved Profiles and their refresh state", "profile_list_page", "profiles", nil},
-	{"profile use", "Activate a validated Profile Snapshot", "profile_use", "preflight", []argument{profileArg}},
+	{"profile use", "Preview activation of a saved Profile Snapshot", "profile_use", "preflight", []argument{profileArg}},
 	{"profile refresh", "Preview a freshly downloaded Profile Snapshot", "profile_refresh", "preflight", []argument{profileArg}},
 	{"profile remove", "Remove an Inactive Profile", "profile_remove", "profile_mutation", []argument{profileArg}},
 	{"proxy", "List Proxy Groups and select Nodes", "", "", nil},
 	{"proxy groups", "List Proxy Groups and their selected Nodes", "proxy_groups_page", "groups", nil},
 	{"proxy list", "List the Nodes exposed by one Proxy Group", "proxy_list_page", "proxies", []argument{groupArg}},
-	{"proxy select", "Select one Node in a Proxy Group", "proxy_select", "preflight", []argument{groupArg, nodeArg}},
+	{"proxy select", "Preview a Node selection in a Proxy Group", "proxy_select", "preflight", []argument{groupArg, nodeArg}},
 	{"latency", "Inspect latency for Active Profile Nodes", "", "", nil},
 	{"latency list", "List latency samples for all Active Profile Nodes", "latency_list", "latencies", nil},
 	{"latency probe", "Schedule a Delay Probe for one Node or all eligible Nodes", "run_delay_probe", "probe", []argument{{"node", "Optional Node ID or unique name"}}},
@@ -58,9 +58,9 @@ var commands = []command{
 	{"apply", "Commit one reviewed change using its single-use preflight ID", "apply_change", "rule_mutation", []argument{{"preflight_id", "ID returned by the latest preflight"}}},
 	{"rule", "List and atomically mutate the Local Rule Set", "", "", nil},
 	{"rule list", "List Local Rule Set entries in effective order", "rule_list_page", "rules", nil},
-	{"rule add", "Insert one complete Rule String at an explicit position", "rule_add", "preflight", []argument{{"rule", "Complete, case-sensitive Mihomo Rule String to insert"}}},
-	{"rule replace", "Replace one exact, complete Rule String", "rule_replace", "preflight", []argument{{"old_rule", "Exact, complete Rule String to replace"}, {"new_rule", "Complete Rule String to insert in its place"}}},
-	{"rule remove", "Remove one exact, complete Rule String", "rule_remove", "preflight", []argument{{"rule", "Exact, complete Rule String to remove"}}},
+	{"rule add", "Preview inserting a Rule String at an explicit position", "rule_add", "preflight", []argument{{"rule", "Complete, case-sensitive Mihomo Rule String to insert"}}},
+	{"rule replace", "Preview replacing one exact, complete Rule String", "rule_replace", "preflight", []argument{{"old_rule", "Exact, complete Rule String to replace"}, {"new_rule", "Complete Rule String to insert in its place"}}},
+	{"rule remove", "Preview removing one exact, complete Rule String", "rule_remove", "preflight", []argument{{"rule", "Exact, complete Rule String to remove"}}},
 	{"logs", "Read recent or live Core Logs", "follow_logs", "logs", nil},
 	{"help", "Show command help or the AI Agent operation contract", "", "", []argument{{"topic", "Optional audience-specific help topic"}}},
 }
@@ -145,12 +145,8 @@ func parse(args []string) (invocation, string) {
 			return in, in.unexpected(args[0])
 		case args[0] != "agent":
 			return in, fmt.Sprintf("error: invalid value '%s' for '[TOPIC]'\n  [possible values: agent]", safe(args[0])) + helpHint
-		case len(args) > 1 && (args[1] == "-h" || args[1] == "--help"):
-			in.help = in.render(args[1] == "--help")
-		case len(args) > 1:
-			return in, in.unexpected(args[1])
 		default:
-			in.help = agentHelp()
+			return in.agentHelp(args[1:])
 		}
 		return in, ""
 	}

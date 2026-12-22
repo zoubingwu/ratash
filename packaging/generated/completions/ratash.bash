@@ -131,6 +131,9 @@ _ratash() {
             ;;
         ratash__subcmd__help)
             opts="-h --help agent"
+            if [[ ${COMP_WORDS[2]} == agent ]] ; then
+                opts="-h --help --json routing troubleshooting"
+            fi
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

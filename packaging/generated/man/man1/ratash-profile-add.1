@@ -2,11 +2,11 @@
 .el .ds Aq '
 .TH RATASH-PROFILE-ADD 1 2026-08-01 "Ratash 0.3.1" "Ratash User Commands"
 .SH NAME
-ratash\-profile\-add \- Download, validate, and save an HTTP(S) subscription
+ratash\-profile\-add \- Preview an HTTP(S) subscription from \-\-stdin or a URL
 .SH SYNOPSIS
 \fBratash profile add\fR [\fB\-\-stdin\fR] [\fB\-\-check\-host\fR] [\fB\-\-dry\-run\fR] [\fB\-\-expected\-generation\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fISUBSCRIPTION_URL\fR]
 .SH DESCRIPTION
-Download, validate, and save an HTTP(S) subscription
+Preview an HTTP(S) subscription from \-\-stdin or a URL
 .SH OPTIONS
 .TP
 \fB\-\-stdin\fR
@@ -29,3 +29,6 @@ Print help
 .TP
 [\fISUBSCRIPTION_URL\fR]
 HTTP(S) subscription URL
+.SH PREFLIGHT
+Preview only. Routing changes test OpenAI, GitHub and Google over HTTPS.
+Review the result before running ratash apply <PREFLIGHT_ID>.

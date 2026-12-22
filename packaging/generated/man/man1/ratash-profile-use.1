@@ -2,11 +2,11 @@
 .el .ds Aq '
 .TH RATASH-PROFILE-USE 1 2026-08-01 "Ratash 0.3.1" "Ratash User Commands"
 .SH NAME
-ratash\-profile\-use \- Activate a validated Profile Snapshot
+ratash\-profile\-use \- Preview activation of a saved Profile Snapshot
 .SH SYNOPSIS
 \fBratash profile use\fR [\fB\-\-check\-host\fR] [\fB\-\-dry\-run\fR] [\fB\-\-expected\-generation\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIPROFILE\fR>
 .SH DESCRIPTION
-Activate a validated Profile Snapshot
+Preview activation of a saved Profile Snapshot
 .SH OPTIONS
 .TP
 \fB\-\-check\-host\fR \fI<HOST>\fR
@@ -26,3 +26,6 @@ Print help
 .TP
 <\fIPROFILE\fR>
 Opaque Profile ID or unique case\-sensitive display name
+.SH PREFLIGHT
+Preview only. Routing changes test OpenAI, GitHub and Google over HTTPS.
+Review the result before running ratash apply <PREFLIGHT_ID>.
