@@ -67,10 +67,9 @@ uintptr_t ratash_meter_new(uintptr_t window) {
     if (!host) return 0;
     RatashMeter *meter = [RatashMeter new];
     NSMutableArray *items = [NSMutableArray array];
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < RatashChartSlot; i++) {
         RatashLabel *label = [RatashLabel labelWithString:@""];
-        label.font = i == 3 ? [NSFont systemFontOfSize:12 weight:.251]
-                            : [NSFont monospacedDigitSystemFontOfSize:12 weight:i ? .272 : 0];
+        label.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:i ? .272 : 0];
         label.alignment = i ? NSTextAlignmentRight : NSTextAlignmentLeft;
         [items addObject:label];
     }
@@ -89,10 +88,10 @@ void ratash_meter_close(uintptr_t handle) {
     for (NSView *view in meter->views) [view removeFromSuperview];
 }
 
-void ratash_meter_show(uintptr_t handle, bool active, bool traffic, bool count) {
+void ratash_meter_show(uintptr_t handle, bool active, bool traffic) {
     RatashMeter *meter = (__bridge RatashMeter *)(void *)handle;
-    for (int i = 0; i < 5; i++) {
-        meter->views[i].hidden = !active || (i == 3 ? !count : i > 0 && !traffic);
+    for (int i = 0; i <= RatashChartSlot; i++) {
+        meter->views[i].hidden = !active || (i > 0 && !traffic);
     }
 }
 
@@ -105,7 +104,7 @@ void ratash_meter_place(uintptr_t handle, int slot, float x, float y, float w, f
     RatashMeter *meter = (__bridge RatashMeter *)(void *)handle;
     NSView *view = meter->views[slot];
     NSRect frame = NSMakeRect(x, NSHeight(view.superview.bounds) - y - h, w, h);
-    if (slot == 4) {
+    if (slot == RatashChartSlot) {
         RatashChart *chart = (RatashChart *)view;
         NSColor *up = rgb(color), *down = rgb(accent);
         if (![chart->up isEqual:up] || ![chart->down isEqual:down]) {
@@ -116,7 +115,7 @@ void ratash_meter_place(uintptr_t handle, int slot, float x, float y, float w, f
     } else {
         RatashLabel *label = (RatashLabel *)view;
         label.textColor = rgb(color);
-        CGFloat width = slot == 3 ? MAX(34, w + 4) : 90;
+        CGFloat width = 90;
         frame = NSMakeRect(slot ? NSMaxX(frame) - width + 2 : x - 2, NSMidY(frame) - 8, width, 16);
     }
     if (!NSEqualRects(frame, view.frame)) view.frame = frame;
@@ -138,12 +137,12 @@ void ratash_meter_post(uintptr_t handle, RatashReading reading) {
             frame = meter->latest;
             meter->queued = NO;
         }
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < RatashChartSlot; i++) {
             RatashLabel *label = (RatashLabel *)meter->views[i];
             NSString *value = [NSString stringWithUTF8String:(char *)frame.labels[i]];
             if (![label.stringValue isEqual:value]) label.stringValue = value;
         }
-        RatashChart *chart = (RatashChart *)meter->views[4];
+        RatashChart *chart = (RatashChart *)meter->views[RatashChartSlot];
         if (memcmp(chart->reading.up, frame.up, sizeof(frame.up)) ||
             memcmp(chart->reading.down, frame.down, sizeof(frame.down))) {
             chart->reading = frame;

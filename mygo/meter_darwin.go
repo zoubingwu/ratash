@@ -8,7 +8,6 @@ package main
 import "C"
 
 import (
-	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -26,8 +25,8 @@ func newMeter(window uintptr) meterView {
 
 func (m nativeMeter) close() { C.ratash_meter_close(C.uintptr_t(m)) }
 
-func (m nativeMeter) show(active, traffic, count bool) {
-	C.ratash_meter_show(C.uintptr_t(m), C.bool(active), C.bool(traffic), C.bool(count))
+func (m nativeMeter) show(active, traffic bool) {
+	C.ratash_meter_show(C.uintptr_t(m), C.bool(active), C.bool(traffic))
 }
 
 func rgb(c ui.Color) C.uint32_t {
@@ -40,7 +39,7 @@ func (m nativeMeter) place(slot int, r ui.Rect, color, accent ui.Color) {
 
 func (m nativeMeter) post(s status, since int64, samples *history) {
 	var frame C.RatashReading
-	values := [...]string{elapsed(time.Now().UnixMilli() - since), rate(s, false), rate(s, true), strconv.Itoa(s.Count)}
+	values := [...]string{elapsed(time.Now().UnixMilli() - since), rate(s, false), rate(s, true)}
 	for i, label := range values {
 		for j := range min(len(label), len(frame.labels[i])-1) {
 			frame.labels[i][j] = C.uint8_t(label[j])

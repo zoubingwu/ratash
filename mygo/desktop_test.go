@@ -160,7 +160,7 @@ type testMeter struct {
 	samples history
 }
 
-func (m *testMeter) show(bool, bool, bool)                  {}
+func (m *testMeter) show(bool, bool)                        {}
 func (m *testMeter) place(int, ui.Rect, ui.Color, ui.Color) {}
 func (m *testMeter) post(_ status, _ int64, h *history)     { m.samples = *h }
 
@@ -177,7 +177,7 @@ func TestSidebarReadingsYieldToPollingAndStatusChanges(t *testing.T) {
 	s := d.status
 	for i := 1; i <= 50; i++ {
 		s.at++
-		s.Count, s.Traffic.Down = i, uint64(i)
+		s.Count, s.Traffic.Down = i*25, uint64(i)
 		if !d.meter.publish(t.Context(), s, nil) {
 			t.Fatal("ordinary tick requested a full window frame")
 		}
@@ -192,7 +192,7 @@ func TestSidebarReadingsYieldToPollingAndStatusChanges(t *testing.T) {
 	}
 	d.nextRead = time.Now().Add(-time.Second)
 	d.prepareMeter()
-	if d.status.Count != 50 || d.history != m.samples || d.meter.publish(t.Context(), s, nil) {
+	if d.status.Count != 1250 || d.history != m.samples || d.meter.publish(t.Context(), s, nil) {
 		t.Fatal("the next catalog poll did not see the latest reading")
 	}
 	d.nextRead = time.Now().Add(time.Minute)

@@ -13,7 +13,6 @@ const (
 	clockText = iota
 	upText
 	downText
-	countText
 	chart
 )
 
@@ -43,17 +42,14 @@ func rate(s status, down bool) string {
 	return bytesText(n) + "/s"
 }
 
-// Only the clock, traffic and connection count can change without a layout.
-// Crossing the three-digit threshold changes the navigation spacing.
 func (s status) sameLayout(t status) bool {
-	sameWidth := s.Count == t.Count || s.Count < 1000 && t.Count < 1000 && (s.Count >= 100) == (t.Count >= 100)
-	return sameWidth && s.sameTray(t) && s.Profile == t.Profile && s.Runtime == t.Runtime &&
+	return s.sameTray(t) && s.Profile == t.Profile && s.Runtime == t.Runtime &&
 		s.Probes.Count == t.Probes.Count && (s.Probes.Testing > 0) == (t.Probes.Testing > 0) && s.Streams == t.Streams &&
 		slices.Equal(s.Supervisor.Health, t.Supervisor.Health)
 }
 
 type meterView interface {
-	show(active, traffic, count bool)
+	show(active, traffic bool)
 	place(int, ui.Rect, ui.Color, ui.Color)
 	post(status, int64, *history)
 	close()
@@ -132,7 +128,7 @@ func (d *desktop) prepareMeter() {
 	}
 	d.pauseMeter()
 	d.nativeSidebar = d.visible() && d.status.online() && d.sheet == nil && d.pending.op != "stop"
-	m.native.show(d.nativeSidebar, d.prefs.Traffic, d.status.Streams.Connections == "healthy")
+	m.native.show(d.nativeSidebar, d.prefs.Traffic)
 	if !d.nativeSidebar {
 		return
 	}
@@ -172,10 +168,7 @@ func (d *desktop) prepareMeter() {
 // Keep MyGo's text metrics for layout. On macOS the corresponding AppKit
 // label owns the pixels and the accessible value.
 func (d *desktop) reading(c *ui.Context, slot int, value string, weight int, color ui.Color) {
-	e := line(c, value, 12, weight, color)
-	if slot != countText {
-		e.FontFeatures("tnum")
-	}
+	e := line(c, value, 12, weight, color).FontFeatures("tnum")
 	if d.nativeSidebar {
 		e.TextColor(ui.Transparent).AccessHidden(true).Draw(func(_ *ui.Painter, r ui.Rect) {
 			d.meter.native.place(slot, r, color, ui.Transparent)

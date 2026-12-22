@@ -1,7 +1,6 @@
 package main
 
 import (
-	"strconv"
 	"strings"
 	"time"
 
@@ -39,7 +38,7 @@ func (d *desktop) warning(c *ui.Context, msg string, dismiss func()) {
 
 func (d *desktop) connectionPage(c *ui.Context) {
 	p := d.palette
-	d.header(c, "Connections", strconv.Itoa(d.status.Count), func() { d.search(c, "Search destination, rule, chain", 246) })
+	d.header(c, "Connections", "", func() { d.search(c, "Search destination, rule, chain", 246) })
 	if d.status.Streams.Connections != "healthy" {
 		d.warning(c, "Connection data is not live.", nil)
 	}
