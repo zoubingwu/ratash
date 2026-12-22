@@ -53,10 +53,8 @@ install_update() {
 
 resume=no
 error=''
-if stopped=$("$cli" stop --json); then
-    if [ "$RATASH_UPDATE_RESUME" = yes ] && printf '%s' "$stopped" | grep -Eq '"changed":[[:space:]]*true'; then
-        resume=yes
-    fi
+if "$cli" stop --json >/dev/null; then
+    resume=$RATASH_UPDATE_RESUME
     install_update || error='The update was cancelled or could not be installed.'
 else
     error='Ratash could not stop the current connection. The update was cancelled.'
