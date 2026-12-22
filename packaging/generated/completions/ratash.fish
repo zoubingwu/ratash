@@ -57,9 +57,9 @@ complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_s
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from use" -s h -l help -d 'Print help'
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from remove" -l json -d 'Emit a versioned JSON document or NDJSON stream'
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from remove" -s h -l help -d 'Print help'
-complete -c ratash -n "__fish_ratash_using_subcommand proxy; and not __fish_seen_subcommand_from list select" -s h -l help -d 'Print help'
-complete -c ratash -n "__fish_ratash_using_subcommand proxy; and not __fish_seen_subcommand_from list select" -f -a "list" -d 'List the Nodes exposed by one Proxy Group'
-complete -c ratash -n "__fish_ratash_using_subcommand proxy; and not __fish_seen_subcommand_from list select" -f -a "select" -d 'Select one Node in a Proxy Group'
+complete -c ratash -n "__fish_ratash_using_subcommand proxy; and not __fish_seen_subcommand_from groups list select" -s h -l help -d 'Print help'
+complete -c ratash -n "__fish_ratash_using_subcommand proxy; and not __fish_seen_subcommand_from groups list select" -f -a "list" -d 'List the Nodes exposed by one Proxy Group'
+complete -c ratash -n "__fish_ratash_using_subcommand proxy; and not __fish_seen_subcommand_from groups list select" -f -a "select" -d 'Select one Node in a Proxy Group'
 complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from list" -l json -d 'Emit a versioned JSON document or NDJSON stream'
 complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
 complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from select" -l json -d 'Emit a versioned JSON document or NDJSON stream'
@@ -131,3 +131,24 @@ complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_se
 complete -c ratash -n "__fish_ratash_using_subcommand logs" -l tail -d 'Return the latest 1 to 256 matching records (default 50)' -r
 complete -c ratash -n "__fish_ratash_using_subcommand logs" -l filter -d 'Match log messages ignoring case' -r
 complete -c ratash -n "__fish_ratash_using_subcommand logs" -l timeout -d 'Stop following after this duration (up to 5m)' -r
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from list" -l filter -d 'Match the name or Rule String ignoring case' -r
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from list" -l limit -d 'Limit the number of matching records' -r
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from list" -l offset -d 'Skip matching records from the start' -r
+complete -c ratash -n "__fish_ratash_using_subcommand proxy; and not __fish_seen_subcommand_from groups list select" -f -a "groups" -d 'List Proxy Groups and their selected Nodes'
+complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from groups" -s h -l help -d 'Print help'
+complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from groups" -l filter -d 'Match the name or Rule String ignoring case' -r
+complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from groups" -l limit -d 'Limit the number of matching records' -r
+complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from groups" -l offset -d 'Skip matching records from the start' -r
+complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from groups" -l json -d 'Emit a versioned JSON document or NDJSON stream'
+complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from list" -l filter -d 'Match the name or Rule String ignoring case' -r
+complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from list" -l limit -d 'Limit the number of matching records' -r
+complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from list" -l offset -d 'Skip matching records from the start' -r
+complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from list" -l sort -d 'Sort by delay with fresh samples first' -r
+complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_subcommand_from list" -l filter -d 'Match the name or Rule String ignoring case' -r
+complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_subcommand_from list" -l limit -d 'Limit the number of matching records' -r
+complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_subcommand_from list" -l offset -d 'Skip matching records from the start' -r
+complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_subcommand_from list" -l sort -d 'Sort by delay with fresh samples first' -r
+complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from list" -l filter -d 'Match the name or Rule String ignoring case' -r
+complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from list" -l limit -d 'Limit the number of matching records' -r
+complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from list" -l offset -d 'Skip matching records from the start' -r
+complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from list" -l target -d 'Match a case-sensitive Policy Target' -r

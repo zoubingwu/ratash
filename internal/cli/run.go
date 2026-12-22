@@ -86,6 +86,7 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if !project(in.output, body) {
 		return protocol("The IPC response data is invalid").write(stderr, in.json, false)
 	}
+	in.scope(body)
 	if in.json {
 		// Serialize completely before writing. A limit error must never leave
 		// an incomplete success document on the caller's stdout.

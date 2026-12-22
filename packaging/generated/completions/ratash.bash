@@ -94,6 +94,9 @@ _ratash() {
             ratash__subcmd__connections,list)
                 cmd="ratash__subcmd__connections__subcmd__list"
                 ;;
+            ratash__subcmd__proxy,groups)
+                cmd="ratash__subcmd__proxy__subcmd__groups"
+                ;;
             *)
                 ;;
         esac
@@ -143,7 +146,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__latency__subcmd__list)
-            opts="-h --json --help"
+            opts="--sort --offset --limit --filter -h --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -213,7 +216,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__profile__subcmd__list)
-            opts="-h --json --help"
+            opts="--offset --limit --filter -h --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -255,7 +258,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__proxy)
-            opts="-h --help list select"
+            opts="-h --help list select groups"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -269,7 +272,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__proxy__subcmd__list)
-            opts="-h --json --help"
+            opts="--sort --offset --limit --filter -h --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -347,7 +350,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__rule__subcmd__list)
-            opts="-h --json --help"
+            opts="--target --offset --limit --filter -h --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -447,6 +450,11 @@ _ratash() {
             ;;
         ratash__subcmd__connections__subcmd__list)
             opts="--json --limit --host -h --help"
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        ratash__subcmd__proxy__subcmd__groups)
+            opts="--json --offset --limit --filter -h --help"
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;

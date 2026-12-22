@@ -75,7 +75,7 @@ var params = map[string]string{
 	"get_status":   "", "subscribe_status": "?after_sequence", "subscribe_summary": "", "subscribe_proxies": "", "follow_logs": "?after_sequence", "log_tail": "?after_sequence",
 	"profile_list": "", "profile_list_page": "offset", "profile_add": "subscription_url", "profile_use": "profile", "profile_remove": "profile", "profile_refresh": "profile",
 	"rule_list": "", "rule_list_page": "offset", "rule_add": "rule placement ?expected_generation", "rule_replace": "old_rule new_rule ?expected_generation", "rule_remove": "rule ?expected_generation",
-	"proxy_list": "group", "proxy_list_page": "group groups_offset nodes_offset", "proxy_select": "group node ?expected_generation",
+	"proxy_groups_page": "offset", "proxy_list": "group", "proxy_list_page": "group groups_offset nodes_offset", "proxy_select": "group node ?expected_generation",
 	"delay_probe": "expected_generation ?node", "latency_list": "", "latency_show": "node",
 }
 
@@ -248,7 +248,7 @@ func (s *Supervisor) execute(ctx context.Context, in input) (object, *failure) {
 		return s.profilePage(in), nil
 	case "rule_list", "rule_list_page":
 		return s.rulePage(in)
-	case "proxy_list", "proxy_list_page":
+	case "proxy_groups_page", "proxy_list", "proxy_list_page":
 		return s.proxyPage(in)
 	case "latency_list", "latency_show", "delay_probe":
 		return s.latency(in)
@@ -433,6 +433,9 @@ func (s *Supervisor) proxyPage(in input) (object, *failure) {
 	if v == nil {
 		return nil, unavailable("The Proxy View is not ready")
 	}
+	if in.op == "proxy_groups_page" {
+		return output("group_page", object{"groups": page(v.Groups, in.offset), "total": len(v.Groups), "offset": in.offset, "snapshot_id": v.Snapshot, "runtime_generation": s.st.Generation}), nil
+	}
 	g := v.Group(in.group)
 	if g == nil {
 		return nil, fail("proxy_group_not_found", "The Proxy Group was not found")
@@ -445,7 +448,7 @@ func (s *Supervisor) proxyPage(in input) (object, *failure) {
 			}
 		}
 	}
-	result := object{"group": g, "groups": page(v.Groups, in.groups), "nodes": members}
+	result := object{"runtime_generation": s.st.Generation, "group": g, "groups": page(v.Groups, in.groups), "nodes": members}
 	result["snapshot_id"] = v.Snapshot
 	result["groups_total"] = len(v.Groups)
 	result["groups_offset"] = in.groups
@@ -465,7 +468,7 @@ func (s *Supervisor) rulePage(in input) (object, *failure) {
 		}
 		rows[i] = r
 	}
-	result := object{"initialized": st.RulesRevision != 0, "revision": optional(st.RulesRevision), "rules": rows}
+	result := object{"runtime_generation": st.Generation, "initialized": st.RulesRevision != 0, "revision": optional(st.RulesRevision), "rules": rows}
 	result["total"] = len(st.Rules)
 	result["offset"] = in.offset
 	return output("rule_page", result), nil

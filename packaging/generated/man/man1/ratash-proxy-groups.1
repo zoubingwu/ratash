@@ -1,0 +1,25 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH RATASH-PROXY-GROUPS 1 2026-08-01 "Ratash 0.3.1" "Ratash User Commands"
+.SH NAME
+ratash\-proxy\-groups \- List Proxy Groups and their selected Nodes
+.SH SYNOPSIS
+\fBratash proxy groups\fR [\fB\-\-filter\fR] [\fB\-\-limit\fR] [\fB\-\-offset\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR]
+.SH DESCRIPTION
+List Proxy Groups and their selected Nodes
+.SH OPTIONS
+.TP
+\fB\-\-filter\fR \fI<TEXT>\fR
+Match the name or Rule String ignoring case
+.TP
+\fB\-\-limit\fR \fI<COUNT>\fR
+Limit the number of matching records
+.TP
+\fB\-\-offset\fR \fI<OFFSET>\fR
+Skip matching records from the start
+.TP
+\fB\-\-json\fR
+Emit a versioned JSON document or NDJSON stream
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help

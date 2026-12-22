@@ -158,8 +158,8 @@ func (p printer) proxies(m object) {
 		if typ == nil {
 			typ = "unknown"
 		}
-		p.line("%s %s type=%s member=%s availability=%s delay=%s freshness=%s probe=%s",
-			marker(n["selected"]), label(v), text(typ), text(n["member_kind"]), text(n["availability"]), delay(n["delay_ms"]), text(n["freshness"]), text(n["probe_status"]))
+		p.line("%s %s type=%s member=%s availability=%s selectable=%s delay=%s freshness=%s probe=%s",
+			marker(n["selected"]), label(v), text(typ), text(n["member_kind"]), text(n["availability"]), yes(n["selectable"]), delay(n["delay_ms"]), text(n["freshness"]), text(n["probe_status"]))
 		if src := obj(n["source"]); src != nil {
 			name := text(src["kind"])
 			if name == "provider" {
@@ -196,6 +196,12 @@ func (p printer) rules(m object) {
 
 func human(w io.Writer, kind string, m object) error {
 	p := printer{bufio.NewWriter(w)}
+	if generation := m["runtime_generation"]; generation != nil {
+		p.line("Runtime Generation: %s", text(generation))
+	}
+	if m["matched"] != nil {
+		p.line("Matches: %s of %s | Offset: %s | Truncated: %s", text(m["matched"]), text(m["total"]), text(m["offset"]), yes(m["truncated"]))
+	}
 	switch kind {
 	case "logs":
 		for _, r := range m["records"].([]logRecord) {
@@ -219,6 +225,11 @@ func human(w io.Writer, kind string, m object) error {
 		p.line("Profile %s: %s", text(m["action"]), label(m["profile"]))
 		p.line("Subscription URL: %s", text(obj(m["profile"])["subscription_url"]))
 		p.apply(obj(m["runtime_apply"]))
+	case "groups":
+		for _, row := range array(m["groups"]) {
+			g := obj(row)
+			p.line("%s | %s | selected=%s", label(row), text(g["proxy_type"]), label(g["selected_node"]))
+		}
 	case "proxies":
 		p.proxies(m)
 	case "proxy_selection":

@@ -186,12 +186,17 @@ func project(kind string, m object) bool {
 	case "profile_mutation":
 		fields(m, "action", "profile", "runtime_apply")
 		return str(m["action"]) != "" && profile(obj(m["profile"])) && (m["runtime_apply"] == nil || runtimeApply(obj(m["runtime_apply"])))
-	case "proxies":
-		fields(m, "group", "groups", "nodes")
+	case "proxies", "groups":
+		fields(m, "runtime_generation", "group", "groups", "nodes")
 		for _, row := range array(m["groups"]) {
 			if !group(obj(row)) {
 				return false
 			}
+		}
+		if kind == "groups" {
+			delete(m, "group")
+			delete(m, "nodes")
+			return array(m["groups"]) != nil
 		}
 		for _, row := range array(m["nodes"]) {
 			n := obj(row)
@@ -225,7 +230,7 @@ func project(kind string, m object) bool {
 		fields(m, "sample")
 		return latency(obj(m["sample"]))
 	case "rules":
-		fields(m, "initialized", "revision", "rules")
+		fields(m, "runtime_generation", "initialized", "revision", "rules")
 		initialized, ok := m["initialized"].(bool)
 		entries := array(m["rules"])
 		if !ok || entries == nil || initialized != (m["revision"] != nil) || !initialized && len(entries) != 0 {
