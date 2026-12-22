@@ -63,7 +63,7 @@ printf 'OWNER_UID=%s\n' "$owner" | as_root tee /etc/ratash/owner >/dev/null
 as_root install -Dm 0755 ratash /usr/local/bin/ratash
 as_root install -m 0755 ratash-mihomo /usr/local/lib/ratash/ratash-mihomo
 as_root install -m 0755 desktop/Ratash /usr/local/lib/ratash/desktop/Ratash
-as_root cp -R geodata licenses /usr/local/share/ratash/
+as_root cp -R geodata licenses skills /usr/local/share/ratash/
 as_root install -Dm 0644 ratash.desktop /usr/local/share/applications/io.ratash.desktop.desktop
 as_root install -Dm 0644 io.ratash.desktop.png /usr/local/share/icons/hicolor/256x256/apps/io.ratash.desktop.png
 as_root install -m 0644 ratash.service /etc/systemd/system/ratash.service
