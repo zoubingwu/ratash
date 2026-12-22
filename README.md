@@ -1,12 +1,24 @@
 # Ratash
 
-Ratash is a native TUN client for macOS, Linux and Windows, powered by Mihomo. Use the menu bar or system tray to check the connection or switch recent nodes. Open the app to manage subscriptions, choose a node, edit routing rules, and inspect connections and logs.
+Ratash is a native desktop proxy client for [Mihomo](https://github.com/MetaCubeX/mihomo) with a CLI for scripts and AI agents. It routes traffic and DNS through a TUN interface using Clash rules and leaves your system proxy settings unchanged.
 
-The signed release requires macOS 14 or later on Apple silicon. Linux and Windows are experimental previews. Installation and live TUN capture on those platforms still need verification. Ratash uses TUN capture and rule-based routing. Your system proxy settings stay unchanged.
+Switch between recent nodes from the menu bar or system tray. Open the app to compare latency, edit routing rules, or see which rule matched a connection. The desktop and CLI share the same profiles, rules, and active connection.
 
-## Install on macOS
+## Install
 
-Download the [signed and notarized Apple silicon installer](https://github.com/zoubingwu/ratash/releases/latest) ending in `aarch64-apple-darwin.pkg`. Open the package to install Ratash in Applications, the command-line tools, Mihomo, offline Geo data, and the privileged service needed for TUN. Installation requires administrator access.
+Choose the installer for your platform from the [latest release](https://github.com/zoubingwu/ratash/releases/latest). The `ratash-desktop-` archives are for automatic updates.
+
+| Platform | Installer filename ending | Status |
+| --- | --- | --- |
+| [macOS 14+](#macos) | `aarch64-apple-darwin.pkg` | Apple silicon, signed and notarized |
+| [Linux](#linux-preview) | `x86_64-unknown-linux-gnu.tar.gz` or `aarch64-unknown-linux-gnu.tar.gz` | Unsigned preview |
+| [Windows](#windows-preview) | `x86_64-pc-windows-msvc.zip` | Unsigned preview |
+
+Installation and live TUN capture on Linux and Windows still need verification.
+
+### macOS
+
+Open the package to install Ratash in Applications, the CLI, Mihomo, offline Geo data, and the privileged service needed for TUN. Installation requires administrator access.
 
 You can also install the latest release from Terminal. The script selects the package for your Mac and verifies its checksum and signing identity before requesting administrator access.
 
@@ -14,52 +26,50 @@ You can also install the latest release from Terminal. The script selects the pa
 curl -fsSL https://github.com/zoubingwu/ratash/releases/latest/download/install.sh | sh
 ```
 
-To build a local preview from a checkout, use Go 1.27.3 or later, Python 3, Xcode Command Line Tools and `jq`. Open the resulting `.pkg` in `dist`. Local preview packages are ad-hoc signed and have no Apple notarization.
+### Linux preview
 
-```sh
-./scripts/package-local-macos.sh
-```
+You need systemd and GTK 3. The tray uses Ayatana AppIndicator 3 or AppIndicator 3.
 
-## Linux preview
-
-Download the unsigned `linux-gnu.tar.gz` for x86-64 or ARM64 from [GitHub Releases](https://github.com/zoubingwu/ratash/releases/latest). You need systemd and GTK 3. The tray uses Ayatana AppIndicator 3 or AppIndicator 3.
-
-To build from source, use Go 1.27.3 or later, Python 3, curl and jq on a matching Linux host.
-
-```sh
-./scripts/package-desktop.sh
-```
-
-Extract the downloaded archive or the matching `.tar.gz` from `dist`. From the extracted directory, run `./install.sh` as your desktop user. It requests sudo to install the systemd service for that user. Open Ratash from the applications menu and choose **Connect**. Closing the Linux window quits the desktop client and leaves the connection running.
+Extract the archive. From the extracted directory, run `./install.sh` as your desktop user. It requests sudo to install the systemd service for that user. Open Ratash from the applications menu. Closing the Linux window quits the desktop client and leaves the connection running.
 
 To update manually, close the app and run the new archive's installer. To uninstall, run `./install.sh uninstall`. Both actions stop the connection and preserve your profiles and rules.
 
-## Windows preview
+### Windows preview
 
-Download the `x86_64-pc-windows-msvc.zip` from [GitHub Releases](https://github.com/zoubingwu/ratash/releases/latest) and extract it into an empty folder.
-
-To build from source on x64 Windows, use Go 1.27.3 or later, Python 3 and PowerShell 7. Run `./scripts/package-windows.ps1` to create the ZIP in `dist`.
-
-This unsigned preview requires an administrator account and the default `C:\Program Files` directory. In an elevated PowerShell window under your desktop account, run `.\install.ps1` from the extracted folder. Open Ratash from the Start menu and choose **Connect**.
+Extract the ZIP into an empty folder. Installation requires an administrator account and the default `C:\Program Files` directory. In an elevated PowerShell window under your desktop account, run `.\install.ps1` from the extracted folder. Open Ratash from the Start menu.
 
 Disconnect and quit Ratash before running an updated installer or `.\install.ps1 uninstall`. Your profiles and rules remain in `%LOCALAPPDATA%\ratash`.
 
-## Use
+### Build a local installer
 
-1. Open Ratash from Applications. Choose **Connect** if it is stopped. The switch below the Ratash logo controls the whole connection.
-2. For a new setup, choose **Add subscription**, paste an HTTP or HTTPS Clash subscription URL, and confirm **Add and connect**. This routes system traffic and DNS through Mihomo.
-3. In **Proxies**, choose a group and click a node. Use the arrow keys to move around the grid, and press **Return** to select. Click the selected node’s name in the banner to find it in the grid. Select a URL Test group like a node to let it choose automatically. Use the group menu to view its members.
-4. Use **Profiles** to refresh or switch subscriptions. Your first subscription seeds the local rules. After that, **Rules** controls the ordered rules across profiles. Switching or refreshing a subscription preserves your edits.
+Use Go 1.27.3 or later and Python 3 on the target platform. Run the matching script from the repository root and find the installer in `dist`.
+
+- **macOS** requires Xcode Command Line Tools and jq. Run `./scripts/package-local-macos.sh`. Local packages are ad hoc signed and lack Apple notarization. Stop TUN before upgrading a local build.
+- **Linux** requires curl and jq. Run `./scripts/package-desktop.sh`.
+- **Windows** requires PowerShell 7. Run `./scripts/package-windows.ps1`.
+
+## Connect
+
+1. Open Ratash and choose **Add subscription**.
+2. Paste an HTTP or HTTPS Clash subscription URL and choose **Add and connect**. Ratash starts routing system traffic and DNS immediately.
+
+Use the connection switch to disconnect or reconnect. Quitting the app leaves an active connection running. If you disconnect, you can still choose a node from the last group for your next connection while the window stays open.
+
+### Nodes and routing rules
+
+In **Proxies**, choose a group and click a node. Use the arrow keys to move around the grid, and press **Return** to select. Click the selected node’s name in the banner to find it in the grid. Select a URL Test group like a node to let it choose automatically. Use the group menu to view its members.
+
+Use **Profiles** to refresh or switch subscriptions. Your first subscription seeds the local rules. After that, **Rules** controls the ordered rules across profiles. Switching or refreshing a subscription preserves your edits.
 
 Right-click a node to add it to **Favorites** for the current group. Click the speedometer to test all eligible nodes in the active profile. Click **Queued** or a latency reading to prioritize an individual test.
 
 Use **Connections** to see which rule and route a request used. In **Logs**, filter or pause entries and open one to copy its details.
 
-On macOS, turn off **Settings → Show menu bar icon** to hide the icon and speeds. Click Ratash in the Dock to reopen the window. Quitting the app leaves the connection running. Use the connection switch to stop capture. While the window stays open, you can pick a node from the last group for your next connection. Reopening the app leaves a stopped connection off.
+On macOS, turn off **Settings → Show menu bar icon** to hide the icon and speeds. Click Ratash in the Dock to reopen the window.
 
 ### Command line
 
-The app and the CLI share the same profiles, selection, and rules. Each `ratash status` invocation prints one snapshot.
+Run `ratash status` for a single snapshot. For automation, use `--json` for structured output and `ratash help agent` for the command reference. The [Ratash agent skill](skills/ratash/SKILL.md) covers common workflows.
 
 ```sh
 ratash start
@@ -93,7 +103,7 @@ Ratash checks the databases in use daily. Choose **Settings → Network → Geo 
 
 ### Manual update on macOS
 
-Quit Ratash from the menu bar before updating. For a local preview package, stop TUN before opening the new installer. To update a published release, run the following command.
+Quit Ratash from the menu bar before updating. To update a published release, run the following command.
 
 ```sh
 curl -fsSL https://github.com/zoubingwu/ratash/releases/latest/download/install.sh | sh -s -- update
