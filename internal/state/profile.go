@@ -202,16 +202,64 @@ func metadataName(h http.Header) string {
 	return normalizeName(name)
 }
 
-func Download(ctx context.Context, raw, version string) ([]byte, string, error) {
+type Subscription struct {
+	Name  string
+	Usage *Usage
+}
+
+type Usage struct {
+	Total     uint64  `json:"total_bytes,omitempty"`
+	Remaining *uint64 `json:"remaining_bytes,omitempty"`
+	Expires   int64   `json:"expires_at_unix_ms,omitempty"`
+}
+
+func parseUsage(header string) *Usage {
+	var u Usage
+	var upload, download uint64
+	var hasUpload, hasDownload bool
+	for field := range strings.SplitSeq(header, ";") {
+		key, value, ok := strings.Cut(field, "=")
+		if !ok {
+			continue
+		}
+		n, err := strconv.ParseUint(strings.TrimSpace(value), 10, 64)
+		if err != nil {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "total":
+			u.Total = n
+		case "upload":
+			upload, hasUpload = n, true
+		case "download":
+			download, hasDownload = n, true
+		case "expire":
+			if n <= 253402300799 { // Last Unix second in year 9999.
+				u.Expires = int64(n) * 1000
+			}
+		}
+	}
+	if u.Total == 0 && u.Expires == 0 {
+		return nil
+	}
+	if u.Total > 0 && hasUpload && hasDownload {
+		left := u.Total - min(upload, u.Total)
+		left -= min(download, left)
+		u.Remaining = &left
+	}
+	return &u
+}
+
+func Download(ctx context.Context, raw, version string) ([]byte, Subscription, error) {
 	failed := errors.New("Profile download failed")
 	if !ValidURL(raw) {
-		return nil, "", failed
+		return nil, Subscription{}, failed
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if err != nil {
-		return nil, "", failed
+		return nil, Subscription{}, failed
 	}
 	req.Header.Set("User-Agent", "clash-verge/v"+version)
 	// Bound each response wait independently from the total download budget.
@@ -219,16 +267,16 @@ func Download(ctx context.Context, raw, version string) ([]byte, string, error) 
 	defer timer.Stop()
 	resp, err := download.Do(req)
 	if err != nil {
-		return nil, "", failed
+		return nil, Subscription{}, failed
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 || resp.ContentLength > 16<<20 {
-		return nil, "", failed
+		return nil, Subscription{}, failed
 	}
 	timer.Reset(idleTimeout)
 	b, err := io.ReadAll(io.LimitReader(idleReader{resp.Body, timer}, (16<<20)+1))
 	if err != nil || len(b) > 16<<20 || len(b) == 0 {
-		return nil, "", failed
+		return nil, Subscription{}, failed
 	}
-	return b, metadataName(resp.Header), nil
+	return b, Subscription{Name: metadataName(resp.Header), Usage: parseUsage(resp.Header.Get("Subscription-Userinfo"))}, nil
 }

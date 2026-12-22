@@ -4,7 +4,10 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"math"
+	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -128,6 +131,17 @@ func (p printer) latency(m object) {
 		text(m["node_name"]), text(m["node_id"]), delay(m["delay_ms"]), text(m["sampled_at_unix_ms"]), text(m["freshness"]), text(m["probe_status"]), text(m["probe_generation"]))
 }
 
+func trafficSize(n uint64) string {
+	v := float64(n)
+	for _, unit := range [...]string{"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"} {
+		if v < 1024 {
+			return strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64) + " " + unit
+		}
+		v /= 1024
+	}
+	return fmt.Sprintf("%d B", n)
+}
+
 func (p printer) profiles(m object) {
 	rows := array(m["profiles"])
 	p.line("Profiles: %d", len(rows))
@@ -135,6 +149,16 @@ func (p printer) profiles(m object) {
 		profile := obj(v)
 		p.line("%s %s", marker(profile["active"]), label(v))
 		p.line("  Subscription URL: %s", text(profile["subscription_url"]))
+		if total, ok := unsigned(profile["total_bytes"]); ok {
+			if left, ok := unsigned(profile["remaining_bytes"]); ok {
+				p.line("  Traffic: %s of %s remaining", trafficSize(left), trafficSize(total))
+			} else {
+				p.line("  Traffic limit: %s", trafficSize(total))
+			}
+		}
+		if ms, err := strconv.ParseInt(str(profile["expires_at_unix_ms"]), 10, 64); err == nil {
+			p.line("  Expires: %s", time.UnixMilli(ms).Format(time.RFC3339))
+		}
 		p.line("  Refresh: %s", text(profile["refresh_state"]))
 		p.line("  Last Success: %s", text(profile["last_success_at_unix_ms"]))
 		p.line("  Next Refresh: %s", text(profile["next_refresh_at_unix_ms"]))

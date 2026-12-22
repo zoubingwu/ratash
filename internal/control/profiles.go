@@ -30,7 +30,23 @@ func summary(p *state.Profile, active string) object {
 		last = object{"stage": f.Stage, "message": f.Message}
 		status = "error"
 	}
-	return object{"id": p.ID, "name": p.Name, "active": p.ID == active, "subscription_url": state.Redact(p.URL), "refresh_state": status, "last_success_at_unix_ms": p.Success, "next_refresh_at_unix_ms": p.Next, "last_error": last}
+	out := object{
+		"id": p.ID, "name": p.Name, "active": p.ID == active,
+		"subscription_url": state.Redact(p.URL), "refresh_state": status,
+		"last_success_at_unix_ms": p.Success, "next_refresh_at_unix_ms": p.Next, "last_error": last,
+	}
+	if u := p.Usage; u != nil {
+		if u.Total > 0 {
+			out["total_bytes"] = u.Total
+		}
+		if u.Remaining != nil {
+			out["remaining_bytes"] = *u.Remaining
+		}
+		if u.Expires > 0 {
+			out["expires_at_unix_ms"] = u.Expires
+		}
+	}
+	return out
 }
 
 func (s *Supervisor) profilePage(in input) object {
@@ -59,7 +75,7 @@ func (s *Supervisor) add(ctx context.Context, in input) (object, *failure) {
 		return nil, refreshBusy()
 	}
 	defer s.release(id)
-	raw, title, e := state.Download(ctx, url, ratash.Version)
+	raw, sub, e := state.Download(ctx, url, ratash.Version)
 	if e != nil {
 		return nil, fail("external_operation_failed", "Profile download failed")
 	}
@@ -76,7 +92,10 @@ func (s *Supervisor) add(ctx context.Context, in input) (object, *failure) {
 		return nil, unavailable("The Core service is unavailable")
 	}
 	now := time.Now()
-	p := state.Profile{ID: id, Name: state.Name(url, id, title), URL: url, Revision: 1, Success: now.UnixMilli(), Next: now.Add(refreshInterval).UnixMilli(), Selections: []state.Selection{}}
+	p := state.Profile{
+		ID: id, Name: state.Name(url, id, sub.Name), Usage: sub.Usage, URL: url, Revision: 1,
+		Success: now.UnixMilli(), Next: now.Add(refreshInterval).UnixMilli(), Selections: []state.Selection{},
+	}
 	c, e := s.compileRaw(ctx, &p, nil, raw)
 	if e != nil {
 		s.store.Prune()
@@ -193,7 +212,7 @@ func (s *Supervisor) refresh(ctx context.Context, in input) (object, *failure) {
 }
 
 func (s *Supervisor) download(ctx context.Context, captured *state.State, p *state.Profile, in input) (object, *failure) {
-	raw, _, downloadErr := state.Download(ctx, p.URL, ratash.Version)
+	raw, sub, downloadErr := state.Download(ctx, p.URL, ratash.Version)
 	s.tx.Lock()
 	defer s.tx.Unlock()
 	st := s.current()
@@ -221,6 +240,7 @@ func (s *Supervisor) download(ctx context.Context, captured *state.State, p *sta
 	}
 	next := st.Clone()
 	updated, _ := next.Find(p.ID)
+	updated.Usage = sub.Usage
 	updated.Success = now.UnixMilli()
 	updated.Next = nextAt
 	updated.LastError = nil

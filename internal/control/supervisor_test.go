@@ -139,7 +139,12 @@ func TestSupervisorTransactionsAndDesktopStream(t *testing.T) {
 	f, root := fixture(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
+	var header atomic.Value
+	header.Store("upload=1; download=50; total=200; expire=1800000000")
 	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if value := header.Load().(string); value != "" {
+			w.Header().Set("Subscription-Userinfo", value)
+		}
 		io.WriteString(w, "proxy-groups:\n  - {name: Manual, type: select, proxies: [DIRECT]}\nrules:\n  - MATCH,Manual\n")
 	}))
 	defer src.Close()
@@ -190,7 +195,23 @@ func TestSupervisorTransactionsAndDesktopStream(t *testing.T) {
 	if second["active"] != false || len(f.history()) != 1 {
 		t.Fatal("inactive Profile changed Core")
 	}
-	request("profile_refresh", object{"profile": second["id"]}, "")
+	if second["remaining_bytes"] != json.Number("149") || second["expires_at_unix_ms"] != json.Number("1800000000000") {
+		t.Fatal(second)
+	}
+	refreshUsage := func(value string) object {
+		header.Store(value)
+		request("profile_refresh", object{"profile": second["id"]}, "")
+		return request("profile_list", nil, "")["profiles"].([]any)[1].(object)
+	}
+	if row := refreshUsage("total=200; upload=201; download=0"); row["remaining_bytes"] != json.Number("0") || row["expires_at_unix_ms"] != nil {
+		t.Fatal(row)
+	}
+	if row := refreshUsage("total=200; upload=bad; download=0"); row["remaining_bytes"] != nil || row["total_bytes"] != json.Number("200") {
+		t.Fatal(row)
+	}
+	if row := refreshUsage(""); row["total_bytes"] != nil {
+		t.Fatal(row)
+	}
 	request("profile_remove", object{"profile": first["id"]}, "profile_active")
 	request("proxy_select", object{"expected_generation": 1, "group": "Manual", "node": "shared"}, "node_ambiguous")
 	request("proxy_select", object{"expected_generation": 1, "group": "Manual", "node": "core-a"}, "")
