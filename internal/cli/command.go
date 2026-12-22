@@ -43,7 +43,7 @@ var commands = []command{
 	{"profile remove", "Remove an Inactive Profile", "profile_remove", "profile_mutation", []argument{profileArg}},
 	{"proxy", "List Proxy Groups and select Nodes", "", "", nil},
 	{"proxy list", "List the Nodes exposed by one Proxy Group", "proxy_list_page", "proxies", []argument{groupArg}},
-	{"proxy select", "Select one Node in a Proxy Group", "proxy_select", "proxy_selection", []argument{groupArg, nodeArg}},
+	{"proxy select", "Select one Node in a Proxy Group", "proxy_select", "preflight", []argument{groupArg, nodeArg}},
 	{"latency", "Inspect latency for Active Profile Nodes", "", "", nil},
 	{"latency list", "List latency samples for all Active Profile Nodes", "latency_list", "latencies", nil},
 	{"latency show", "Show the latency sample for one Active Profile Node", "latency_show", "latency", []argument{nodeArg}},
@@ -246,6 +246,9 @@ func (in *invocation) parseOptions(args []string) string {
 		in.payload["placement"] = placement
 	}
 	var missing []string
+	if in.operation == "proxy_select" && in.payload["expected_generation"] == nil {
+		missing = append(missing, "--expected-generation <GENERATION>")
+	}
 	if in.operation == "rule_add" && position == "" {
 		missing = append(missing, placementUsage)
 	}

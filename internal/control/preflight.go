@@ -13,6 +13,8 @@ import (
 // A preview belongs to one Supervisor and one immutable state snapshot. tx
 // protects the single pending change, including expiry and one-shot consumption.
 type pendingChange struct {
+	selection  *input
+	snapshot   uint64
 	id         string
 	expires    time.Time
 	timer      *time.Timer
@@ -36,8 +38,8 @@ func (c *pendingChange) active() bool {
 func (s *Supervisor) preview(in input, change *pendingChange, details object) (object, *failure) {
 	details["operation"] = in.op
 	details["runtime_generation"] = s.current().Generation
-	details["restart_core"] = change != nil && change.active() && s.applied != nil
-	details["start_core"] = change != nil && change.active() && s.applied == nil
+	details["restart_core"] = change != nil && change.selection == nil && change.active() && s.applied != nil
+	details["start_core"] = change != nil && change.selection == nil && change.active() && s.applied == nil
 	details["changed"] = change != nil
 	if change != nil && !in.dryRun {
 		if s.pending != nil {
@@ -69,6 +71,15 @@ func (s *Supervisor) applyChange(ctx context.Context, id string) (object, *failu
 	c.timer.Stop()
 	if time.Now().After(c.expires) || s.current() != c.base {
 		return nil, fail("preflight_invalid", "State changed or the preflight expired. Inspect the current state before previewing again.")
+	}
+	if c.selection != nil {
+		s.mu.Lock()
+		valid := s.view != nil && s.view.Snapshot == c.snapshot
+		s.mu.Unlock()
+		if !valid {
+			return nil, fail("preflight_invalid", "The Proxy Group changed. Preview the Node again.")
+		}
+		return s.selectNode(ctx, *c.selection, c.base)
 	}
 	// A different operation may have replaced the service validation cache.
 	// Revalidate the exact reviewed candidate before preparing the transaction.

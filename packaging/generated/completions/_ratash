@@ -143,6 +143,8 @@ _arguments "${_arguments_options[@]}" : \
 (select)
 _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
+'--dry-run[Validate without issuing an apply ID]' \
+'--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':group -- Opaque Proxy Group ID or unique case-sensitive display name:_default' \

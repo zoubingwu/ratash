@@ -229,7 +229,9 @@ func human(w io.Writer, kind string, m object) error {
 		p.rules(m)
 	case "preflight":
 		p.line("Preview only. No change applied.")
-		if m["profile"] != nil {
+		if m["selected_node"] != nil {
+			p.line("Group %s: %s -> %s", text(m["group"]), label(m["previous_node"]), label(m["selected_node"]))
+		} else if m["profile"] != nil {
 			p.line("Profile %s: %s", text(m["action"]), label(m["profile"]))
 			if m["start_core"] == true {
 				p.line("Applying starts the Core and enables TUN.")

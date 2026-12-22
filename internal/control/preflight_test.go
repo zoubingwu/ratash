@@ -147,3 +147,37 @@ func TestProfilePreflight(t *testing.T) {
 		t.Fatal(f.history())
 	}
 }
+
+func TestSaveCurrentDefault(t *testing.T) {
+	f := cliSession(t)
+	f.apply("profile", "add", f.url)
+	args := []string{"proxy", "select", "Manual", "provider-only", "--expected-generation", "1"}
+	preview := f.call(0, args...)
+	if preview["changed"] != true || len(f.app.current().Active().Selections) != 0 {
+		t.Fatal(preview)
+	}
+	f.call(0, "apply", preview["preflight_id"].(string))
+	again := f.call(0, args...)
+	if again["changed"] != false || again["preflight_id"] != nil || len(f.app.current().Active().Selections) != 1 {
+		t.Fatal(again)
+	}
+}
+
+func TestSelectionPreflight(t *testing.T) {
+	f := cliSession(t)
+	f.apply("profile", "add", f.url)
+	f.call(2, "proxy", "select", "Manual", "core-a")
+	f.call(5, "proxy", "select", "Manual", "core-a", "--expected-generation", "2")
+	ambiguous := f.call(4, "proxy", "select", "Manual", "shared", "--expected-generation", "1")
+	if ambiguous["details"].(object)["selectable"] != false {
+		t.Fatal(ambiguous)
+	}
+	preview := f.call(0, "proxy", "select", "Manual", "core-a", "--expected-generation", "1")
+	if f.selects.Load() != 0 || preview["restart_core"] != false {
+		t.Fatal(preview)
+	}
+	result := f.call(0, "apply", preview["preflight_id"].(string))
+	if f.selects.Load() != 1 || result["persisted"] != true || len(f.history()) != 1 {
+		t.Fatal(result)
+	}
+}
