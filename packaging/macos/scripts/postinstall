@@ -10,6 +10,7 @@ LEGACY_SERVICE_EXECUTABLE='/Library/PrivilegedHelperTools/io.ratash.core-runtime
 LEGACY_MIHOMO_EXECUTABLE="$SERVICE_ROOT/bin/mihomo"
 GEODATA_ROOT="$SERVICE_ROOT/share/geodata"
 CLI_EXECUTABLE='/usr/local/bin/ratash'
+DESKTOP='/Applications/Ratash.app'
 SERVICE_REMOVAL_ATTEMPTS=600
 
 owner_uid=${RATASH_OWNER_UID:-}
@@ -26,6 +27,14 @@ if [ "$owner_uid" -eq 0 ]; then
     echo 'Ratash must be assigned to a non-root local user.' >&2
     exit 1
 fi
+
+# MyGo moves the old bundle into a staging directory and removes it on exit.
+# Give the desktop owner write access to its directories, without following links.
+if [ ! -d "$DESKTOP" ] || [ -L "$DESKTOP" ]; then
+    echo 'Expected a Ratash application bundle.' >&2
+    exit 1
+fi
+/usr/bin/find -P "$DESKTOP" -depth -type d -exec /usr/sbin/chown -h "$owner_uid" {} +
 
 /bin/chmod 0755 "$CLI_EXECUTABLE" "$SERVICE_EXECUTABLE" "$MIHOMO_EXECUTABLE"
 /usr/sbin/chown root:wheel "$CLI_EXECUTABLE" "$SERVICE_EXECUTABLE" "$MIHOMO_EXECUTABLE"
