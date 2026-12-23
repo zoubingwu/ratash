@@ -19,6 +19,17 @@ func TestDesktopUpdateRequiresWritableBundle(t *testing.T) {
 	desktopPath = filepath.Join(app, "Contents", "MacOS", "Ratash")
 	t.Cleanup(func() { desktopPath = original })
 
+	if canReplaceDesktop() {
+		t.Fatal("offered a desktop update without the bundled CLI")
+	}
+	helpers := filepath.Join(app, "Contents", "Helpers")
+	if err := os.Mkdir(helpers, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(helpers, "ratash"), nil, 0755); err != nil {
+		t.Fatal(err)
+	}
+
 	// A writable parent passes MyGo's probe even when its helper cannot move the bundle.
 	if err := os.Chmod(app, 0555); err != nil {
 		t.Fatal(err)

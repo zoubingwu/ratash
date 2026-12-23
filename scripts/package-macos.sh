@@ -252,10 +252,15 @@ done
 /usr/bin/install -m 0755 "$project_root/packaging/macos/scripts/postinstall" "$package_scripts/postinstall"
 
 if [ -n "$application_identity" ]; then
-    /usr/bin/codesign --force --options runtime --timestamp --sign "$application_identity" "$desktop"
+    policy=$(python3 "$project_root/mygo/build.py" --runtime-id darwin/arm64)
     /usr/bin/codesign --force --options runtime --timestamp --identifier 'ratash' --sign "$application_identity" "$payload/usr/local/bin/ratash"
     /usr/bin/codesign --force --options runtime --timestamp --identifier 'io.ratash.core-runtime' --sign "$application_identity" "$payload/Library/PrivilegedHelperTools/ratash-core-runtime"
-    /usr/bin/codesign --force --options runtime --timestamp --identifier 'mihomo' --sign "$application_identity" "$payload/Library/Application Support/ratash/bin/ratash-mihomo"
+    /usr/bin/codesign --force --options runtime --timestamp --identifier "io.ratash.mihomo.$policy.$version" --sign "$application_identity" "$payload/Library/Application Support/ratash/bin/ratash-mihomo"
+    helpers="$desktop/Contents/Helpers"
+    /bin/mkdir -p "$helpers"
+    /bin/cp "$payload/usr/local/bin/ratash" "$helpers/ratash"
+    /bin/cp "$payload/Library/Application Support/ratash/bin/ratash-mihomo" "$helpers/ratash-mihomo"
+    /usr/bin/codesign --force --options runtime --timestamp --sign "$application_identity" "$desktop"
     /usr/bin/codesign --verify --strict --verbose=2 "$payload/usr/local/bin/ratash"
     /usr/bin/codesign --verify --strict --verbose=2 "$payload/Library/PrivilegedHelperTools/ratash-core-runtime"
     /usr/bin/codesign --verify --strict --verbose=2 "$payload/Library/Application Support/ratash/bin/ratash-mihomo"

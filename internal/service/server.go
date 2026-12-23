@@ -168,6 +168,13 @@ func (s *server) handle(ctx context.Context, c net.Conn) {
 	default:
 		return
 	}
+	if hello.CoreSize != 0 {
+		c.SetDeadline(time.Now().Add(requestTimeout))
+		if s.installCore(c, hello.CoreSize) != nil {
+			return
+		}
+		c.SetDeadline(time.Time{})
+	}
 	if _, e = s.reserve(true); e != nil {
 		return
 	}

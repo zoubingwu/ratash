@@ -20,7 +20,8 @@ func canReplaceDesktop() bool {
 	// MyGo probes the parent. Moving the bundle to a different directory
 	// on macOS also requires write access to the bundle itself.
 	bundle := filepath.Dir(filepath.Dir(filepath.Dir(desktopPath)))
-	return unix.Access(bundle, unix.W_OK|unix.X_OK) == nil
+	return unix.Access(bundle, unix.W_OK|unix.X_OK) == nil &&
+		unix.Access(filepath.Join(bundle, "Contents/Helpers/ratash"), unix.X_OK) == nil
 }
 
 func startDesktop(path string) bool {

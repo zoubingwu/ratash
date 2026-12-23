@@ -12,16 +12,17 @@ package service
 #include <unistd.h>
 #include <string.h>
 
-static SecRequirementRef ratashRequirement(void) {
+static SecRequirementRef ratashRequirement(int core) {
     SecRequirementRef requirement = NULL;
 #ifdef RATASH_LOCAL_UNSIGNED
+    if (core) return NULL;
     CFStringRef text = CFSTR("identifier \"ratash\"");
 #else
-    CFStringRef text = CFSTR("anchor apple generic "
-        "and certificate leaf[field.1.2.840.113635.100.6.1.13] exists "
-        "and certificate 1[field.1.2.840.113635.100.6.2.6] exists "
-        "and certificate leaf[subject.OU] = \"7XHD3254Y2\" "
-        "and identifier \"ratash\"");
+#define RATASH_SIGNER "anchor apple generic " \
+    "and certificate leaf[field.1.2.840.113635.100.6.1.13] exists " \
+    "and certificate 1[field.1.2.840.113635.100.6.2.6] exists " \
+    "and certificate leaf[subject.OU] = \"7XHD3254Y2\""
+    CFStringRef text = core ? CFSTR(RATASH_SIGNER) : CFSTR(RATASH_SIGNER " and identifier \"ratash\"");
 #endif
     if (SecRequirementCreateWithString(text, kSecCSDefaultFlags, &requirement) != errSecSuccess) return NULL;
     return requirement;
@@ -29,14 +30,22 @@ static SecRequirementRef ratashRequirement(void) {
 
 static const SecCSFlags validation = kSecCSStrictValidate | kSecCSNoNetworkAccess;
 static const char executable[] = "/usr/local/bin/ratash";
+static const char bundled[] = "/Applications/Ratash.app/Contents/Helpers/ratash";
 
-static int ratashStaticIdentity(void) {
-    SecRequirementRef req = ratashRequirement();
+static int ratashStaticIdentity(_GoString_ path, char *identifier) {
+    SecRequirementRef req = ratashRequirement(identifier != NULL);
     if (!req) return 0;
-    CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)executable, strlen(executable), false);
+    CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)_GoStringPtr(path), _GoStringLen(path), false);
     SecStaticCodeRef code = NULL;
     int valid = url && SecStaticCodeCreateWithPath(url, 0, &code) == errSecSuccess &&
         SecStaticCodeCheckValidity(code, validation | kSecCSCheckAllArchitectures, req) == errSecSuccess;
+    if (valid && identifier) {
+        CFDictionaryRef info = NULL;
+        valid = SecCodeCopySigningInformation(code, kSecCSSigningInformation, &info) == errSecSuccess;
+        CFStringRef name = info ? CFDictionaryGetValue(info, kSecCodeInfoIdentifier) : NULL;
+        valid = valid && name && CFStringGetCString(name, identifier, 128, kCFStringEncodingUTF8);
+        if (info) CFRelease(info);
+    }
     if (code) CFRelease(code);
     if (url) CFRelease(url);
     CFRelease(req);
@@ -51,7 +60,7 @@ static int ratashGuest(int fd, pid_t pid, uid_t uid) {
     if (getsockopt(fd, SOL_LOCAL, LOCAL_PEERTOKEN, &token, &size) ||
         size != sizeof(token) || audit_token_to_pid(token) != pid || audit_token_to_euid(token) != uid)
         return 0;
-    SecRequirementRef req = ratashRequirement();
+    SecRequirementRef req = ratashRequirement(0);
     if (!req) return 0;
     CFNumberRef process = CFNumberCreate(NULL, kCFNumberSInt32Type, &pid);
     CFDataRef audit = CFDataCreate(NULL, (const UInt8 *)&token, sizeof(token));
@@ -67,7 +76,12 @@ static int ratashGuest(int fd, pid_t pid, uid_t uid) {
         SecCodeCheckValidity(guest, validation, req) == errSecSuccess &&
         SecCodeCopyStaticCode(guest, 0, &code) == errSecSuccess &&
         SecCodeCopyPath(code, 0, &url) == errSecSuccess &&
-        CFURLGetFileSystemRepresentation(url, true, path, sizeof(path)) && !strcmp((char *)path, executable);
+        CFURLGetFileSystemRepresentation(url, true, path, sizeof(path)) &&
+#ifdef RATASH_LOCAL_UNSIGNED
+        !strcmp((char *)path, executable);
+#else
+        (!strcmp((char *)path, executable) || !strcmp((char *)path, bundled));
+#endif
     if (url) CFRelease(url);
     if (code) CFRelease(code);
     if (guest) CFRelease(guest);
@@ -87,6 +101,8 @@ import (
 )
 
 const (
+	helpers     = "/Applications/Ratash.app/Contents/Helpers"
+	bundledCLI  = helpers + "/ratash"
 	installRoot = "/Library/Application Support/ratash"
 	corePath    = installRoot + "/bin/" + coreName
 	socketPath  = "/var/run/ratash/core-service.sock"
@@ -96,7 +112,18 @@ const (
 
 var installedGeo = geoStore{geoPath, geoPath + "/cache-v1"}
 
-func validInstall() bool { return C.ratashStaticIdentity() != 0 }
+func validHelper() bool  { return C.ratashStaticIdentity(bundledCLI, nil) != 0 }
+func validInstall() bool { return C.ratashStaticIdentity(cliPath, nil) != 0 }
+
+// The Security framework reads only the service's private copy during promotion.
+func signedCoreID(path string) string {
+	var id [128]C.char
+	if C.ratashStaticIdentity(path, &id[0]) == 0 {
+		return ""
+	}
+	return C.GoString(&id[0])
+}
+
 func preflight() error {
 	fd, e := unix.Socket(C.PF_SYSTEM, unix.SOCK_DGRAM, C.SYSPROTO_CONTROL)
 	if e != nil {

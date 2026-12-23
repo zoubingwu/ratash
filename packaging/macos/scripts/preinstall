@@ -22,7 +22,7 @@ if /usr/bin/pgrep -f '^/Applications/Ratash[.]app/Contents/MacOS/Ratash([[:space
     echo 'Quit Ratash from the menu bar before upgrading.' >&2
     exit 1
 fi
-if /usr/bin/pgrep -f '^/usr/local/bin/ratash __supervisor([[:space:]]|$)' >/dev/null; then
+if /usr/bin/pgrep -f '^(/usr/local/bin|/Applications/Ratash[.]app/Contents/Helpers)/ratash __supervisor([[:space:]]|$)' >/dev/null; then
     echo 'Stop TUN before replacing a running Ratash installation.' >&2
     exit 1
 fi

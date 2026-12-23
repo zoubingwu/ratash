@@ -177,7 +177,7 @@ func releaseFor(release manifest.Release, suffix, installedRuntime string) (stri
 			return "", nil, invalidRelease
 		}
 		a.SHA256 = strings.ToLower(a.SHA256)
-		if release.Native == "mygo-v1" && installedRuntime != "" && release.Runtime == installedRuntime {
+		if release.Native == "mygo-v1" && installedRuntime != "" && release.RuntimeFor(platform) == installedRuntime {
 			feed := release.Updates[platform]
 			if feed.Version != release.Version || !validFeed(feed) {
 				return "", nil, invalidRelease

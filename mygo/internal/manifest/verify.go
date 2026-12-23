@@ -19,8 +19,16 @@ type Release struct {
 	Version    string          `json:"version"`
 	Native     string          `json:"native"`
 	Runtime    string          `json:"runtime,omitempty"`
+	MacRuntime string          `json:"mac_runtime,omitempty"`
 	Installers []Installer     `json:"installers"`
 	Updates    map[string]Feed `json:"updates,omitempty"`
+}
+
+func (r Release) RuntimeFor(platform string) string {
+	if platform == "darwin-arm64" {
+		return r.MacRuntime
+	}
+	return r.Runtime
 }
 
 type Installer struct {

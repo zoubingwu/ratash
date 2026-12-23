@@ -56,8 +56,10 @@ func main() {
 	var r manifest.Release
 	must(json.Unmarshal(b, &r))
 	r.Runtime, r.Updates = id, map[string]manifest.Feed{}
+	r.MacRuntime = os.Args[5]
 	prev := previous(prior)
 	for _, target := range []string{"darwin-arm64", "linux-amd64", "linux-arm64", "windows-amd64"} {
+		id := r.RuntimeFor(target)
 		dir := filepath.Join(inputs, target)
 		name := "Ratash"
 		switch target {
@@ -79,7 +81,7 @@ func main() {
 		feed := manifest.Feed{Version: r.Version, Asset: asset(dist, r.Version, filename, func(w io.Writer) error {
 			return update.WriteArchive(w, dir, []string{name})
 		})}
-		if base, ok := prev.Updates[target]; ok && prev.Runtime == id && prev.Native == r.Native && base.Version == prev.Version && update.Compare(prev.Version, r.Version) < 0 {
+		if base, ok := prev.Updates[target]; ok && prev.RuntimeFor(target) == id && prev.Native == r.Native && base.Version == prev.Version && update.Compare(prev.Version, r.Version) < 0 {
 			addDelta(&feed, base, target, inputs, prior, dist)
 		}
 		r.Updates[target] = feed
