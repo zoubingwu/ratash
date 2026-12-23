@@ -260,7 +260,8 @@ func (d *desktop) card(c *ui.Context, g grid, index int, n node) {
 	p := d.palette
 	selected := d.selected(n)
 	changing := d.pending.op == "proxy_select" && d.pending.node == n.ID
-	latency := d.status.online() && n.canTest() && !changing
+	targetLatency := n.Target != nil && n.issue() == "" && n.Delay != nil && n.Freshness == "fresh"
+	latency := d.status.online() && !changing && (n.canTest() || targetLatency)
 	disabled := d.busy() || d.loadError != "" || n.issue() != "" || n.opensGroup() && d.browsing() || !n.opensGroup() && !d.catalog.group.Selectable
 	menu := func(m *ui.Menu) { d.options(m, n) }
 	card := surface(ui.Box(c), p).Grow(1).MinWidth(0).Height(g.height).Radius(14)
@@ -281,13 +282,10 @@ func (d *desktop) card(c *ui.Context, g grid, index int, n node) {
 	}
 	card.ContextMenu(menu).Children(func() {
 		pad, gap, size, font := float32(11), float32(9), float32(28), float32(13.5)
-		if g.narrow || n.Target != nil {
+		if g.narrow {
 			pad, gap, size, font = 8, 7, 25, 12.5
 		}
 		desc := n.kind()
-		if n.Target != nil {
-			desc += " · " + n.Target.Name
-		}
 		if n.Source.Provider != "" {
 			desc += " · " + n.Source.Provider
 		}
@@ -309,16 +307,6 @@ func (d *desktop) card(c *ui.Context, g grid, index int, n node) {
 			}
 			text.Children(func() {
 				line(c, name, font, 590, ink).LetterSpacing(-.15).TruncateMiddle()
-				if n.Target != nil && !changing && n.issue() == "" {
-					row(c, 3).Height(14).Children(func() {
-						if d.status.online() && n.Delay != nil && n.Freshness == "fresh" {
-							d.signal(c, *n.Delay, selected)
-							line(c, strconv.Itoa(*n.Delay)+" ms ·", 11.5, 490, detail).Shrink(0)
-						}
-						line(c, title(n.Target.Name), 11.5, 400, detail).Shrink(1).TruncateMiddle()
-					})
-					return
-				}
 				sub := n.kind()
 				switch {
 				case changing:
@@ -329,6 +317,8 @@ func (d *desktop) card(c *ui.Context, g grid, index int, n node) {
 				case n.issue() != "":
 					sub = n.issue()
 					detail = p.orange
+				case n.Target != nil || n.Kind == "URLTest":
+					sub = "—"
 				}
 				line(c, sub, 11.5, 400, detail).Height(14)
 			})
@@ -353,7 +343,23 @@ func (d *desktop) card(c *ui.Context, g grid, index int, n node) {
 
 func (d *desktop) latency(c *ui.Context, n node, selected, narrow bool) {
 	p := d.palette
-	fg, tip, label := p.muted, "Test latency", "Test"
+	left := float32(45)
+	if narrow {
+		left = 36
+	}
+	b := row(c, 5).Absolute().Left(left).Bottom(6).PaddingX(4).Height(19).Radius(6)
+	fg := p.muted
+	if selected {
+		fg = white
+	}
+	if n.Target != nil {
+		b.PassThrough().Children(func() {
+			d.signal(c, *n.Delay, selected)
+			line(c, strconv.Itoa(*n.Delay)+" ms", 11.5, 490, fg)
+		})
+		return
+	}
+	tip, label := "Test latency", "Test"
 	if n.Tested != 0 {
 		tip = "Last test · " + date(n.Tested)
 		if n.Freshness == "stale" {
@@ -366,20 +372,16 @@ func (d *desktop) latency(c *ui.Context, n node, selected, narrow bool) {
 	case "queued":
 		label, tip = "Queued", "Test this node next"
 	case "failed":
-		label, fg = "Failed", p.red
+		label = "Failed"
+		if !selected {
+			fg = p.red
+		}
 	default:
 		if n.Delay != nil {
 			label = strconv.Itoa(*n.Delay) + " ms"
 		}
 	}
-	if selected {
-		fg = white
-	}
-	left := float32(45)
-	if narrow {
-		left = 36
-	}
-	b := row(c, 5).Role(ui.RoleButton).Label("Test " + n.Name).Absolute().Left(left).Bottom(6).PaddingX(4).Height(19).Radius(6).Tooltip(tip).Disabled(d.busy() || n.Probe == "in_flight").DimDisabled(false)
+	b.Role(ui.RoleButton).Label("Test " + n.Name).Tooltip(tip).Disabled(d.busy() || n.Probe == "in_flight").DimDisabled(false)
 	if b.Hovered() {
 		b.Background(p.hover)
 	}
