@@ -9,6 +9,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func validStateRoot(info os.FileInfo) bool { return private(info) }
+
 func private(info os.FileInfo) bool {
 	return info.Sys().(*syscall.Win32FileAttributeData).FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0
 }
