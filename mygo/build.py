@@ -1,6 +1,7 @@
 """Build the Ratash desktop into target/mygo without installing it."""
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -16,12 +17,21 @@ VERSION = (ROOT / "VERSION").read_text().strip()
 TARGETS = ("darwin/arm64", "linux/amd64", "linux/arm64", "windows/amd64")
 
 
-def runtime_id():
+def runtime_id(mac=False):
     """Identify the system installation independently of the foreground version."""
     inputs = ["go.mod", "go.sum", "version.go", "install.sh", "internal", "cmd",
               "fixtures", "packaging", "skills/ratash", "scripts/package-desktop.sh",
               "scripts/package-windows.ps1", "scripts/package-macos.sh", "scripts/prepare-macos-assets.sh"]
     digest = hashlib.sha256(b"ratash runtime v1\0")
+    if mac:
+        # Only changes to the installed trust boundary require a new package.
+        core = json.loads((ROOT / "packaging/macos/package-contract-v1.json").read_bytes())["mihomo_version"]
+        fixtures = f"fixtures/mihomo/{core}"
+        inputs = ["go.mod", "go.sum", "internal/service", "internal/config", "internal/state",
+                  f"{fixtures}/assets.go", f"{fixtures}/config-policy.yaml", f"{fixtures}/geodata-manifest.json",
+                  "packaging/macos/scripts", "packaging/macos/io.ratash.core-runtime.plist",
+                  "scripts/package-macos.sh"]
+        digest = hashlib.sha256(b"ratash macOS service v1\0")
     for name in inputs:
         root = ROOT / name
         paths = sorted(root.rglob("*"), key=lambda p: p.as_posix()) if root.is_dir() else [root]
@@ -36,6 +46,13 @@ def runtime_id():
             data = path.read_bytes()
             if b"\0" not in data:
                 data = data.replace(b"\r\n", b"\n")
+            if mac:
+                # A Core bump alone changes the fixture directory and version labels.
+                # Keep the actual policy, Geo digests and installer logic in the hash.
+                rel = rel.replace(fixtures, "fixtures/mihomo")
+                data = data.replace(fixtures.encode(), b"fixtures/mihomo")
+                if path.name in ("config-policy.yaml", "geodata-manifest.json", "package-macos.sh"):
+                    data = data.replace(core.encode(), b"CORE_VERSION")
             digest.update(rel.encode() + b"\0" + hashlib.sha256(data).digest())
     return digest.hexdigest()
 
@@ -79,7 +96,7 @@ def build(target, work):
     dest.parent.mkdir(exist_ok=True, parents=True)
     key = (HERE / "internal/manifest/public.key").read_text().strip()
     feed = "https://github.com/zoubingwu/ratash/releases/latest/download/update-" + target.replace("/", "-") + ".json"
-    flags = (f"-buildid= -X main.version={VERSION} -X main.runtimeID={runtime_id()} "
+    flags = (f"-buildid= -X main.version={VERSION} -X main.runtimeID={runtime_id(system == 'darwin')} "
              f"-X github.com/egoist/mygo.packageUpdateKey={key} "
              f"-X github.com/egoist/mygo.packageUpdateFeed={feed}")
     if system == "windows":
@@ -126,7 +143,7 @@ if __name__ == "__main__":
     parser.add_argument("target", nargs="*", help=", ".join(TARGETS))
     args = parser.parse_args()
     if args.runtime_id:
-        print(runtime_id())
+        print(runtime_id(args.target == ["darwin/arm64"]))
         sys.exit()
     OUT.mkdir(exist_ok=True, parents=True)
     for target in args.target or [subprocess.check_output(

@@ -39,7 +39,13 @@ func Dial(ctx context.Context) (*Client, error) {
 		return nil, ErrUnavailable
 	}
 	c := &Client{conn: conn}
-	reply, e := c.call(ctx, request{Operation: "open"}, nil)
+	hello := request{Operation: "open"}
+	upload, e := bundledCore(&hello)
+	if e != nil {
+		conn.Close()
+		return nil, e
+	}
+	reply, e := c.call(ctx, hello, upload)
 	if e != nil || reply.Endpoint == nil || reply.Endpoint.Path == "" || reply.Endpoint.Secret == "" || !validDigest(reply.Binary) {
 		conn.Close()
 		return nil, ErrUnavailable

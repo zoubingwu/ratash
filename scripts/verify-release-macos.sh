@@ -6,6 +6,7 @@ version=$1
 revision=$2
 work=$(/usr/bin/mktemp -d)
 trap '/bin/rm -rf -- "$work"' EXIT HUP INT TERM
+policy=$(python3 "$(dirname "$0")/../mygo/build.py" --runtime-id darwin/arm64)
 CDPATH= cd -- "$3"
 
 check_binary() {
@@ -39,7 +40,9 @@ plist="$app/Contents/Info.plist"
 check_binary "$app/Contents/MacOS/Ratash" io.ratash.desktop
 check_binary "$payload/usr/local/bin/ratash" ratash
 check_binary "$payload/Library/PrivilegedHelperTools/ratash-core-runtime" io.ratash.core-runtime
-check_binary "$payload/Library/Application Support/ratash/bin/ratash-mihomo" mihomo
+check_binary "$payload/Library/Application Support/ratash/bin/ratash-mihomo" "io.ratash.mihomo.$policy.$version"
+cmp "$app/Contents/Helpers/ratash" "$payload/usr/local/bin/ratash"
+cmp "$app/Contents/Helpers/ratash-mihomo" "$payload/Library/Application Support/ratash/bin/ratash-mihomo"
 /usr/bin/shasum -a 256 "$pkg" >"$pkg.sha256"
 if [ -n "${4:-}" ]; then
     # Use the signed app from the accepted package as the exact delta base.

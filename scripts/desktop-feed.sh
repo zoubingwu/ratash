@@ -33,4 +33,4 @@ name="ratash-$version-x86_64-pc-windows-msvc"
 unzip -p "$dist/$name.zip" "$name/desktop/Ratash.exe" >"$inputs/windows-amd64/Ratash.exe"
 chmod 0755 "$inputs/windows-amd64/Ratash.exe"
 
-"$work/feed" "$dist" "$inputs" "$previous" "$(python3 mygo/build.py --runtime-id)"
+"$work/feed" "$dist" "$inputs" "$previous" "$(python3 mygo/build.py --runtime-id)" "$(python3 mygo/build.py --runtime-id darwin/arm64)"

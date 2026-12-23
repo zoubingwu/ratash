@@ -16,18 +16,22 @@ func TestDesktopUpdateRequiresMatchingInstallation(t *testing.T) {
 		URL:  releases + "/download/v" + v + "/ratash-desktop-" + v + "-" + platform + ".tar.gz",
 		Size: 100, Signature: "signed",
 	}}
-	r := manifest.Release{Version: v, Native: "mygo-v1", Runtime: "new", Updates: map[string]manifest.Feed{platform: feed},
+	r := manifest.Release{Version: v, Native: "mygo-v1", Runtime: "system", MacRuntime: "mac", Updates: map[string]manifest.Feed{platform: feed},
 		Installers: []manifest.Installer{{Name: "ratash-" + v + "-" + suffix, Size: 200, SHA256: strings.Repeat("a", 64)}}}
-	for _, installed := range []string{"", "old", "new"} {
+	matching := "system"
+	if platform == "darwin-arm64" {
+		matching = "mac"
+	}
+	for _, installed := range []string{"", "old", "system", "mac"} {
 		_, pkg, err := releaseFor(r, suffix, installed)
-		if err != nil || (pkg.feed != nil) != (installed == "new") {
+		if err != nil || (pkg.feed != nil) != (installed == matching) {
 			t.Fatalf("wrong update for runtime %q: %v", installed, err)
 		}
 	}
 	// A malformed matching feed must not become a disruptive system update.
 	feed.URL = strings.Replace(feed.URL, "/v1.2.3/", "/v1.2.2/", 1)
 	r.Updates[platform] = feed
-	if _, _, err := releaseFor(r, suffix, "new"); err != invalidRelease {
+	if _, _, err := releaseFor(r, suffix, matching); err != invalidRelease {
 		t.Fatal("accepted an archive from another tag")
 	}
 }

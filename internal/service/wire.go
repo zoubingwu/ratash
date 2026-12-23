@@ -19,6 +19,7 @@ const wireVersion = 2
 type request struct {
 	Version    int
 	Operation  string
+	CoreSize   int64     `json:",omitempty"`
 	Generation uint64    `json:",omitempty"`
 	Manifest   *manifest `json:",omitempty"`
 	Needs      needs     `json:",omitempty"`

@@ -49,6 +49,10 @@ func connect(ctx context.Context) (control.Runtime, error) {
 }
 
 func main() {
+	if err := service.LaunchBundledCLI(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(5)
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := run(ctx, os.Args[1:])
 	stop()

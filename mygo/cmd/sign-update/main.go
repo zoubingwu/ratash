@@ -40,7 +40,7 @@ func main() {
 		return
 	}
 	var release manifest.Release
-	if json.Unmarshal(body, &release) != nil || len(release.Runtime) != 64 || len(release.Updates) != 4 {
+	if json.Unmarshal(body, &release) != nil || len(release.MacRuntime) != 64 || len(release.Runtime) != 64 || len(release.Updates) != 4 {
 		fatal("Incomplete MyGo release.")
 	}
 	dir := filepath.Dir(path)

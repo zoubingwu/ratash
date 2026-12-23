@@ -92,7 +92,7 @@ Settings apply immediately. Lowering limits can delete older records. Disabling 
 
 ## Updates and removal
 
-Choose **Settings → Check for Updates**. Desktop updates install on quit without interrupting your connection. Full updates require administrator approval and briefly interrupt traffic. On Linux, full updates require `pkexec` and a graphical polkit agent.
+Choose **Settings → Check for Updates**. Desktop updates install on quit without interrupting your connection. On macOS, compatible updates include the CLI and Mihomo. A running connection keeps its current Supervisor and Mihomo until you reconnect. Full updates require administrator approval and briefly interrupt traffic. On Linux, full updates require `pkexec` and a graphical polkit agent.
 
 To uninstall on macOS, quit Ratash from the menu bar and run the command below. Your profiles and local rules are preserved.
 
