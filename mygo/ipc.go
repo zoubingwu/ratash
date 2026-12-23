@@ -244,6 +244,27 @@ func command(ctx context.Context, args ...string) *exec.Cmd {
 	return cmd
 }
 
+func lifecycleResult(op string, out []byte, err error) error {
+	// Current CLIs write failures to stderr. Also accept older stdout replies.
+	var stderr []byte
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		stderr = exit.Stderr
+	}
+	for _, data := range [][]byte{stderr, out} {
+		var reply struct{ Error *failure }
+		if len(data) > 0 && json.Unmarshal(data, &reply) == nil && reply.Error != nil && reply.Error.Message != "" {
+			return reply.Error
+		}
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return errors.New("Could not " + op + " Ratash. Check that the Ratash CLI is installed.")
+	}
+	if err != nil {
+		return errors.New("Could not " + op + " Ratash.")
+	}
+	return nil
+}
+
 func (cl *client) run(ctx context.Context, a action) error {
 	if cl.root == "" {
 		return errors.New("Could not locate Ratash state.")
@@ -252,14 +273,7 @@ func (cl *client) run(ctx context.Context, a action) error {
 		life, cancel := context.WithTimeout(ctx, 180*time.Second)
 		defer cancel()
 		out, err := command(life, a.op, "--json").Output()
-		var reply struct{ Error *failure }
-		if json.Unmarshal(out, &reply) == nil && reply.Error != nil {
-			return reply.Error
-		}
-		if err != nil {
-			return errors.New("Could not " + a.op + " Ratash. Check that the Ratash CLI is installed.")
-		}
-		return nil
+		return lifecycleResult(a.op, out, err)
 	}
 	params, want, timeout := a.params()
 	if want == "" {
