@@ -28,15 +28,21 @@ type Reading struct {
 	Status    string  `json:"probe_status"`
 }
 
+type URLTestTarget struct {
+	Identity
+	Reading
+}
+
 type Node struct {
-	ID           *string  `json:"id"`
-	Name         string   `json:"name"`
-	Kind         string   `json:"member_kind"`
-	Source       *Source  `json:"source"`
-	Candidates   []string `json:"candidate_ids"`
-	Type         *string  `json:"proxy_type"`
-	Availability string   `json:"availability"`
-	Selected     bool     `json:"selected"`
+	Target       *URLTestTarget `json:"url_test_target,omitempty"`
+	ID           *string        `json:"id"`
+	Name         string         `json:"name"`
+	Kind         string         `json:"member_kind"`
+	Source       *Source        `json:"source"`
+	Candidates   []string       `json:"candidate_ids"`
+	Type         *string        `json:"proxy_type"`
+	Availability string         `json:"availability"`
+	Selected     bool           `json:"selected"`
 	Reading
 }
 
@@ -50,6 +56,7 @@ type Group struct {
 
 type Catalog struct {
 	Snapshot uint64
+	URLTests map[string]Identity
 	Groups   []Group
 	Nodes    map[string]Node
 	Primary  *Group
@@ -140,7 +147,7 @@ func project(raw proxies, prov providers, order []string, generation uint64, pre
 	if previous != nil && snapshot == previous.Snapshot {
 		return previous, nil
 	}
-	v := &Catalog{Snapshot: snapshot, Nodes: make(map[string]Node), Groups: []Group{}}
+	v := &Catalog{Snapshot: snapshot, URLTests: make(map[string]Identity), Nodes: make(map[string]Node), Groups: []Group{}}
 	core := map[string]string{}
 	external := map[string][]string{}
 	var extra []string
@@ -213,6 +220,12 @@ func project(raw proxies, prov providers, order []string, generation uint64, pre
 			n.Reading = Reading{Status: "not_sampled", Freshness: "not_sampled"}
 			if n.Selected && n.ID != nil && g.Selectable {
 				g.Selected = &Identity{*n.ID, m}
+			} else if n.Selected && strings.EqualFold(g.Type, "URLTest") {
+				target := Identity{Name: m}
+				if n.Kind == "node" && n.ID != nil {
+					target.ID = *n.ID
+				}
+				v.URLTests[g.Name] = target
 			}
 			g.Members = append(g.Members, n)
 		}

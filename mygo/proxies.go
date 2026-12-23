@@ -115,6 +115,9 @@ func (d *desktop) banner(c *ui.Context, g grid) {
 			}
 			row(c, 7).Children(func() {
 				detail := n.kind()
+				if n.Target != nil {
+					detail += "  ·  " + n.Target.Name
+				}
 				if n.issue() != "" {
 					detail = n.issue()
 				} else if d.status.online() && n.Delay != nil && n.Freshness != "stale" && n.Probe != "failed" {
@@ -278,10 +281,13 @@ func (d *desktop) card(c *ui.Context, g grid, index int, n node) {
 	}
 	card.ContextMenu(menu).Children(func() {
 		pad, gap, size, font := float32(11), float32(9), float32(28), float32(13.5)
-		if g.narrow {
+		if g.narrow || n.Target != nil {
 			pad, gap, size, font = 8, 7, 25, 12.5
 		}
 		desc := n.kind()
+		if n.Target != nil {
+			desc += " · " + n.Target.Name
+		}
 		if n.Source.Provider != "" {
 			desc += " · " + n.Source.Provider
 		}
@@ -302,6 +308,16 @@ func (d *desktop) card(c *ui.Context, g grid, index int, n node) {
 				text.MarginRight(17)
 			}
 			text.Children(func() {
+				if n.Target != nil && !changing && n.issue() == "" {
+					row(c, 4).Children(func() {
+						line(c, name, font, 590, ink).LetterSpacing(-.15).Grow(1).TruncateMiddle()
+						if d.status.online() && n.Delay != nil && n.Freshness == "fresh" {
+							line(c, strconv.Itoa(*n.Delay)+" ms", 11, 490, detail).Shrink(0)
+						}
+					})
+					line(c, title(n.Target.Name), 11.5, 400, detail).Height(14).TruncateMiddle()
+					return
+				}
 				line(c, name, font, 590, ink).LetterSpacing(-.15).TruncateMiddle()
 				sub := n.kind()
 				switch {

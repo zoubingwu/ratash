@@ -19,7 +19,13 @@ type group struct {
 	Selected   *identity `json:"selected_node"`
 }
 
+type urlTestTarget struct {
+	nodeReading
+	Name string
+}
+
 type node struct {
+	Target   *urlTestTarget `json:"url_test_target"`
 	ID, Name string
 	Member   string `json:"member_kind"`
 	Source   struct {
@@ -59,9 +65,19 @@ func (n node) kind() string {
 	return "Unknown"
 }
 
+func (n *node) readingID() string {
+	if n.Target != nil {
+		return n.Target.ID
+	}
+	if n.Member == "node" {
+		return n.ID
+	}
+	return ""
+}
+
 func (n node) testing() bool { return n.Probe == "queued" || n.Probe == "in_flight" }
 
-func (n node) canTest() bool { return n.ID != "" && n.Probe != "not_sampled" }
+func (n node) canTest() bool { return n.Target == nil && n.ID != "" && n.Probe != "not_sampled" }
 
 func (n node) opensGroup() bool { return n.ID == "" && n.Member == "group" }
 
@@ -160,6 +176,13 @@ func decodeProxyPage(frame []byte, want header, old *nodePage, dest []node) (*no
 	}
 	if r.Data.Output != "proxy_page" || r.Data.Data == nil || r.Data.Data.Group.ID == "" {
 		return nil, errReply
+	}
+	// Use the target reading for display and sorting, but keep the group ID for selection.
+	for i := range r.Data.Data.Nodes {
+		n := &r.Data.Data.Nodes[i]
+		if t := n.Target; t != nil {
+			n.Delay, n.Tested, n.Freshness, n.Probe = t.Delay, t.Tested, t.Freshness, t.Probe
+		}
 	}
 	r.Data.Data.digest = digest
 	return r.Data.Data, nil

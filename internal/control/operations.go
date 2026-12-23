@@ -473,7 +473,12 @@ func (s *Supervisor) proxyPage(in input) (object, *failure) {
 	}
 	members := slices.Clone(page(g.Members, in.nodes))
 	for i, n := range members {
-		if n.ID != nil {
+		if target, ok := v.URLTests[n.Name]; ok && n.Kind == "group" {
+			members[i].Target = &mihomo.URLTestTarget{Identity: target, Reading: n.Reading}
+			if p := s.probes.nodes[target.ID]; p != nil {
+				members[i].Target.Reading = p.reading
+			}
+		} else if n.ID != nil {
 			if p := s.probes.nodes[*n.ID]; p != nil {
 				members[i].Reading = p.reading
 			}
