@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -34,7 +35,7 @@ func main() {
 		}
 	}()
 	fmt.Println("ready")
-	err = ipc.Serve(ctx, listener, func(ctx context.Context, op string, _ object, reply func(object) error) {
+	err = ipc.Serve(ctx, listener, func(ctx context.Context, op string, params object, reply func(object) error) {
 		now := time.Now().UnixMilli()
 		switch op {
 		case "subscribe_proxies", "subscribe_status", "subscribe_summary":
@@ -59,7 +60,15 @@ func main() {
 			}
 		case "log_tail":
 			_ = reply(object{"data": object{"records": []object{{"sequence": 1, "timestamp_unix_ms": now, "level": "info", "source": "stdout", "message": "fixture"}}, "latest_sequence": 1, "sequence_horizon": 1}})
-		case "proxy_list_page", "profile_list_page", "rule_list_page", "profile_add", "profile_refresh", "profile_use", "profile_remove", "proxy_select", "delay_probe", "rule_add", "rule_replace", "rule_remove":
+		case "proxy_list_page":
+			// Pre-0.3.8 Supervisors only expose the selected Node on the inner page.
+			group, _ := params["group"].(string)
+			if group == "" {
+				_ = reply(object{"error": object{"code": "operation_unavailable", "message": "The lifecycle service is not connected", "retryable": false}})
+				return
+			}
+			_ = reply(object{"data": object{"output": "proxy_page", "data": legacyPage(group, params["nodes_offset"].(json.Number))}})
+		case "profile_list_page", "rule_list_page", "profile_add", "profile_refresh", "profile_use", "profile_remove", "proxy_select", "delay_probe", "rule_add", "rule_replace", "rule_remove":
 			_ = reply(object{"error": object{"code": "operation_unavailable", "message": "The lifecycle service is not connected", "retryable": false}})
 		default:
 			log.Fatalf("unexpected desktop operation %q", op)
@@ -68,4 +77,31 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+func legacyPage(group string, offset json.Number) object {
+	page := object{"snapshot_id": 42, "group": object{"id": group, "name": group, "proxy_type": "URLTest"}, "nodes_offset": offset}
+	if group == "Primary" {
+		page["group"] = object{"id": group, "name": group, "proxy_type": "Selector"}
+		page["nodes_total"] = 2
+		page["nodes"] = []object{
+			{"id": "auto", "name": "Japan", "member_kind": "group", "proxy_type": "URLTest", "selected": true},
+			{"id": "other", "name": "Other", "member_kind": "group", "proxy_type": "URLTest"},
+		}
+		return page
+	}
+	if group == "Other" {
+		page["snapshot_id"] = 43
+	}
+	page["nodes_total"] = 129
+	if offset == "0" {
+		nodes := make([]object, 128)
+		for i := range nodes {
+			nodes[i] = object{"id": fmt.Sprint(i), "member_kind": "node"}
+		}
+		page["nodes"] = nodes
+	} else {
+		page["nodes"] = []object{{"id": "tokyo", "name": "Tokyo", "member_kind": "node", "selected": true, "delay_ms": 95, "probe_status": "succeeded", "freshness": "fresh"}}
+	}
+	return page
 }

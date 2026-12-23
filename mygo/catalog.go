@@ -65,6 +65,16 @@ func (n node) kind() string {
 	return "Unknown"
 }
 
+func (n *node) needsTarget() bool {
+	return n.Target == nil && n.Member == "group" && strings.EqualFold(n.Kind, "URLTest")
+}
+
+// Display and sort by the target reading, but keep the group ID for selection.
+func (n *node) useTarget(t *urlTestTarget) {
+	n.Target = t
+	n.Delay, n.Tested, n.Freshness, n.Probe = t.Delay, t.Tested, t.Freshness, t.Probe
+}
+
 func (n *node) readingID() string {
 	if n.Target != nil {
 		return n.Target.ID
@@ -177,15 +187,34 @@ func decodeProxyPage(frame []byte, want header, old *nodePage, dest []node) (*no
 	if r.Data.Output != "proxy_page" || r.Data.Data == nil || r.Data.Data.Group.ID == "" {
 		return nil, errReply
 	}
-	// Use the target reading for display and sorting, but keep the group ID for selection.
+	// A legacy parent page omits the target reading. Its digest cannot
+	// tell us whether the selected member's delay has changed.
 	for i := range r.Data.Data.Nodes {
 		n := &r.Data.Data.Nodes[i]
-		if t := n.Target; t != nil {
-			n.Delay, n.Tested, n.Freshness, n.Probe = t.Delay, t.Tested, t.Freshness, t.Probe
+		if n.Target != nil {
+			n.useTarget(n.Target)
+		} else if n.needsTarget() {
+			digest = [sha256.Size]byte{}
 		}
 	}
 	r.Data.Data.digest = digest
 	return r.Data.Data, nil
+}
+
+func (cl *client) proxyPage(ctx context.Context, offsets nodeOffsets, buf *[]byte, old *nodePage, dest []node) (*nodePage, error) {
+	h, frame, err := cl.readPage(ctx, "proxy_list_page", offsets, buf)
+	if err != nil {
+		return nil, err
+	}
+	p, err := decodeProxyPage(frame, h, old, dest)
+	if err != nil {
+		return nil, err
+	}
+	if p.GroupsOffset != offsets.Groups || p.NodesOffset != offsets.Nodes ||
+		!validPage(offsets.Groups, p.GroupsTotal, len(p.Groups), 10000) || !validPage(offsets.Nodes, p.NodesTotal, len(p.Nodes), 10000) {
+		return nil, errReply
+	}
+	return p, nil
 }
 
 func (cl *client) nodes(ctx context.Context, key scope, id string) (*catalog, error) {
@@ -204,17 +233,9 @@ func (cl *client) refreshNodes(ctx context.Context, key scope, id string, previo
 		if reuse && i < len(previous.pages) {
 			old = &previous.pages[i]
 		}
-		h, frame, err := cl.readPage(ctx, "proxy_list_page", nodeOffsets{id, g, n}, &buf)
+		p, err := cl.proxyPage(ctx, nodeOffsets{id, g, n}, &buf, old, pageSpace(nodes, n))
 		if err != nil {
 			return nil, err
-		}
-		p, err := decodeProxyPage(frame, h, old, pageSpace(nodes, n))
-		if err != nil {
-			return nil, err
-		}
-		if p.GroupsOffset != g || p.NodesOffset != n ||
-			!validPage(g, p.GroupsTotal, len(p.Groups), 10000) || !validPage(n, p.NodesTotal, len(p.Nodes), 10000) {
-			return nil, errReply
 		}
 		if i == 0 {
 			pages = make([]nodePage, 0, (max(p.GroupsTotal, p.NodesTotal)+127)/128)
@@ -253,13 +274,61 @@ func (cl *client) refreshNodes(ctx context.Context, key scope, id string, previo
 		copy(c.nodes[p.NodesOffset:], p.Nodes)
 		p.Nodes = c.nodes[p.NodesOffset : p.NodesOffset+len(p.Nodes)]
 	}
+	var missing []*node
 	for i := range c.nodes {
-		if c.nodes[i].Selected {
-			c.selected = &c.nodes[i]
-			break
+		n := &c.nodes[i]
+		if n.Selected && c.selected == nil {
+			c.selected = n
+		}
+		if n.needsTarget() {
+			missing = append(missing, n)
+			if n == c.selected {
+				missing[0], missing[len(missing)-1] = n, missing[0]
+			}
 		}
 	}
+	if len(missing) > 0 {
+		cl.legacyTargets(ctx, c.snapshot, missing, &buf)
+	}
 	return c, nil
+}
+
+// A desktop update leaves the previous Supervisor running. Look up missing
+// selections in the same snapshot, without probing or following nested groups.
+// Limit extra reads to one catalog's worth of pages, starting with the banner.
+func (cl *client) legacyTargets(ctx context.Context, snapshot uint64, missing []*node, buf *[]byte) {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	remaining := (10000 + 127) / 128
+	for _, n := range missing {
+		for offset := 0; ; {
+			if remaining == 0 || ctx.Err() != nil {
+				return
+			}
+			remaining--
+			page, err := cl.proxyPage(ctx, nodeOffsets{Group: n.Name, Nodes: offset}, buf, nil, nil)
+			if err != nil || page.Snapshot != snapshot {
+				return
+			}
+			if page.Group.Name != n.Name || !strings.EqualFold(page.Group.Kind, "URLTest") {
+				break
+			}
+			j := slices.IndexFunc(page.Nodes, func(m node) bool { return m.Selected })
+			if j >= 0 {
+				m := &page.Nodes[j]
+				if m.Member == "node" && m.ID != "" {
+					n.useTarget(&urlTestTarget{Name: m.Name, nodeReading: nodeReading{
+						ID: m.ID, Delay: m.Delay, Tested: m.Tested, Freshness: m.Freshness, Probe: m.Probe,
+					}})
+				}
+				break
+			}
+			offset += len(page.Nodes)
+			if offset == page.NodesTotal {
+				break
+			}
+		}
+	}
 }
 
 func sameGroup(a, b group) bool {

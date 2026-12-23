@@ -63,6 +63,8 @@ func TestOffscreenReadingsReachTheGridBeforeScrolling(t *testing.T) {
 		id := strconv.Itoa(i)
 		c.nodes[i] = node{ID: id, Name: "Tokyo " + id, Member: "node", Availability: "available"}
 	}
+	c.nodes[1] = node{ID: "auto", Member: "group", Target: &urlTestTarget{nodeReading: nodeReading{ID: "8000"}}}
+	c.nodes[6000] = node{ID: "selected", Member: "group", Target: &urlTestTarget{nodeReading: nodeReading{ID: "9000"}}}
 	c.selected = &c.nodes[6000]
 	d.setCatalog(c)
 	view := ui.NewTester(d.view, 980, 748)
@@ -77,7 +79,7 @@ func TestOffscreenReadingsReachTheGridBeforeScrolling(t *testing.T) {
 	if !d.meter.publish(t.Context(), d.status, p) || c.nodes[9999].Delay != nil {
 		t.Fatal("an offscreen reading touched the foreground")
 	}
-	for _, id := range []string{"0", "6000"} {
+	for _, id := range []string{"0", "8000", "9000"} {
 		p.Nodes[0].ID = id
 		if d.meter.publish(t.Context(), d.status, p) {
 			t.Fatal("a visible reading bypassed the foreground", id)
