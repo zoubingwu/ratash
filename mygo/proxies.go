@@ -312,6 +312,7 @@ func (d *desktop) card(c *ui.Context, g grid, index int, n node) {
 				if n.Target != nil && !changing && n.issue() == "" {
 					row(c, 3).Height(14).Children(func() {
 						if d.status.online() && n.Delay != nil && n.Freshness == "fresh" {
+							d.signal(c, *n.Delay, selected)
 							line(c, strconv.Itoa(*n.Delay)+" ms ·", 11.5, 490, detail).Shrink(0)
 						}
 						line(c, title(n.Target.Name), 11.5, 400, detail).Shrink(1).TruncateMiddle()
@@ -384,25 +385,7 @@ func (d *desktop) latency(c *ui.Context, n node, selected, narrow bool) {
 	}
 	b.OnClick(func() { d.probe(n.ID) }).Children(func() {
 		if n.Probe == "succeeded" && n.Freshness != "stale" && n.Delay != nil && n.issue() == "" {
-			strength, color, bars := 3, p.fast, p.bars
-			if *n.Delay >= 145 {
-				strength, color = 2, p.orange
-			}
-			if *n.Delay > 208 {
-				strength, color = 1, p.red
-			}
-			if selected {
-				color, bars = white, tint(white, 86)
-			}
-			ui.Box(c).Size(12, 11).Draw(func(p *ui.Painter, r ui.Rect) {
-				for i := range 3 {
-					h := float32(4 + 3*i)
-					if i >= strength {
-						color = bars
-					}
-					p.Fill(ui.Rect{X: r.X + float32(4*i), Y: r.Y + 11 - h, W: 2.5, H: h}, color, 1)
-				}
-			})
+			d.signal(c, *n.Delay, selected)
 		} else {
 			glyph := "bolt"
 			if n.Freshness == "stale" || n.Probe == "failed" {
@@ -411,5 +394,28 @@ func (d *desktop) latency(c *ui.Context, n node, selected, narrow bool) {
 			icon(c, glyph, 12, fg)
 		}
 		line(c, label, 11.5, 490, fg)
+	})
+}
+
+func (d *desktop) signal(c *ui.Context, delay int, selected bool) {
+	p := d.palette
+	strength, color, bars := 3, p.fast, p.bars
+	if delay >= 145 {
+		strength, color = 2, p.orange
+	}
+	if delay > 208 {
+		strength, color = 1, p.red
+	}
+	if selected {
+		color, bars = white, tint(white, 86)
+	}
+	ui.Box(c).Size(12, 11).Draw(func(p *ui.Painter, r ui.Rect) {
+		for i := range 3 {
+			h := float32(4 + 3*i)
+			if i >= strength {
+				color = bars
+			}
+			p.Fill(ui.Rect{X: r.X + float32(4*i), Y: r.Y + 11 - h, W: 2.5, H: h}, color, 1)
+		}
 	})
 }
