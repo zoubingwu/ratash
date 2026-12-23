@@ -74,6 +74,16 @@ func TestSupervisorContract(t *testing.T) {
 	}
 	_, err = cl.nodes(ctx, scope{}, "")
 	unavailable("proxy", err)
+	cat, err := cl.nodes(ctx, scope{}, "Primary")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := cat.selected; n == nil || n.ID != "auto" || n.readingID() != "tokyo" || n.Delay == nil || *n.Delay != 95 || n.canTest() {
+		t.Fatal("missing selected URLTest member on the second page", n)
+	}
+	if cat.nodes[1].Target != nil {
+		t.Fatal("used a selection from a different snapshot")
+	}
 	for _, kind := range []string{"profile", "rule"} {
 		_, err = cl.list(ctx, kind)
 		unavailable(kind, err)

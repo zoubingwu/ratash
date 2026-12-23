@@ -150,11 +150,11 @@ func (d *desktop) prepareMeter() {
 				m.visible = make(map[string]bool)
 			}
 			if n := d.picked(); n != nil {
-				m.visible[n.ID] = true
+				m.visible[n.readingID()] = true
 			}
 			end := min(len(d.indices), (last+1)*d.gridCols)
 			for i := first * d.gridCols; i < end; i++ {
-				m.visible[d.catalog.nodes[d.indices[i]].ID] = true
+				m.visible[d.catalog.nodes[d.indices[i]].readingID()] = true
 			}
 			m.pending = pendingReadings{snapshot: d.catalog.snapshot, generation: d.catalog.probeGeneration}
 		}
