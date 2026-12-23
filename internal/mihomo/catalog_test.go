@@ -28,6 +28,9 @@ func TestPinnedProxyProjection(t *testing.T) {
 	if view.Primary == nil || view.Primary.Name != "Manual" || view.Primary.Selected == nil || view.Primary.Selected.ID != NodeID("provider", "alpha", "provider-only") {
 		t.Fatal(view.Primary)
 	}
+	if target := view.URLTests["Automatic"]; target.Name != "core-a" || target.ID != NodeID("core", "core-a") {
+		t.Fatal("unexpected URLTest target", target)
+	}
 	if n, ids := view.Primary.Resolve("shared"); n.ID != nil || len(ids) != 2 {
 		t.Fatal(n, ids)
 	}

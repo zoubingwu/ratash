@@ -91,21 +91,21 @@ func (p pendingReadings) apply(c *catalog) bool {
 	if c.rowsByID == nil {
 		c.rowsByID = make([]uint16, 0, len(c.nodes))
 		for i := range c.nodes {
-			if c.nodes[i].Member == "node" {
+			if c.nodes[i].readingID() != "" {
 				c.rowsByID = append(c.rowsByID, uint16(i))
 			}
 		}
 		slices.SortFunc(c.rowsByID, func(i, j uint16) int {
-			return cmp.Compare(c.nodes[i].ID, c.nodes[j].ID)
+			return cmp.Compare(c.nodes[i].readingID(), c.nodes[j].readingID())
 		})
 	}
 	for id, r := range p.byID {
 		start, _ := slices.BinarySearchFunc(c.rowsByID, id, func(i uint16, key string) int {
-			return cmp.Compare(c.nodes[i].ID, key)
+			return cmp.Compare(c.nodes[i].readingID(), key)
 		})
 		for _, i := range c.rowsByID[start:] {
 			n := &c.nodes[i]
-			if n.ID != id {
+			if n.readingID() != id {
 				break
 			}
 			sameDelay := n.Delay == r.Delay || n.Delay != nil && r.Delay != nil && *n.Delay == *r.Delay

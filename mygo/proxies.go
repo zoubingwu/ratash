@@ -115,6 +115,9 @@ func (d *desktop) banner(c *ui.Context, g grid) {
 			}
 			row(c, 7).Children(func() {
 				detail := n.kind()
+				if n.Target != nil {
+					detail += "  ·  " + n.Target.Name
+				}
 				if n.issue() != "" {
 					detail = n.issue()
 				} else if d.status.online() && n.Delay != nil && n.Freshness != "stale" && n.Probe != "failed" {
@@ -257,7 +260,8 @@ func (d *desktop) card(c *ui.Context, g grid, index int, n node) {
 	p := d.palette
 	selected := d.selected(n)
 	changing := d.pending.op == "proxy_select" && d.pending.node == n.ID
-	latency := d.status.online() && n.canTest() && !changing
+	targetLatency := n.Target != nil && n.issue() == "" && n.Delay != nil && n.Freshness == "fresh"
+	latency := d.status.online() && !changing && (n.canTest() || targetLatency)
 	disabled := d.busy() || d.loadError != "" || n.issue() != "" || n.opensGroup() && d.browsing() || !n.opensGroup() && !d.catalog.group.Selectable
 	menu := func(m *ui.Menu) { d.options(m, n) }
 	card := surface(ui.Box(c), p).Grow(1).MinWidth(0).Height(g.height).Radius(14)
@@ -313,6 +317,8 @@ func (d *desktop) card(c *ui.Context, g grid, index int, n node) {
 				case n.issue() != "":
 					sub = n.issue()
 					detail = p.orange
+				case n.Target != nil || n.Kind == "URLTest":
+					sub = "—"
 				}
 				line(c, sub, 11.5, 400, detail).Height(14)
 			})
@@ -337,7 +343,23 @@ func (d *desktop) card(c *ui.Context, g grid, index int, n node) {
 
 func (d *desktop) latency(c *ui.Context, n node, selected, narrow bool) {
 	p := d.palette
-	fg, tip, label := p.muted, "Test latency", "Test"
+	left := float32(45)
+	if narrow {
+		left = 36
+	}
+	b := row(c, 5).Absolute().Left(left).Bottom(6).PaddingX(4).Height(19).Radius(6)
+	fg := p.muted
+	if selected {
+		fg = white
+	}
+	if n.Target != nil {
+		b.PassThrough().Children(func() {
+			d.signal(c, *n.Delay, selected)
+			line(c, strconv.Itoa(*n.Delay)+" ms", 11.5, 490, fg)
+		})
+		return
+	}
+	tip, label := "Test latency", "Test"
 	if n.Tested != 0 {
 		tip = "Last test · " + date(n.Tested)
 		if n.Freshness == "stale" {
@@ -350,44 +372,22 @@ func (d *desktop) latency(c *ui.Context, n node, selected, narrow bool) {
 	case "queued":
 		label, tip = "Queued", "Test this node next"
 	case "failed":
-		label, fg = "Failed", p.red
+		label = "Failed"
+		if !selected {
+			fg = p.red
+		}
 	default:
 		if n.Delay != nil {
 			label = strconv.Itoa(*n.Delay) + " ms"
 		}
 	}
-	if selected {
-		fg = white
-	}
-	left := float32(45)
-	if narrow {
-		left = 36
-	}
-	b := row(c, 5).Role(ui.RoleButton).Label("Test " + n.Name).Absolute().Left(left).Bottom(6).PaddingX(4).Height(19).Radius(6).Tooltip(tip).Disabled(d.busy() || n.Probe == "in_flight").DimDisabled(false)
+	b.Role(ui.RoleButton).Label("Test " + n.Name).Tooltip(tip).Disabled(d.busy() || n.Probe == "in_flight").DimDisabled(false)
 	if b.Hovered() {
 		b.Background(p.hover)
 	}
 	b.OnClick(func() { d.probe(n.ID) }).Children(func() {
 		if n.Probe == "succeeded" && n.Freshness != "stale" && n.Delay != nil && n.issue() == "" {
-			strength, color, bars := 3, p.fast, p.bars
-			if *n.Delay >= 145 {
-				strength, color = 2, p.orange
-			}
-			if *n.Delay > 208 {
-				strength, color = 1, p.red
-			}
-			if selected {
-				color, bars = white, tint(white, 86)
-			}
-			ui.Box(c).Size(12, 11).Draw(func(p *ui.Painter, r ui.Rect) {
-				for i := range 3 {
-					h := float32(4 + 3*i)
-					if i >= strength {
-						color = bars
-					}
-					p.Fill(ui.Rect{X: r.X + float32(4*i), Y: r.Y + 11 - h, W: 2.5, H: h}, color, 1)
-				}
-			})
+			d.signal(c, *n.Delay, selected)
 		} else {
 			glyph := "bolt"
 			if n.Freshness == "stale" || n.Probe == "failed" {
@@ -396,5 +396,28 @@ func (d *desktop) latency(c *ui.Context, n node, selected, narrow bool) {
 			icon(c, glyph, 12, fg)
 		}
 		line(c, label, 11.5, 490, fg)
+	})
+}
+
+func (d *desktop) signal(c *ui.Context, delay int, selected bool) {
+	p := d.palette
+	strength, color, bars := 3, p.fast, p.bars
+	if delay >= 145 {
+		strength, color = 2, p.orange
+	}
+	if delay > 208 {
+		strength, color = 1, p.red
+	}
+	if selected {
+		color, bars = white, tint(white, 86)
+	}
+	ui.Box(c).Size(12, 11).Draw(func(p *ui.Painter, r ui.Rect) {
+		for i := range 3 {
+			h := float32(4 + 3*i)
+			if i >= strength {
+				color = bars
+			}
+			p.Fill(ui.Rect{X: r.X + float32(4*i), Y: r.Y + 11 - h, W: 2.5, H: h}, color, 1)
+		}
 	})
 }

@@ -88,3 +88,20 @@ func TestOffscreenReadingsReachTheGridBeforeScrolling(t *testing.T) {
 		t.Fatal("the last row did not receive its reading")
 	}
 }
+
+func TestURLTestFollowsTargetOutsideGroup(t *testing.T) {
+	frame := []byte(`{"protocol_version":1,"request_id":1,"data":{"output":"proxy_page","data":{"group":{"id":"primary"},"nodes":[{"id":"auto","member_kind":"group","url_test_target":{"id":"tokyo","name":"Tokyo","delay_ms":45,"freshness":"fresh","probe_status":"succeeded"}}]}}}`)
+	page, err := decodeProxyPage(frame, header{1, 1}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &catalog{nodes: page.Nodes}
+	n := &c.nodes[0]
+	if n.ID != "auto" || n.canTest() || n.Delay == nil || *n.Delay != 45 || n.Target.Name != "Tokyo" {
+		t.Fatal(n)
+	}
+	p := pendingReadings{generation: 1, byID: map[string]nodeReading{"tokyo": {Probe: "failed", Freshness: "unavailable"}}}
+	if !p.apply(c) || n.Delay != nil || n.ID != "auto" {
+		t.Fatal(n)
+	}
+}
