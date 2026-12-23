@@ -308,17 +308,16 @@ func (d *desktop) card(c *ui.Context, g grid, index int, n node) {
 				text.MarginRight(17)
 			}
 			text.Children(func() {
+				line(c, name, font, 590, ink).LetterSpacing(-.15).TruncateMiddle()
 				if n.Target != nil && !changing && n.issue() == "" {
-					row(c, 4).Children(func() {
-						line(c, name, font, 590, ink).LetterSpacing(-.15).Grow(1).TruncateMiddle()
+					row(c, 3).Height(14).Children(func() {
 						if d.status.online() && n.Delay != nil && n.Freshness == "fresh" {
-							line(c, strconv.Itoa(*n.Delay)+" ms", 11, 490, detail).Shrink(0)
+							line(c, strconv.Itoa(*n.Delay)+" ms ·", 11.5, 490, detail).Shrink(0)
 						}
+						line(c, title(n.Target.Name), 11.5, 400, detail).Shrink(1).TruncateMiddle()
 					})
-					line(c, title(n.Target.Name), 11.5, 400, detail).Height(14).TruncateMiddle()
 					return
 				}
-				line(c, name, font, 590, ink).LetterSpacing(-.15).TruncateMiddle()
 				sub := n.kind()
 				switch {
 				case changing:
