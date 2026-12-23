@@ -10,6 +10,13 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// MyGo can create the macOS state root as 0755. Other users may
+// traverse it, but must not be able to replace leases or the IPC socket.
+func validStateRoot(info os.FileInfo) bool {
+	mode := info.Mode().Perm()
+	return info.Sys().(*syscall.Stat_t).Uid == uint32(os.Getuid()) && mode&0700 == 0700 && mode&0022 == 0
+}
+
 func private(info os.FileInfo) bool {
 	return info.Sys().(*syscall.Stat_t).Uid == uint32(os.Getuid()) && info.Mode().Perm()&0077 == 0
 }
