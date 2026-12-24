@@ -29,6 +29,9 @@ func TestOfflineStopOverridesResume(t *testing.T) {
 	if !connectionRequested(root) {
 		t.Fatal("lost saved intent")
 	}
+	if !Pause(t.Context()) || !connectionRequested(root) {
+		t.Fatal("maintenance changed the saved connection intent")
+	}
 	if result := lifecycle(t.Context(), root, "stop"); result["error"] != nil {
 		t.Fatal(result)
 	}

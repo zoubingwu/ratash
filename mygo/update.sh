@@ -16,9 +16,9 @@ while kill -0 "$RATASH_UPDATE_PID" 2>/dev/null; do
 done
 
 install_macos() {
-    /usr/bin/osascript - "$package" "$RATASH_UPDATE_SHA" "$(id -u)" "$1" <<'APPLESCRIPT'
+    /usr/bin/osascript - "$package" "$RATASH_UPDATE_SHA" "$(id -u)" "$1" "$RATASH_UPDATE_ROOT" <<'APPLESCRIPT'
 on run argv
-    set installCommand to "/bin/sh -c " & quoted form of (item 4 of argv) & " update " & quoted form of (item 1 of argv) & " " & quoted form of (item 2 of argv) & " " & quoted form of (item 3 of argv)
+    set installCommand to "/bin/sh -c " & quoted form of (item 4 of argv) & " update " & quoted form of (item 1 of argv) & " " & quoted form of (item 2 of argv) & " " & quoted form of (item 3 of argv) & " " & quoted form of (item 5 of argv)
     do shell script installCommand with administrator privileges
 end run
 APPLESCRIPT
@@ -34,6 +34,7 @@ install_update() {
             cd "$work"
             [ "$(/usr/bin/shasum -a 256 update.pkg)" = "$2  update.pkg" ]
             /usr/sbin/spctl --assess --type install update.pkg
+            /usr/bin/sudo -H -u "#$3" /usr/bin/env RATASH_STATE_DIR="$4" /usr/local/bin/ratash __pause
             RATASH_OWNER_UID=$3 /usr/sbin/installer -pkg "$work/update.pkg" -target /
         '
     else
@@ -46,22 +47,16 @@ install_update() {
             [ "$(sha256sum update.tar.gz)" = "$2  update.tar.gz" ]
             tar -xzf update.tar.gz --no-same-owner
             cd ratash-*/
+            user=$(id -nu "$PKEXEC_UID")
+            /usr/sbin/runuser -u "$user" -- /usr/bin/env RATASH_STATE_DIR="$3" /usr/local/bin/ratash __pause
             /bin/sh ./install.sh update
-        ' update "$package" "$RATASH_UPDATE_SHA"
+        ' update "$package" "$RATASH_UPDATE_SHA" "$RATASH_UPDATE_ROOT"
     fi
 }
 
-resume=no
 error=''
-if "$cli" stop --json >/dev/null; then
-    resume=$RATASH_UPDATE_RESUME
-    install_update || error='The update was cancelled or could not be installed.'
-else
-    error='Ratash could not stop the current connection. The update was cancelled.'
-fi
-if [ "$resume" = yes ]; then
-    "$cli" start --json || error='Could not restore the connection. Open Ratash to reconnect.'
-fi
+install_update || error='The update was cancelled or could not be installed.'
+"$cli" __resume || error='Could not restore the connection. Open Ratash to reconnect.'
 if [ "$(uname -s)" = Darwin ]; then
     /usr/bin/open /Applications/Ratash.app
     if [ -n "$error" ]; then

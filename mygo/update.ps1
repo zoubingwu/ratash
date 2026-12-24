@@ -24,18 +24,20 @@ $install = {
         Expand-Archive -LiteralPath $zip -DestinationPath "$work\package"
         $payload = @(Get-ChildItem -LiteralPath "$work\package" -Directory)
         if ($payload.Count -ne 1) { throw 'Invalid installation package.' }
+        $owner = Get-Content -Raw -LiteralPath 'C:\Program Files\Ratash\owner.sid'
+        if ($owner.Trim() -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {
+            throw 'Approve the update as the Ratash owner.'
+        }
+        & 'C:\Program Files\Ratash\ratash.exe' __pause
+        if ($LASTEXITCODE -ne 0) { throw 'Could not pause Ratash.' }
         & (Join-Path $payload[0].FullName 'install.ps1') install
     } finally {
         Remove-Item -LiteralPath $work -Force -Recurse
     }
 }
 
-$resume = $false
 $message = ''
 try {
-    $stopped = & $cli stop --json | ConvertFrom-Json
-    if ($LASTEXITCODE -ne 0 -or $null -eq $stopped.data.changed) { throw 'Could not stop Ratash.' }
-    $resume = $env:RATASH_UPDATE_RESUME -eq 'yes'
     $source = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($archive))
     $command = "& { $install } ([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('$source'))) '$hash'"
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
@@ -48,10 +50,8 @@ try {
 } finally {
     Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
 }
-if ($resume) {
-    & $cli start --json | Out-Null
-    if ($LASTEXITCODE -ne 0) { $message = 'Could not restore the connection. Open Ratash to reconnect.' }
-}
+& $cli __resume
+if ($LASTEXITCODE -ne 0) { $message = 'Could not restore the connection. Open Ratash to reconnect.' }
 Start-Process -FilePath "$root\desktop\Ratash.exe" -WorkingDirectory "$root\desktop"
 if ($message) {
     Add-Type -AssemblyName PresentationFramework
