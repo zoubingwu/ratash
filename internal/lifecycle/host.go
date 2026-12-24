@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	ratash "github.com/zoubingwu/ratash"
 	"github.com/zoubingwu/ratash/internal/control"
 	"github.com/zoubingwu/ratash/internal/ipc"
 	"github.com/zoubingwu/ratash/internal/state"
@@ -30,6 +31,7 @@ type process struct {
 }
 
 type owner struct {
+	Release string  `json:"release,omitempty"`
 	Schema  int     `json:"schema_version"`
 	Process process `json:"process"`
 	Token   string  `json:"instance_token"`
@@ -131,7 +133,7 @@ func (o owner) remove(root string) {
 
 func publish(root string) (owner, error) {
 	pid := os.Getpid()
-	o := owner{1, process{pid, identity(pid)}, uuid.NewString()}
+	o := owner{ratash.Version, 1, process{pid, identity(pid)}, uuid.NewString()}
 	if o.Process.Start == "" {
 		return owner{}, os.ErrInvalid
 	}
@@ -439,6 +441,12 @@ func Serve(parent context.Context, open func(context.Context) (control.Runtime, 
 		return e
 	}
 	defer lease.Close()
+	return serve(parent, root, ready, func(ctx context.Context) (*control.Supervisor, error) {
+		return control.Open(ctx, root, open)
+	}, nil)
+}
+
+func serve(parent context.Context, root string, ready io.Writer, start func(context.Context) (*control.Supervisor, error), started func()) error {
 	o, e := publish(root)
 	if e != nil {
 		return e
@@ -456,7 +464,7 @@ func Serve(parent context.Context, open func(context.Context) (control.Runtime, 
 		return e
 	}
 	defer shutdown.Close()
-	app, e := control.Open(ctx, root, open)
+	app, e := start(ctx)
 	if e != nil {
 		return e
 	}
@@ -496,7 +504,8 @@ func Serve(parent context.Context, open func(context.Context) (control.Runtime, 
 	go func() { done <- ipc.Serve(ctx, listener, app.Handle) }()
 	go func() {
 		done <- ipc.Serve(ctx, shutdown, func(ctx context.Context, op string, p object, reply func(object) error) {
-			if op != "shutdown" || len(p) != 4 || p["instance_token"] != o.Token || p["pid"] != json.Number(strconv.Itoa(o.Process.PID)) || p["start_identity"] != o.Process.Start || !o.alive() {
+			handoff := op == "handoff" && len(p) == 5
+			if (!handoff && (op != "shutdown" || len(p) != 4)) || p["instance_token"] != o.Token || p["pid"] != json.Number(strconv.Itoa(o.Process.PID)) || p["start_identity"] != o.Process.Start || !o.alive() {
 				return
 			}
 			core := app.Status()["core"].(object)
@@ -507,7 +516,14 @@ func Serve(parent context.Context, open func(context.Context) (control.Runtime, 
 			} else if p["instance_generation"] != nil {
 				return
 			}
-			if reply(object{"data": o.Token}) == nil {
+			if handoff {
+				ticket, _ := p["ticket"].(string)
+				instance, _ := core["instance_generation"].(uint64)
+				if !app.Handoff(ctx, ticket, instance) {
+					return
+				}
+			}
+			if reply(object{"data": o.Token}) == nil || handoff {
 				cancel()
 			}
 		})
@@ -526,6 +542,9 @@ func Serve(parent context.Context, open func(context.Context) (control.Runtime, 
 	_, e = io.WriteString(ready, token+"\n")
 	if e != nil {
 		cancel()
+	}
+	if started != nil {
+		started()
 	}
 	first := <-done
 	cancel()
