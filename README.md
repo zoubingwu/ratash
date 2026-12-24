@@ -3,9 +3,9 @@
 </p>
 <h1 align="center">Ratash</h1>
 
-Ratash is a native proxy client for macOS, Linux, and Windows powered by [Mihomo](https://github.com/MetaCubeX/mihomo). It routes traffic and DNS through TUN using Clash rules and leaves system proxy settings unchanged.
+Ratash is a fast, lightweight native [Mihomo](https://github.com/MetaCubeX/mihomo) client for macOS, Linux, and Windows. It routes traffic and DNS through TUN using Clash rules and leaves system proxy settings unchanged.
 
-Compare node latency in the app or switch nodes from the menu bar or system tray. The CLI shares the app’s profiles and rules, so you or an AI agent can trace a request and fix its route.
+Compare node latency in the app or switch nodes from the menu bar or system tray. The CLI shares the app’s profiles and rules, so you or an AI agent can inspect logs, trace a request, and preview a routing change before applying it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/proxies-dark.png">
@@ -44,6 +44,25 @@ Choose **Add subscription**, paste an HTTP or HTTPS Clash subscription URL, then
 - **Configuration** shows the applied settings, including ports, DNS, TUN and sniffing. Local settings take priority over the base, which takes priority over defaults.
 - **Rules** shows the base subscription and the final rule order. Local YAML rules come first. Ordered CLI edits can insert, replace or remove rules. Exact edits wait for a unique matching rule.
 - **Connections** shows which rule and route matched each request. Open **Logs** for details.
+
+<details>
+<summary>View Configuration and Connections on macOS with sample data</summary>
+
+**Configuration** shows the ports and DNS settings in effect for the Work profile.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/configuration-dark.png">
+  <img src="docs/images/configuration-light.png" alt="Ratash Configuration with mixed port 7890, LAN access off, and DNS in fake-ip mode">
+</picture>
+
+**Connections** shows why `docs.example.com` goes through Tokyo 01 while `mail.example.org` connects directly.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/connections-dark.png">
+  <img src="docs/images/connections-light.png" alt="Ratash Connections showing the matching domain rules, proxy chains, and transfer totals for sample requests">
+</picture>
+
+</details>
 
 ## CLI and AI agents
 
