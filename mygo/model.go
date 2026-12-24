@@ -72,7 +72,7 @@ type desktop struct {
 	hidden, minimized, quitting bool
 	prefs                       preferences
 	saves                       chan preferences
-	prefsVersion                uint64
+	trayOpening                 bool
 	art                         artwork
 	palette                     *palette
 	tab                         tab

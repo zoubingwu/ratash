@@ -196,8 +196,8 @@ func call[T any](ctx context.Context, cl *client, op string, payload any, timeou
 }
 
 type action struct {
-	op, profile, url, group, node string
-	generation                    uint64
+	op, profile, url, group, node, mode string
+	generation                          uint64
 }
 
 type fields map[string]any
@@ -212,6 +212,8 @@ func (a action) params() (fields, string, time.Duration) {
 		return fields{"profile": a.profile}, "status", slow
 	case "profile_use", "profile_remove":
 		return fields{"profile": a.profile}, "profile_mutation", apply
+	case "routing_mode":
+		return fields{"expected_generation": a.generation, "mode": a.mode}, "routing_mode", apply
 	case "proxy_select":
 		return fields{"expected_generation": a.generation, "group": a.group, "node": a.node}, "proxy_selection", apply
 	case "delay_probe":
