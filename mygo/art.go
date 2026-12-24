@@ -29,6 +29,7 @@ var cities = []struct{ region, scene, words string }{
 }
 
 func splitName(name string) (text, emoji, region string) {
+	name = displayName(name)
 	s := strings.TrimLeftFunc(name, unicode.IsSpace)
 	a, n := utf8.DecodeRuneInString(s)
 	b, m := utf8.DecodeRuneInString(s[n:])

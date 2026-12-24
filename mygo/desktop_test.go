@@ -88,7 +88,7 @@ func TestVirtualGridAndOfflineSelection(t *testing.T) {
 	}
 }
 
-func TestFilteredRulePositionAndGeneration(t *testing.T) {
+func TestFilteredRulePositionAndSource(t *testing.T) {
 	d := testDesktop()
 	d.tab = rules
 	d.rules = make([]rule, 20000)
@@ -106,21 +106,10 @@ func TestFilteredRulePositionAndGeneration(t *testing.T) {
 	if len(d.matches) != 1 || !view.HasText("site-19999.example") {
 		t.Fatalf("unexpected matches: %d", len(d.matches))
 	}
-	if err := view.Click("Insert before"); err != nil {
-		t.Fatal(err)
+	if !view.HasText("20000") || !view.HasText("Rules from Work") || view.HasText("Insert rule") {
+		t.Fatal(view.Texts())
 	}
-	if d.sheet == nil || d.sheet.position != "20000" {
-		t.Fatal("filtered position lost its original anchor")
-	}
-	view.Type("AND,((DOMAIN,a.example),(DST-PORT,443)),DIRECT")
-	if !view.HasText("DIRECT") {
-		t.Fatalf("missing target in preview: %v", view.Texts())
-	}
-	d.status.Generation.Value++
-	view.Frame()
-	if !view.HasText("The configuration changed. Close this editor and reopen the rule.") {
-		t.Fatal("stale rule editor remained active")
-	}
+
 }
 
 func TestStatusDeltaAndRecovery(t *testing.T) {
@@ -235,5 +224,25 @@ func TestReconnectCanBeCancelled(t *testing.T) {
 	d.receive(update{err: errContact, stopped: true})
 	if d.reconnecting() || d.label() != "Disconnected" {
 		t.Fatal("stop left retry enabled")
+	}
+}
+
+func TestGroupMenuSeparatesSourcesAndResolvesNestedSelections(t *testing.T) {
+	d := testDesktop()
+	a := "67e55044-10b1-426f-9247-bb680e5fe0c8::"
+	b := "7c9e6679-7425-40de-944b-e07fc1f90ae7::"
+	groups := []group{
+		{ID: "a", Name: a + "Manual", Source: "First", Current: a + "Auto"},
+		{ID: "auto", Name: a + "Auto", Source: "First", Current: a + "Tokyo"},
+		{ID: "b", Name: b + "Manual", Source: "Second", Current: b + "Paris"},
+	}
+	d.setCatalog(&catalog{owner: d.status.key(), group: groups[0], groups: groups})
+	view := ui.NewTester(d.view, 980, 748)
+	if err := view.Click("Manual"); err != nil {
+		t.Fatal(err)
+	}
+	view.Advance(250 * time.Millisecond)
+	if got := view.Menu(); strings.Join(got, "/") != "First/Manual/Auto/-/Second/Manual" || !view.HasText("Tokyo") || !view.HasText("Paris") {
+		t.Fatal(got, view.Texts())
 	}
 }

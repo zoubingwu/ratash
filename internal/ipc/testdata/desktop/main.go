@@ -58,6 +58,8 @@ func main() {
 			if send(2, "event", event) == nil {
 				_ = send(3, "event", object{})
 			}
+		case "config_show":
+			_ = reply(object{"data": object{"output": "configuration", "data": object{"runtime_generation": 7, "base": object{"name": "Work", "id": "work"}, "sections": []object{{"title": "General", "rows": []object{{"label": "Mode", "value": "rule"}}}}}}})
 		case "log_tail":
 			_ = reply(object{"data": object{"records": []object{{"sequence": 1, "timestamp_unix_ms": now, "level": "info", "source": "stdout", "message": "fixture"}}, "latest_sequence": 1, "sequence_horizon": 1}})
 		case "proxy_list_page":

@@ -196,8 +196,8 @@ func call[T any](ctx context.Context, cl *client, op string, payload any, timeou
 }
 
 type action struct {
-	op, profile, url, group, node, rule, old, before string
-	generation                                       uint64
+	op, profile, url, group, node string
+	generation                    uint64
 }
 
 type fields map[string]any
@@ -220,16 +220,6 @@ func (a action) params() (fields, string, time.Duration) {
 			p["node"] = a.node
 		}
 		return p, "status", 15 * time.Second
-	case "rule_add":
-		place := fields{"position": "append"}
-		if a.before != "" {
-			place = fields{"position": "before", "anchor": a.before}
-		}
-		return fields{"expected_generation": a.generation, "rule": a.rule, "placement": place}, "rule_mutation", apply
-	case "rule_replace":
-		return fields{"expected_generation": a.generation, "old_rule": a.old, "new_rule": a.rule}, "rule_mutation", apply
-	case "rule_remove":
-		return fields{"expected_generation": a.generation, "rule": a.rule}, "rule_mutation", apply
 	}
 	return nil, "", 0
 }

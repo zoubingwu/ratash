@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-var symbols = [...]string{"nodes", "profiles", "rules", "connections", "logs", "settings"}
+var symbols = [...]string{"nodes", "profiles", "config", "rules", "connections", "logs", "settings"}
 var themes = [...]*ui.Theme{ui.LightTheme(), ui.DarkTheme()}
 
 func (d *desktop) view(c *ui.Context) {
@@ -51,6 +51,8 @@ func (d *desktop) view(c *ui.Context) {
 				d.nodeGrid(c)
 			case d.tab == profiles:
 				d.profilePage(c)
+			case d.tab == configuration:
+				d.configurationPage(c)
 			case d.tab == rules:
 				d.rulePage(c)
 			case d.tab == connections:
@@ -69,9 +71,7 @@ func (d *desktop) nav(c *ui.Context, t tab) {
 	p := d.palette
 	selected := t == d.tab
 	btn := row(c.Key(t), 10).Height(37).PaddingX(12).Radius(13).Focusable().Role(ui.RoleButton).Label(pages[t]).AccessSelected(selected).FocusRingColor(p.blue).OnClick(func() { d.navigate(t) })
-	if t == settings {
-		btn.Grow(1)
-	}
+
 	opacity := float32(1)
 	fg, symbol, weight := p.secondary, p.muted, 480
 	if selected {
@@ -135,14 +135,7 @@ func (d *desktop) sidebar(c *ui.Context) {
 				d.activity(c)
 			}
 			ui.Box(c).Height(1).Margin(0, 9, 10).Background(p.line)
-			row(c, 6).Children(func() {
-				d.nav(c, settings)
-				glyph, next := "moon", "dark"
-				if p == &dark {
-					glyph, next = "sun", "light"
-				}
-				d.button(c, "", glyph, "Switch to "+next+" mode", quiet).OnClick(func() { d.appearance(next) })
-			})
+			d.nav(c, settings)
 		})
 	})
 }

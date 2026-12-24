@@ -17,13 +17,14 @@ type tab int
 const (
 	proxies tab = iota
 	profiles
+	configuration
 	rules
 	connections
 	logs
 	settings
 )
 
-var pages = [...]string{"Proxies", "Profiles", "Rules", "Connections", "Logs", "Settings"}
+var pages = [...]string{"Proxies", "Profiles", "Configuration", "Rules", "Connections", "Logs", "Settings"}
 
 type choice struct {
 	scope
@@ -40,7 +41,8 @@ type viewState struct {
 	awaitingNodes, pushNodes bool
 	nextRead                 time.Time
 	order, groupID           string
-	favoritesOnly            bool
+	configuration            *configurationView
+	ruleMode                 string
 	indices                  []int
 	cursor, gridCols         int
 	profiles                 []profile
@@ -353,7 +355,6 @@ func (d *desktop) receive(u update) {
 		}
 		if prev.Profile.Value.ID != s.Profile.Value.ID {
 			d.groupID = ""
-			d.favoritesOnly = false
 		}
 	}
 	if draft := d.onConnect; draft != nil {
@@ -401,6 +402,10 @@ func (d *desktop) receive(u update) {
 		} else if !d.busy() && !d.nextRead.IsZero() && time.Now().After(d.nextRead) {
 			d.load()
 		}
+	case configuration:
+		if d.configuration == nil && time.Now().After(d.nextRead) {
+			d.load()
+		}
 	case profiles, rules:
 		if (d.tab == profiles || d.rules == nil) && time.Now().After(d.nextRead) {
 			d.load()
@@ -411,6 +416,8 @@ func (d *desktop) receive(u update) {
 func (d *desktop) clearData() {
 	d.cancelRead()
 	d.catalog, d.draft, d.indices = nil, nil, nil
+	d.configuration = nil
+	d.ruleMode = ""
 	d.profiles, d.rules, d.flows, d.matches = nil, nil, nil, nil
 	d.cursor = -1
 	d.nextRead = time.Time{}
@@ -494,6 +501,7 @@ func (d *desktop) loadFrom(early *earlyRead) {
 	go func() {
 		var cat *catalog
 		var images sceneImages
+		var cfg *configurationView
 		var data *page
 		var batch *tail
 		var err error
@@ -509,6 +517,8 @@ func (d *desktop) loadFrom(early *earlyRead) {
 					cat, images, err = r.catalog, r.images, r.err
 				}
 			}
+		case configuration:
+			cfg, err = d.client.configuration(ctx, key.generation)
 		case rules:
 			data, err = d.client.list(ctx, "rule")
 		case profiles:
@@ -549,10 +559,13 @@ func (d *desktop) loadFrom(early *earlyRead) {
 				pending.apply(cat)
 				d.usePreview(images)
 				d.setCatalog(cat)
+			case configuration:
+				d.configuration = cfg
 			case profiles:
 				d.profiles = data.Profiles
 			case rules:
 				d.rules = data.Rules
+				d.ruleMode = data.Mode
 				if d.rules == nil {
 					d.rules = []rule{}
 				}
@@ -631,16 +644,7 @@ func (d *desktop) sortNodes(reset bool) {
 		return
 	}
 	d.pauseMeter()
-	var fav map[string]bool
-	if d.favoritesOnly {
-		fav = make(map[string]bool)
-		for _, f := range d.prefs.Favorites {
-			if f.Profile == d.catalog.owner.profile && f.GroupID == d.catalog.group.ID {
-				fav[f.ID] = true
-			}
-		}
-	}
-	d.indices = d.catalog.order(d.indices, d.order, fav)
+	d.indices = d.catalog.order(d.indices, d.order)
 	if reset {
 		d.cursor = -1
 		d.list.ScrollTo(0, ui.Start)

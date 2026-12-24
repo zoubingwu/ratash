@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -85,12 +86,12 @@ func (d *desktop) banner(c *ui.Context, g grid) {
 		})
 		info := ui.Column(c).ZIndex(2).AlignSelf(ui.Start).MaxWidthPercent(54).PaddingLeft(25).Gap(8)
 		if n != nil {
-			tip := n.Name
+			tip := displayName(n.Name)
 			if n.Source.Provider != "" {
-				tip += " · " + n.Source.Provider
+				tip += " · " + displayName(n.Source.Provider)
 			}
 			info.Tooltip(tip).Label(n.Name)
-			if d.draft == nil && !d.busy() && d.loadError == "" && (!d.favoritesOnly || d.isFavorite(n.ID)) {
+			if d.draft == nil && !d.busy() && d.loadError == "" {
 				info.Role(ui.RoleButton).Label("Show selected node · " + n.Name).OnClick(func() {
 					for i, idx := range d.indices {
 						if d.selected(d.catalog.nodes[idx]) {
@@ -116,7 +117,7 @@ func (d *desktop) banner(c *ui.Context, g grid) {
 			row(c, 7).Children(func() {
 				detail := n.kind()
 				if n.Target != nil {
-					detail += "  ·  " + n.Target.Name
+					detail += "  ·  " + displayName(n.Target.Name)
 				}
 				if n.issue() != "" {
 					detail = n.issue()
@@ -130,17 +131,22 @@ func (d *desktop) banner(c *ui.Context, g grid) {
 	})
 }
 
-func (d *desktop) isFavorite(id string) bool {
-	if d.catalog == nil {
-		return false
+func displayName(name string) string {
+	if prefix, short, ok := strings.Cut(name, "::"); ok && (prefix == "local" || len(prefix) == 36) {
+		return short
 	}
-	f := favorite{d.catalog.owner.profile, d.catalog.group.ID, id}
-	for _, item := range d.prefs.Favorites {
-		if item == f {
-			return true
+	return name
+}
+
+func selectedLeaf(current map[string]string, name string) string {
+	for range 64 {
+		next, group := current[name]
+		if !group {
+			return displayName(name)
 		}
+		name = next
 	}
-	return false
+	return ""
 }
 
 func (d *desktop) groups(m *ui.Menu) {
@@ -148,18 +154,36 @@ func (d *desktop) groups(m *ui.Menu) {
 	if cat == nil {
 		return
 	}
-	if m.Item("Favorites").Checked(d.favoritesOnly).Chosen() {
-		d.showGroup(cat.group.ID, true)
-		return
-	}
-	m.Separator()
 	groups := cat.groups
 	if d.browsing() {
 		groups = []group{cat.group}
 	}
+	current := make(map[string]string, len(groups))
 	for _, g := range groups {
-		if m.Item(g.Name).Checked(!d.favoritesOnly && cat.group.ID == g.ID).Chosen() {
-			d.showGroup(g.ID, false)
+		name := g.Current
+		if name == "" && g.Selected != nil {
+			name = g.Selected.Name
+		}
+		current[g.Name] = name
+	}
+	m.MaxWidth(460)
+	last := ""
+	for i, g := range groups {
+		prefix, _, _ := strings.Cut(g.Name, "::")
+		if g.Source == "" {
+			prefix = ""
+		}
+		if i == 0 || prefix != last {
+			if i != 0 {
+				m.Separator()
+			}
+			if g.Source != "" {
+				m.Item(g.Source).Disabled(true)
+			}
+			last = prefix
+		}
+		if m.Item(displayName(g.Name)).ID(g.ID).Trailing(selectedLeaf(current, g.Name)).Checked(cat.group.ID == g.ID).Chosen() {
+			d.showGroup(g.ID)
 			return
 		}
 	}
@@ -178,16 +202,9 @@ func (d *desktop) options(m *ui.Menu, n node) {
 	if d.catalog == nil || n.ID == "" || d.busy() {
 		return
 	}
-	m.Item(n.Name + " · " + n.kind()).Disabled(true)
+	m.Item(displayName(n.Name) + " · " + n.kind()).Disabled(true)
 	if d.status.online() && n.canTest() && m.Item("Test latency").Disabled(n.Probe == "in_flight").Chosen() {
 		d.probe(n.ID)
-	}
-	label := "Add favorite"
-	if d.isFavorite(n.ID) {
-		label = "Remove favorite"
-	}
-	if m.Item(label).Chosen() {
-		d.star(favorite{d.catalog.owner.profile, d.catalog.group.ID, n.ID})
 	}
 }
 
@@ -200,16 +217,13 @@ func (d *desktop) nodeGrid(c *ui.Context) {
 	row(c, 8).MarginX(18).Height(g.bar).Shrink(0).Children(func() {
 		name, count := "Proxy groups", "Loading…"
 		if d.catalog != nil {
-			name = d.catalog.group.Name
-			if d.favoritesOnly {
-				name = "Favorites"
-			}
+			name = displayName(d.catalog.group.Name)
 			count = strconv.Itoa(len(d.indices)) + " nodes"
 			if len(d.indices) == 1 {
 				count = "1 node"
 			}
 		}
-		row(c, 5).MaxWidthPercent(42).Height(30).Radius(7).Label(name).Menu(d.groups).Children(func() {
+		row(c, 5).MaxWidthPercent(42).Height(30).Radius(7).Label(name).PopoverMenuButton(d.groups).Children(func() {
 			line(c, name, 16, 650, p.ink).LetterSpacing(-.3).Shrink(1)
 			icon(c, "down", 14, p.secondary)
 		})
@@ -232,11 +246,7 @@ func (d *desktop) nodeGrid(c *ui.Context) {
 		ui.Box(c).Margin(0, 18, 8).Children(func() { d.messageBox(c, d.catalog.group.Kind+" chooses automatically.", true, nil, nil) })
 	}
 	if len(d.indices) == 0 {
-		if d.favoritesOnly {
-			d.empty(c, "nodes", "No favorites yet", "", func() { d.button(c, "All nodes", "", "", 0).OnClick(func() { d.showGroup(d.groupID, false) }) })
-		} else {
-			d.empty(c, "nodes", "No nodes in this group", "", nil)
-		}
+		d.empty(c, "nodes", "No nodes in this group", "", nil)
 		return
 	}
 	rows := (len(d.indices) + g.cols - 1) / g.cols
@@ -287,7 +297,7 @@ func (d *desktop) card(c *ui.Context, g grid, index int, n node) {
 		}
 		desc := n.kind()
 		if n.Source.Provider != "" {
-			desc += " · " + n.Source.Provider
+			desc += " · " + displayName(n.Source.Provider)
 		}
 		if n.issue() != "" {
 			desc += " · " + n.issue()
@@ -295,7 +305,7 @@ func (d *desktop) card(c *ui.Context, g grid, index int, n node) {
 		if n.Freshness == "stale" {
 			desc += " · Stale"
 		}
-		body := row(c, gap).Grow(1).Role(ui.RoleButton).Label(n.Name).Description(desc).AccessSelected(selected).Busy(changing).Disabled(disabled).DimDisabled(false).PaddingX(pad).Tooltip(n.Name + "\n" + desc)
+		body := row(c, gap).Grow(1).Role(ui.RoleButton).Label(n.Name).Description(desc).AccessSelected(selected).Busy(changing).Disabled(disabled).DimDisabled(false).PaddingX(pad).Tooltip(displayName(n.Name) + "\n" + desc)
 		if n.issue() != "" {
 			body.Opacity(.7)
 		}

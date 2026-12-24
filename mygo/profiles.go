@@ -14,9 +14,6 @@ type sheet struct {
 	title, op, draft, err string
 	width                 float32
 	profile               profile
-	old, position         string
-	count                 int
-	key                   scope
 	flow                  connection
 	log                   logLine
 }
@@ -32,12 +29,10 @@ func (d *desktop) dialog(c *ui.Context, s *sheet) {
 		case "profile_add":
 			d.addProfile(c, s)
 		case "profile_remove":
-			ui.Text(c, "Remove “"+s.profile.Name+"” and its saved node selections? Your local rules will be kept.").FontSize(14).FixedLineHeight(20).TextColor(p.secondary)
+			ui.Text(c, "Remove “"+s.profile.Name+"” and its nodes? This restarts the Core. Local references to this profile must be removed first.").FontSize(14).FixedLineHeight(20).TextColor(p.secondary)
 			d.actions(c, s, "Remove", false, true, func() { d.run(action{op: "profile_remove", profile: s.profile.ID}, func() { d.sheet = nil }) })
 		case "connection", "log":
 			d.detail(c, s)
-		default:
-			d.ruleEditor(c, s)
 		}
 	})
 	if panel.Dismissed() && (!d.busy() || s.op == "connection" || s.op == "log") {
@@ -149,9 +144,9 @@ func (d *desktop) profilePage(c *ui.Context) {
 				line(c, item.Name, 16, 610, p.ink).Shrink(1)
 				spacer(c)
 				if item.Active {
-					row(c, 4).Radius(12).PaddingX(10).Height(24).Background(tint(p.fast, 24)).Children(func() { icon(c, "check", 13, p.green); line(c, "Active", 12, 600, p.green) })
+					row(c, 4).Radius(12).PaddingX(10).Height(24).Background(tint(p.fast, 24)).Children(func() { icon(c, "check", 13, p.green); line(c, "Base", 12, 600, p.green) })
 				} else {
-					d.button(c, "Activate", "", "", small|off(d.busy())).OnClick(func() { d.run(action{op: "profile_use", profile: item.ID}, nil) })
+					d.button(c, "Use as base", "", "", small|off(d.busy())).OnClick(func() { d.run(action{op: "profile_use", profile: item.ID}, nil) })
 				}
 				hint := "Refresh " + item.Name
 				if d.pending.op == "profile_refresh" && d.pending.profile == item.ID {
