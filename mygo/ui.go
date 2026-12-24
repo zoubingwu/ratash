@@ -13,10 +13,6 @@ var white = ui.RGB(255, 255, 255)
 var glyphs = map[string]*ui.SVG{}
 
 func icon(c *ui.Context, name string, size float32, color ui.Color) ui.Element {
-	return ui.Icon(c, glyph(name)).Size(size, size).Shrink(0).TextColor(color)
-}
-
-func glyph(name string) *ui.SVG {
 	svg := glyphs[name]
 	if svg == nil {
 		weight := "1.85"
@@ -31,7 +27,7 @@ func glyph(name string) *ui.SVG {
 		svg = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="` + weight + `" stroke-linecap="round" stroke-linejoin="round" d="` + paths[name] + `"/></svg>`))
 		glyphs[name] = svg
 	}
-	return svg
+	return ui.Icon(c, svg).Size(size, size).Shrink(0).TextColor(color)
 }
 
 // Match the original desktop's UTF-16 limits without allocating a copy.

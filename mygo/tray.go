@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bytes"
-	"image/png"
 	"runtime"
 	"strconv"
 	"strings"
@@ -138,19 +136,6 @@ func (d *desktop) openTray() {
 	}()
 }
 
-var trayIcons = map[string]*mygo.MenuIcon{}
-
-func trayIcon(name string) *mygo.MenuIcon {
-	if icon := trayIcons[name]; icon != nil {
-		return icon
-	}
-	var b bytes.Buffer
-	_ = png.Encode(&b, glyph(name).Image(32, 32, nil))
-	icon, _ := mygo.NewMenuIcon(b.Bytes(), true)
-	trayIcons[name] = icon
-	return icon
-}
-
 func (d *desktop) trayItems(data *traySnapshot) []*menuItem {
 	s := d.status
 	sep := mygo.Separator
@@ -185,12 +170,12 @@ func (d *desktop) trayItems(data *traySnapshot) []*menuItem {
 	}
 	if s.configured() {
 		profile := item("Profile", "", func() { d.show(profiles) })
-		profile.Icon, profile.Badge = trayIcon("profiles"), s.Profile.Value.Name
+		profile.Badge = s.Profile.Value.Name
 		list = append(list, profile)
 	}
 	if data != nil {
 		key := s.key()
-		mode := &menuItem{Label: "Routing Mode", Icon: trayIcon("rules"), Disabled: d.busy()}
+		mode := &menuItem{Label: "Routing Mode", Disabled: d.busy()}
 		for _, name := range []string{"Rule", "Global", "Direct"} {
 			value := strings.ToLower(name)
 			m := item(name, "", func() {
@@ -210,22 +195,20 @@ func (d *desktop) trayItems(data *traySnapshot) []*menuItem {
 		}
 	} else if s.online() {
 		proxy := item("Proxy…", "", func() { d.show(proxies) })
-		proxy.Icon, proxy.Badge = trayIcon("nodes"), displayName(s.Node.Value.Name)
+		proxy.Badge = displayName(s.Node.Value.Name)
 		list = append(list, proxy)
 	}
 	if s.configured() {
 		list = append(list, sep())
 	}
 	open := item("Open Ratash", "", func() { d.show(d.tab) })
-	open.Icon = trayIcon("config")
 	prefs := item("Settings…", "", func() { d.show(settings) })
-	prefs.Icon = trayIcon("settings")
 	return append(list, open, prefs, sep(), &menuItem{Label: "Quit Ratash", Role: mygo.RoleQuit})
 }
 
 func (d *desktop) proxyMenu(data *traySnapshot) *menuItem {
 	s := d.status
-	proxy := &menuItem{Label: "Proxy", Icon: trayIcon("nodes"), Disabled: d.busy()}
+	proxy := &menuItem{Label: "Proxy", Disabled: d.busy()}
 	header := func(text string) *menuItem { return &menuItem{Label: text, Disabled: true} }
 	groups := map[string]*trayGroup{}
 	for i := range data.Groups {
