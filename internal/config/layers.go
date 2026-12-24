@@ -197,6 +197,24 @@ func (c *catalog) add(m doc, id string) (namespace, error) {
 	return ns, nil
 }
 
+func (ns namespace) resolver(raw any) any {
+	switch v := raw.(type) {
+	case []any:
+		for i, address := range v {
+			v[i] = ns.resolver(address)
+		}
+	case string:
+		url, fragment, found := strings.Cut(v, "#")
+		if found {
+			target, _, _ := strings.Cut(fragment, "&")
+			if mapped, ok := ns.targets[target]; ok {
+				return url + "#" + mapped + strings.TrimPrefix(fragment, target)
+			}
+		}
+	}
+	return raw
+}
+
 func (ns namespace) routing(m doc, id string) ([]string, error) {
 	rules, err := profileRules(m)
 	if err != nil {
@@ -228,17 +246,14 @@ func (ns namespace) routing(m doc, id string) ([]string, error) {
 	}
 	dns, _ := m["dns"].(doc)
 	for _, key := range []string{"nameserver", "fallback", "proxy-server-nameserver", "direct-nameserver"} {
-		list, _ := dns[key].([]any)
-		for i, item := range list {
-			address, _ := item.(string)
-			url, fragment, found := strings.Cut(address, "#")
-			if !found {
-				continue
-			}
-			target, _, _ := strings.Cut(fragment, "&")
-			if mapped, ok := ns.targets[target]; ok {
-				list[i] = url + "#" + mapped + strings.TrimPrefix(fragment, target)
-			}
+		if raw, ok := dns[key]; ok {
+			dns[key] = ns.resolver(raw)
+		}
+	}
+	for _, key := range []string{"nameserver-policy", "proxy-server-nameserver-policy"} {
+		policy, _ := dns[key].(doc)
+		for domain, raw := range policy {
+			policy[domain] = ns.resolver(raw)
 		}
 	}
 	return rules, nil

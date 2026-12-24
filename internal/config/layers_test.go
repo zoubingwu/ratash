@@ -16,7 +16,12 @@ func TestComposeLayeredSubscriptions(t *testing.T) {
 	const second = "7c9e6679-7425-40de-944b-e07fc1f90ae7"
 	raw := []byte(`mode: rule
 mixed-port: 7890
-dns: {nameserver: [1.1.1.1], ipv6: false}
+dns:
+  nameserver: [1.1.1.1]
+  ipv6: false
+  nameserver-policy:
+    "+.example.com": "https://1.1.1.1/dns-query#Manual"
+    "+.example.org": ["1.1.1.1#Tokyo&h3=true", "9.9.9.9#DIRECT"]
 proxies:
   - {name: Tokyo, type: socks5, server: 127.0.0.1, port: 1080, username: Manual, password: Tokyo}
 proxy-providers:
@@ -62,6 +67,12 @@ rules:
 	}
 	m, _ := parse(c.YAML)
 	dns := m["dns"].(doc)
+	policy := dns["nameserver-policy"].(doc)
+	list := policy["+.example.org"].([]any)
+	if policy["+.example.com"] != "https://1.1.1.1/dns-query#"+first+"::Manual" ||
+		list[0] != "1.1.1.1#"+first+"::Tokyo&h3=true" || list[1] != "9.9.9.9#DIRECT" {
+		t.Fatal(policy)
+	}
 	nodes, _ := records(m["proxies"])
 	if m["mode"] != "global" || m["mixed-port"] != 7890 || m["bind-address"] != "127.0.0.1" || dns["ipv6"] != false || dns["nameserver"].([]any)[0] != "9.9.9.9" || nodes[0]["password"] != "Tokyo" || nodes[2]["dialer-proxy"] != second+"::Manual" {
 		t.Fatal("layer or reference mismatch")
