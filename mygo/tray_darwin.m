@@ -47,7 +47,7 @@ int ratash_speed(const uint8_t *icon, int size, const uint8_t *up, const uint8_t
 - (instancetype)initWithItem:(NSMenuItem *)item {
     self = [super initWithFrame:NSMakeRect(0, 0, 264, 46)];
     if (!self) return nil;
-    const CGFloat labelX = 12;
+    const CGFloat labelX = 22;
     NSTextField *title = [NSTextField labelWithString:item.title];
     title.font = [NSFont menuFontOfSize:0];
     title.frame = NSMakeRect(labelX, 22, 180, 19);
@@ -77,7 +77,6 @@ uintptr_t ratash_watch_menu(void) {
             NSMenu *menu = note.object;
             NSMenuItem *item = menu.itemArray.firstObject;
             if (!menu.supermenu && [item.title isEqual:@"Ratash"] && item.toolTip && !item.view) {
-                menu.showsStateColumn = NO;
                 item.view = [[RatashConnectionRow alloc] initWithItem:item];
             }
         }];
