@@ -10,6 +10,7 @@ import (
 )
 
 type trayKey struct {
+	scope                                           scope
 	label, profile, node                            string
 	online, running, busy, ready, canRestart, issue bool
 	up, down                                        string
@@ -47,6 +48,7 @@ func (d *desktop) syncTray() {
 		}
 	}
 	key := trayKey{
+		scope: s.key(),
 		label: d.label(), profile: s.Profile.Value.Name, node: s.Node.Value.Name,
 		online: online, running: d.connected(), busy: d.busy(), issue: d.message != "",
 		ready: d.upgrade.phase == "ready", canRestart: d.canRestart(),
