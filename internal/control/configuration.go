@@ -51,3 +51,25 @@ func (s *Supervisor) importConfig(ctx context.Context, in input, st *state.State
 	}
 	return s.preview(ctx, in, &pendingChange{next: next, config: cfg, result: result}, maps.Clone(result))
 }
+
+func (s *Supervisor) routingMode(ctx context.Context, in input, st *state.State) (object, *failure) {
+	if in.expected == nil || st.Active() == nil {
+		return nil, stale()
+	}
+	if st.Mode != in.mode {
+		next := st.Clone()
+		local, err := config.WithMode(st.Local, in.mode)
+		if err != nil || len(local) > state.MaxLocal {
+			return nil, fail("operation_unavailable", "Could not update the local routing mode")
+		}
+		next.Local = local
+		cfg, err := s.compile(ctx, next)
+		if err != nil {
+			return nil, configError(err)
+		}
+		if _, f := s.transact(ctx, next, cfg); f != nil {
+			return nil, f
+		}
+	}
+	return output("routing_mode", object{"mode": in.mode}), nil
+}

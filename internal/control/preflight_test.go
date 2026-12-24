@@ -432,3 +432,33 @@ func TestLocalConfigurationPreflight(t *testing.T) {
 		t.Fatal("removed subscription retained", err)
 	}
 }
+
+func TestDesktopRoutingMode(t *testing.T) {
+	f := cliSession(t)
+	f.apply("profile", "add", f.url)
+	socket := filepath.Join(f.app.root, "supervisor.sock")
+	call := func(op string, args object) object {
+		t.Helper()
+		reply, err := ipc.Call(t.Context(), socket, op, args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reply
+	}
+	before := f.app.current()
+	change := object{"mode": "global", "expected_generation": before.Generation}
+	if result := call("routing_mode", change); result["error"] != nil {
+		t.Fatal(result)
+	}
+	after := f.app.current()
+	if after.Generation != before.Generation+1 || after.Mode != "global" || after.RulesRevision != before.RulesRevision {
+		t.Fatal("mode did not commit independently of the rules")
+	}
+	if result := call("routing_mode", change); result["error"] == nil {
+		t.Fatal("accepted a stale menu action")
+	}
+	snapshot := call("tray_snapshot", nil)["data"].(object)["data"].(object)
+	if snapshot["mode"] != "global" || snapshot["runtime_generation"] != json.Number("2") {
+		t.Fatal(snapshot)
+	}
+}

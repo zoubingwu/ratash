@@ -86,9 +86,7 @@ func (d *desktop) run(a action, done func()) {
 
 func (d *desktop) selectNode(g group, n node, generation uint64) {
 	key := d.status.key()
-	entry := recent{recentKey{key.profile, g.ID, n.ID}, g.Name, n.Name}
 	d.run(action{op: "proxy_select", generation: generation, group: g.ID, node: n.ID}, func() {
-		d.remember(entry)
 		if c := d.catalog; c != nil && c.owner == key && c.group.ID == g.ID {
 			for i := range c.nodes {
 				if c.nodes[i].ID == n.ID {

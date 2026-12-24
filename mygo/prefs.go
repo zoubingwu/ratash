@@ -8,27 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 )
 
-type recentKey struct {
-	Profile string `json:"profile"`
-	GroupID string `json:"groupId"`
-	ID      string `json:"id"`
-}
-
-type recent struct {
-	recentKey
-	Group string `json:"group"`
-	Name  string `json:"name"`
-}
-
 type preferences struct {
-	MenuBar    bool     `json:"menuBarIcon"`
-	Speed      bool     `json:"speed"`
-	Traffic    bool     `json:"traffic"`
-	Appearance string   `json:"appearance"`
-	Recent     []recent `json:"recent"`
+	MenuBar    bool   `json:"menuBarIcon"`
+	Speed      bool   `json:"speed"`
+	Traffic    bool   `json:"traffic"`
+	Appearance string `json:"appearance"`
 }
 
 func defaults() preferences { return preferences{MenuBar: true, Traffic: true, Appearance: "system"} }
@@ -114,7 +100,6 @@ func loadPrefs(path string) (preferences, error) {
 	if runtime.GOOS != "darwin" {
 		p.MenuBar = true
 	}
-	p.Recent = slices.Clip(p.Recent[:min(24, len(p.Recent))])
 	return p, nil
 }
 
@@ -140,26 +125,14 @@ func savePrefs(path string, p preferences) error {
 }
 
 func (d *desktop) save() {
-	d.prefsVersion++
 	d.syncTray()
 	if d.saves == nil {
 		return
 	}
-	// A single writer coalesces pending preferences. The slices are immutable.
+	// A single writer coalesces pending preferences.
 	select {
 	case <-d.saves:
 	default:
 	}
 	d.saves <- d.prefs
-}
-
-func (d *desktop) remember(entry recent) {
-	rows := []recent{entry}
-	for _, r := range d.prefs.Recent {
-		if r.recentKey != entry.recentKey && len(rows) < 24 {
-			rows = append(rows, r)
-		}
-	}
-	d.prefs.Recent = rows
-	d.save()
 }
