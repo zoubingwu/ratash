@@ -112,7 +112,7 @@ if [ "${RATASH_TEST_ALLOW_CUSTOM_GEODATA_MANIFEST:-0}" = '1' ]; then
         exit 1
     fi
 else
-    bundled_geodata_manifest="$project_root/fixtures/mihomo/v1.19.28/geodata-manifest.json"
+    bundled_geodata_manifest="$project_root/fixtures/mihomo/v1.19.35/geodata-manifest.json"
     bundled_manifest_sha256=$(/usr/bin/shasum -a 256 "$bundled_geodata_manifest" | /usr/bin/awk '{print $1}')
     supplied_manifest_sha256=$(/usr/bin/shasum -a 256 "$geodata_manifest" | /usr/bin/awk '{print $1}')
     [ "$supplied_manifest_sha256" = "$bundled_manifest_sha256" ] || {
@@ -134,7 +134,7 @@ manifest_value() {
     echo 'Geo data manifest schema is unsupported.' >&2
     exit 1
 }
-[ "$(manifest_value '.core_version')" = 'v1.19.28' ] || {
+[ "$(manifest_value '.core_version')" = 'v1.19.35' ] || {
     echo 'Geo data manifest Core version does not match the bundled Mihomo version.' >&2
     exit 1
 }

@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	pinned "github.com/zoubingwu/ratash/fixtures/mihomo/v1.19.28"
+	pinned "github.com/zoubingwu/ratash/fixtures/mihomo/v1.19.35"
 	"github.com/zoubingwu/ratash/internal/config"
 )
 

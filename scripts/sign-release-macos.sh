@@ -68,7 +68,7 @@ installer=$(identity Installer)
     --mihomo "$inputs/mihomo" --mihomo-sha256 "$(shasum -a 256 "$inputs/mihomo" | awk '{print $1}')" \
     --mihomo-license "$inputs/Mihomo-GPL-3.0.txt" \
     --geodata-directory "$inputs/geodata" \
-    --geodata-manifest fixtures/mihomo/v1.19.28/geodata-manifest.json \
+    --geodata-manifest fixtures/mihomo/v1.19.35/geodata-manifest.json \
     --geodata-license "$inputs/MetaCubeX-meta-rules-dat-GPL-3.0.txt" \
     --application-identity "$application" --installer-identity "$installer" --output "$RUNNER_TEMP/submission"
 LC_ALL=C pkgutil --check-signature "$RUNNER_TEMP/submission/ratash-$VERSION-$target.pkg" |

@@ -31,9 +31,9 @@ if ((Get-Item "$out\desktop\Ratash.exe").VersionInfo.ProductVersion -ne $version
     throw 'The desktop version does not match the release.'
 }
 
-$core = 'v1.19.28'
+$core = 'v1.19.35'
 $file = "mihomo-windows-amd64-compatible-$core.zip"
-Get-PinnedFile "https://github.com/MetaCubeX/mihomo/releases/download/$core/$file" "$tools\$file" '6d8a079d01b3631e73e56b7b42a067afc14f9e3ad99f2880d38bb141cf8fcbe7'
+Get-PinnedFile "https://github.com/MetaCubeX/mihomo/releases/download/$core/$file" "$tools\$file" 'ef7dd4dfd66a3c0f89325b6a69a946ca0962f5419c2e35df70d64647cde5dc6a'
 Expand-Archive -LiteralPath "$tools\$file" -DestinationPath "$work\core"
 $binary = @(Get-ChildItem "$work\core" -Filter '*.exe' -File -Recurse)
 if ($binary.Count -ne 1) { throw 'Unexpected Mihomo archive.' }

@@ -78,7 +78,7 @@ func (c *Client) Ready(ctx context.Context) error {
 	if err := c.request(ctx, "/version", nil, &v); err != nil {
 		return err
 	}
-	if !v.Meta || strings.TrimPrefix(v.Version, "v") != "1.19.28" {
+	if !v.Meta || strings.TrimPrefix(v.Version, "v") != "1.19.35" {
 		return errInvalid
 	}
 	return nil

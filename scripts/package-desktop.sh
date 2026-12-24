@@ -4,19 +4,19 @@ set -euo pipefail
 umask 022
 cd "$(dirname "$0")/.."
 version=$(cat VERSION)
-core_version=v1.19.28
+core_version=v1.19.35
 manifest="fixtures/mihomo/$core_version/geodata-manifest.json"
 case "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" in
     linux/amd64)
         arch=amd64
         target=x86_64-unknown-linux-gnu
         core_file="mihomo-linux-amd64-compatible-$core_version.gz"
-        core_hash=70d01cfb8cb7bf7a92fd1af16cb4b9553d90bb4eecde3b5c4849103e27c80ddb ;;
+        core_hash=798912cbd19709af3851cfa774870c60750f6475d78dbf3379b56c68cd81ed6f ;;
     linux/arm64)
         arch=arm64
         target=aarch64-unknown-linux-gnu
         core_file="mihomo-linux-arm64-$core_version.gz"
-        core_hash=2474450cd1c41dfa53036a54a4e85579f493d3af524d86c3d4b8e2b240b56cd2 ;;
+        core_hash=c905e5b269be631c0b0335ea23e26693d168f01ffc6bedcd818f6e7fa86fcf94 ;;
     *) echo "Use an x86-64 or arm64 Linux host." >&2; exit 2 ;;
 esac
 mkdir -p target/tools dist

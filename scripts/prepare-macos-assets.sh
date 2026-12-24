@@ -24,10 +24,10 @@ actual=$(/usr/bin/shasum -a 256 "$work_dir/mihomo.gz" | /usr/bin/awk '{print $1}
 /bin/chmod 0755 "$work_dir/mihomo"
 
 curl --fail --silent --show-error --retry 3 --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
-    'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.28/LICENSE' \
+    'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.35/LICENSE' \
     --output "$work_dir/Mihomo-GPL-3.0.txt"
 
-geodata_manifest="$project_root/fixtures/mihomo/v1.19.28/geodata-manifest.json"
+geodata_manifest="$project_root/fixtures/mihomo/v1.19.35/geodata-manifest.json"
 geodata_directory="$work_dir/geodata"
 /bin/mkdir -p "$geodata_directory"
 [ "$(jq -r '.assets | length' "$geodata_manifest")" = '4' ] || {

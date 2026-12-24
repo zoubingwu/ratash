@@ -99,7 +99,7 @@ func fixture(t *testing.T) (*fixtureRuntime, string) {
 				}
 				path = "/log"
 			}
-			data, e := os.ReadFile("../../fixtures/mihomo/v1.19.28" + path + ".json")
+			data, e := os.ReadFile("../../fixtures/mihomo/v1.19.35" + path + ".json")
 			if e != nil {
 				t.Error(e)
 				return
@@ -120,7 +120,7 @@ func fixture(t *testing.T) (*fixtureRuntime, string) {
 			if path == "/providers/proxies" {
 				path = "/providers"
 			}
-			b, err := os.ReadFile("../../fixtures/mihomo/v1.19.28" + path + ".json")
+			b, err := os.ReadFile("../../fixtures/mihomo/v1.19.35" + path + ".json")
 			if err != nil {
 				t.Error(err)
 				return

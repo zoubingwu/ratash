@@ -374,17 +374,17 @@ jobs:
       - name: Attach installer and release contracts
         run: |
           cp install.sh fixtures/release/product-contract-v1.json packaging/macos/package-contract-v1.json dist/
-          cp fixtures/mihomo/v1.19.28/geodata-manifest.json dist/
+          cp fixtures/mihomo/v1.19.35/geodata-manifest.json dist/
       - name: Publish the corresponding GPL sources
         shell: bash
         run: |
           set -euo pipefail
           curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
-            'https://github.com/MetaCubeX/mihomo/archive/refs/tags/v1.19.28.tar.gz' \
-            --output 'dist/mihomo-v1.19.28-source.tar.gz'
+            'https://github.com/MetaCubeX/mihomo/archive/refs/tags/v1.19.35.tar.gz' \
+            --output 'dist/mihomo-v1.19.35-source.tar.gz'
           (
             cd dist
-            sha256sum mihomo-v1.19.28-source.tar.gz >mihomo-v1.19.28-source.tar.gz.sha256
+            sha256sum mihomo-v1.19.35-source.tar.gz >mihomo-v1.19.35-source.tar.gz.sha256
           )
           geodata_source_commit=$(jq -r '.source_commit' dist/geodata-manifest.json)
           curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 \

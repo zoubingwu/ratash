@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "core_version": "v1.19.28",
+  "core_version": "v1.19.35",
   "repository": "https://github.com/MetaCubeX/meta-rules-dat",
   "asset_commit": "1567448176a3b6b56661a93b96d1e1c4c10bf2f9",
   "source_commit": "4178770badecb1b349fbcd62c737e0d7a2079729",

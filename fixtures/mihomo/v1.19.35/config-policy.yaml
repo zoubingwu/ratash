@@ -1,5 +1,5 @@
 policy-version: 1
-core-version: v1.19.28
+core-version: v1.19.35
 additional-fields: core-passthrough
 top-level:
   allow-lan: { kind: managed-replace }
