@@ -254,8 +254,10 @@ uninstall_ratash() {
     require_desktop_closed
     progress 'Requesting administrator access...'
     acquire_privileges
-    progress 'Stopping the service...'
-    "$ratash_binary" stop --json >/dev/null
+    if [ -x "$ratash_binary" ]; then
+        progress 'Stopping the service...'
+        "$ratash_binary" stop --json >/dev/null
+    fi
     progress 'Removing the application...'
     run_uninstaller >/dev/null
     echo 'Ratash was removed. Your Profiles and rules were preserved.'
