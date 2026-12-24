@@ -1,4 +1,4 @@
-// Package state owns V1 immutable snapshots and the single commit pointer.
+// Package state owns private configuration files and the single commit pointer.
 // The Supervisor serializes all writes, including refresh completion and selection.
 package state
 
@@ -32,6 +32,7 @@ type Failure struct {
 	Message string `json:"safe_message"`
 }
 type Profile struct {
+	pending    []byte
 	Usage      *Usage      `json:"usage,omitempty"`
 	ID         string      `json:"id"`
 	Name       string      `json:"name"`
@@ -46,8 +47,8 @@ type Profile struct {
 
 func (p *Profile) Choose(group, id string) {
 	for i, s := range p.Selections {
-		if s.Group == group {
-			p.Selections[i].ID = id
+		if s.Group == group || p.ID+"::"+s.Group == group {
+			p.Selections[i] = Selection{group, id}
 			return
 		}
 	}
@@ -73,7 +74,10 @@ type ruleDocument struct {
 }
 
 type State struct {
-	Overrides      *RuleOverrides `json:"-"`
+	Mode           string         `json:"routing_mode,omitempty"`
+	Overrides      *RuleOverrides `json:"overrides,omitempty"`
+	Local          []byte         `json:"-"`
+	LocalID        string         `json:"local_configuration,omitempty"`
 	Schema         int            `json:"schema_version"`
 	ActiveID       string         `json:"active_profile_id"`
 	ActiveRevision uint64         `json:"active_revision"`
@@ -82,7 +86,7 @@ type State struct {
 	ConfigID       string         `json:"effective_configuration"`
 	Generation     uint64         `json:"runtime_generation"`
 	Profiles       []Profile      `json:"profiles"`
-	Rules          []string       `json:"-"`
+	Rules          []string       `json:"rules,omitempty"`
 	Config         []byte         `json:"-"`
 }
 
@@ -130,20 +134,24 @@ type bundle struct {
 	Generation    uint64 `json:"runtime_generation"`
 }
 type manifest struct {
+	Version  int     `json:"version,omitempty"`
 	Current  string  `json:"current"`
 	Previous *string `json:"previous"`
 }
 type journal struct {
-	Candidate string  `json:"candidate"`
-	Previous  *string `json:"previous"`
+	Generation uint64  `json:"generation,omitempty"`
+	Candidate  string  `json:"candidate"`
+	Previous   *string `json:"previous"`
 }
 type Store struct {
-	dir     string
-	current string
+	dir               string
+	current           string
+	legacy            bool
+	configID, localID string
 }
 
 func Open(dir string) (*Store, error) {
-	for _, d := range []string{dir, filepath.Join(dir, "objects"), filepath.Join(dir, "transactions")} {
+	for _, d := range []string{dir, filepath.Join(dir, "subscriptions"), filepath.Join(dir, "runtime")} {
 		if e := os.MkdirAll(d, 0700); e != nil {
 			return nil, e
 		}
@@ -185,13 +193,49 @@ func (s *Store) get(kind, id string, max int64) ([]byte, error) {
 	if !valid(id) {
 		return nil, ErrCorrupt
 	}
-	b, e := read(filepath.Join(s.dir, kind, id), max)
-	if e != nil || digest(b) != id {
+	dir := filepath.Join(s.dir, kind)
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return nil, ErrCorrupt
+	}
+	return checked(filepath.Join(dir, id), id, max)
+}
+func checked(path, id string, limit int64) ([]byte, error) {
+	b, err := read(path, limit)
+	if err != nil || digest(b) != id {
 		return nil, ErrCorrupt
 	}
 	return b, nil
 }
-func (s *Store) Snapshot(p *Profile) ([]byte, error) { return s.get("objects", p.Snapshot, 16<<20) }
+
+func validProfile(id string) bool {
+	u, err := uuid.Parse(id)
+	return err == nil && u.String() == id
+}
+
+func (p *Profile) SetSnapshot(raw []byte) error {
+	if len(raw) == 0 || len(raw) > 16<<20 {
+		return ErrCorrupt
+	}
+	id := digest(raw)
+	if id != p.Snapshot {
+		p.Snapshot, p.pending = id, raw
+	}
+	return nil
+}
+
+func (s *Store) Snapshot(p *Profile) ([]byte, error) {
+	if !validProfile(p.ID) {
+		return nil, ErrCorrupt
+	}
+	if p.pending != nil {
+		return p.pending, nil
+	}
+	if s.legacy {
+		return s.get("objects", p.Snapshot, 16<<20)
+	}
+	return checked(filepath.Join(s.dir, "subscriptions", p.ID+".yaml"), p.Snapshot, 16<<20)
+}
+
 func syncDir(d string) error {
 	if runtime.GOOS == "windows" {
 		return nil
@@ -224,23 +268,6 @@ func Atomic(path string, b []byte) error {
 	}
 	return syncDir(dir)
 }
-func (s *Store) put(kind string, b []byte) (string, error) {
-	id := digest(b)
-	file := filepath.Join(s.dir, kind, id)
-	if _, e := os.Lstat(file); e == nil {
-		_, e = s.get(kind, id, int64(len(b)))
-		return id, e
-	} else if !os.IsNotExist(e) {
-		return "", e
-	}
-	return id, Atomic(file, b)
-}
-func (s *Store) SaveSnapshot(b []byte) (string, error) {
-	if len(b) == 0 || len(b) > 16<<20 {
-		return "", ErrCorrupt
-	}
-	return s.put("objects", b)
-}
 func decode(b []byte, v any) error {
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
@@ -260,7 +287,7 @@ func (s *Store) pointer() (manifest, error) {
 	}
 	return m, nil
 }
-func (s *Store) load(id string) (*State, error) {
+func (s *Store) legacyState(id string) (*State, error) {
 	b, e := s.get("transactions", id, 4096)
 	var t bundle
 	if e != nil || decode(b, &t) != nil || t.Schema != 1 {
@@ -271,21 +298,8 @@ func (s *Store) load(id string) (*State, error) {
 	if e != nil || decode(b, &st) != nil || st.Schema != 1 || st.ActiveRevision == 0 || st.Generation == 0 || st.RulesRevision == 0 || len(st.Profiles) > 1000 || st.ActiveID != t.Active || st.Generation != t.Generation || st.ConfigID != t.Config || st.RulesID != t.Rules || st.RulesRevision != t.RulesRevision {
 		return nil, ErrCorrupt
 	}
-	ids := make(map[string]bool)
-	for i := range st.Profiles {
-		p := &st.Profiles[i]
-		if _, err := uuid.Parse(p.ID); err != nil || ids[p.ID] || !ValidURL(p.URL) || p.Revision == 0 || p.Name == "" || strings.IndexFunc(p.Name, unicode.IsControl) >= 0 || len(p.Selections) > 10000 {
-			return nil, ErrCorrupt
-		}
-		ids[p.ID] = true
-		for _, sel := range p.Selections {
-			if !strings.HasPrefix(sel.ID, "node_v1_") || !valid(strings.TrimPrefix(sel.ID, "node_v1_")) {
-				return nil, ErrCorrupt
-			}
-		}
-		if _, err := s.Snapshot(p); err != nil {
-			return nil, ErrCorrupt
-		}
+	if err := s.validate(&st); err != nil {
+		return nil, err
 	}
 	if p := st.Active(); p == nil || p.ID != st.ActiveID || p.Snapshot != t.Snapshot || p.Revision != t.Revision {
 		return nil, ErrCorrupt
@@ -305,17 +319,66 @@ func (s *Store) load(id string) (*State, error) {
 	return &st, e
 }
 
-// Load follows the committed pointer, even when a candidate was prepared.
+func (s *Store) validate(st *State) error {
+	if st.ActiveRevision == 0 || st.Generation == 0 || st.RulesRevision == 0 || len(st.Profiles) > 1000 || st.Active() == nil || st.Active().ID != st.ActiveID || len(st.Rules) > 20000 || st.Overrides != nil && len(st.Overrides.Edits) > MaxRuleEdits {
+		return ErrCorrupt
+	}
+	ids := make(map[string]bool)
+	for i := range st.Profiles {
+		p := &st.Profiles[i]
+		if !validProfile(p.ID) || ids[p.ID] || !ValidURL(p.URL) || p.Revision == 0 || p.Name == "" || strings.IndexFunc(p.Name, unicode.IsControl) >= 0 || len(p.Selections) > 10000 {
+			return ErrCorrupt
+		}
+		ids[p.ID] = true
+		for _, sel := range p.Selections {
+			if !strings.HasPrefix(sel.ID, "node_v1_") || !valid(strings.TrimPrefix(sel.ID, "node_v1_")) {
+				return ErrCorrupt
+			}
+		}
+		if _, err := s.Snapshot(p); err != nil {
+			return ErrCorrupt
+		}
+	}
+
+	return nil
+}
+
+// A V1 store stays intact until the first successful apply of the new layout.
 func (s *Store) Load() (*State, error) {
-	m, e := s.pointer()
-	if e != nil {
-		return nil, e
+	m, err := s.pointer()
+	if err != nil {
+		return nil, err
 	}
 	s.current = m.Current
-	if s.current == "" {
+	s.legacy = m.Current != "" && m.Version == 0
+	if m.Current == "" {
 		return &State{Schema: 1, Profiles: []Profile{}, Rules: []string{}}, nil
 	}
-	return s.load(s.current)
+	if s.legacy {
+		return s.legacyState(m.Current)
+	}
+	if m.Version != 2 {
+		return nil, ErrCorrupt
+	}
+	if err = s.finish(); err != nil {
+		return nil, err
+	}
+	b, err := checked(filepath.Join(s.dir, "state.json"), m.Current, 64<<20)
+	var st State
+	if err != nil || decode(b, &st) != nil || st.Schema != 1 || s.validate(&st) != nil {
+		return nil, ErrCorrupt
+	}
+	st.Config, err = checked(filepath.Join(s.dir, "effective.yaml"), st.ConfigID, 64<<20)
+	if err != nil {
+		return nil, err
+	}
+	st.Local, err = checked(filepath.Join(s.dir, "local.yaml"), st.LocalID, MaxLocal)
+	if err != nil {
+		return nil, err
+	}
+	s.configID, s.localID = st.ConfigID, st.LocalID
+	s.prune(&st)
+	return &st, nil
 }
 
 // Recover accounts for an interrupted generation before replacing the old
@@ -323,7 +386,7 @@ func (s *Store) Load() (*State, error) {
 func (s *Store) Recover(generation uint64) (uint64, error) {
 	b, err := read(filepath.Join(s.dir, "prepared.json"), 1024)
 	if os.IsNotExist(err) {
-		return generation, nil
+		return generation, os.RemoveAll(s.staging())
 	}
 	var j journal
 	if err != nil || decode(b, &j) != nil || !valid(j.Candidate) {
@@ -331,6 +394,9 @@ func (s *Store) Recover(generation uint64) (uint64, error) {
 	}
 	if s.current != j.Candidate && ((j.Previous == nil && s.current != "") || (j.Previous != nil && *j.Previous != s.current)) {
 		return 0, ErrCorrupt
+	}
+	if j.Generation != 0 {
+		return max(generation, j.Generation), s.Clear()
 	}
 	raw, err := s.get("transactions", j.Candidate, 4096)
 	var t bundle
@@ -340,6 +406,12 @@ func (s *Store) Recover(generation uint64) (uint64, error) {
 	return max(generation, t.Generation), s.Clear()
 }
 func (s *Store) Clear() error {
+	if err := s.finish(); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(s.staging()); err != nil {
+		return err
+	}
 	e := os.Remove(filepath.Join(s.dir, "prepared.json"))
 	if os.IsNotExist(e) {
 		return nil
@@ -367,116 +439,237 @@ func (s *State) MigrateRules(overrides *RuleOverrides) {
 	}
 }
 
+func (s *Store) staging() string { return filepath.Join(s.dir, "runtime", "pending") }
+
 func (s *Store) Prepare(st *State) (string, error) {
-	p := st.Active()
-	if p == nil || len(st.Config) == 0 || len(st.Config) > 64<<20 || len(st.Profiles) > 1000 || len(st.Rules) > 20000 {
+	if st.Active() == nil || len(st.Config) == 0 || len(st.Config) > 64<<20 || len(st.Local) > MaxLocal || len(st.Profiles) > 1000 || len(st.Rules) > 20000 {
 		return "", ErrCorrupt
 	}
-	if _, e := os.Lstat(filepath.Join(s.dir, "prepared.json")); !os.IsNotExist(e) {
+	if _, err := os.Lstat(filepath.Join(s.dir, "prepared.json")); !os.IsNotExist(err) {
 		return "", ErrCorrupt
 	}
-	rules, e := (ruleDocument{st.Rules, st.Overrides}).encode()
-	if e != nil {
+	dir := s.staging()
+	if err := os.RemoveAll(dir); err != nil {
+		return "", err
+	}
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return "", err
+	}
+	stage := func(name string, b []byte) error { return Atomic(filepath.Join(dir, name), b) }
+	for i := range st.Profiles {
+		p := &st.Profiles[i]
+		if !validProfile(p.ID) {
+			return "", ErrCorrupt
+		}
+		if s.legacy || p.pending != nil {
+			raw, err := s.Snapshot(p)
+			if err != nil || digest(raw) != p.Snapshot {
+				return "", ErrCorrupt
+			}
+			if err = stage(p.ID+".yaml", raw); err != nil {
+				return "", err
+			}
+			p.pending = nil
+		}
+	}
+	if len(st.Local) == 0 {
+		st.Local = []byte("{}")
+	}
+	st.LocalID = digest(st.Local)
+	if st.LocalID != s.localID {
+		if err := stage("local.yaml", st.Local); err != nil {
+			return "", err
+		}
+	}
+	rules, err := (ruleDocument{st.Rules, st.Overrides}).encode()
+	if err != nil {
+		return "", err
+	}
+	st.RulesID = digest(rules)
+	st.ConfigID = digest(st.Config)
+	if st.ConfigID != s.configID {
+		if s.configID != "" {
+			previous, err := checked(filepath.Join(s.dir, "effective.yaml"), s.configID, 64<<20)
+			if err != nil {
+				return "", err
+			}
+			if err = stage("previous.yaml", previous); err != nil {
+				return "", err
+			}
+		}
+		if err := stage("candidate.yaml", st.Config); err != nil {
+			return "", err
+		}
+	}
+	b, err := json.Marshal(st)
+	if err != nil || len(b) > 64<<20 {
 		return "", ErrCorrupt
 	}
-	if st.RulesID, e = s.put("objects", rules); e != nil {
-		return "", e
+	if err = stage("state.json", b); err != nil {
+		return "", err
 	}
-	if st.ConfigID, e = s.put("objects", st.Config); e != nil {
-		return "", e
+	if err = syncDir(filepath.Dir(dir)); err != nil {
+		return "", err
 	}
-	b, e := json.Marshal(st)
-	if e != nil || len(b) > 16<<20 {
-		return "", ErrCorrupt
-	}
-	obj, e := s.put("objects", b)
-	if e != nil {
-		return "", e
-	}
-	t := bundle{1, obj, p.Snapshot, st.RulesID, st.ConfigID, p.Revision, st.RulesRevision, p.ID, st.Generation}
-	b, e = json.Marshal(t)
-	if e != nil {
-		return "", e
-	}
-	id, e := s.put("transactions", b)
-	if e != nil {
-		return "", e
-	}
-	j := journal{Candidate: id}
+	id := digest(b)
+	j := journal{Candidate: id, Generation: st.Generation}
 	if s.current != "" {
 		j.Previous = &s.current
 	}
 	b, _ = json.Marshal(j)
 	return id, Atomic(filepath.Join(s.dir, "prepared.json"), b)
 }
+
 func (s *Store) Commit(id string) error {
 	var j journal
-	b, e := read(filepath.Join(s.dir, "prepared.json"), 1024)
-	if e != nil || decode(b, &j) != nil || j.Candidate != id || !valid(id) {
+	b, err := read(filepath.Join(s.dir, "prepared.json"), 1024)
+	if err != nil || decode(b, &j) != nil || j.Candidate != id || !valid(id) || j.Generation == 0 {
 		return ErrCorrupt
 	}
-	old, e := s.pointer()
-	if e != nil || old.Current != s.current || j.Previous == nil && s.current != "" || j.Previous != nil && *j.Previous != s.current {
+	old, err := s.pointer()
+	if err != nil || old.Current != s.current || j.Previous == nil && s.current != "" || j.Previous != nil && *j.Previous != s.current {
 		return ErrCorrupt
 	}
-	b, _ = json.Marshal(manifest{id, j.Previous})
-	if e = Atomic(filepath.Join(s.dir, "manifest.json"), b); e != nil {
-		// Rename can succeed even if the following directory sync fails.
-		if m, err := s.pointer(); err != nil || m.Current != id {
-			return e
+	b, _ = json.Marshal(manifest{Version: 2, Current: id})
+	if err = Atomic(filepath.Join(s.dir, "manifest.json"), b); err != nil {
+		if m, e := s.pointer(); e != nil || m.Current != id || m.Version != 2 {
+			return err
 		}
 	}
-	s.current = id
+	s.current, s.legacy = id, false
+	// The manifest is the commit point. Clear and Load retry interrupted renames.
 	return nil
 }
-func (s *Store) Prune() {
-	m, e := s.pointer()
-	if e != nil {
-		return
+
+// Only promote files covered by the committed journal. Each rename is
+// idempotent on recovery, with state.json always installed last.
+func (s *Store) finish() error {
+	raw, err := read(filepath.Join(s.dir, "prepared.json"), 1024)
+	if os.IsNotExist(err) {
+		return nil
 	}
-	if _, e = os.Lstat(filepath.Join(s.dir, "prepared.json")); !os.IsNotExist(e) {
-		return
+	var j journal
+	if err != nil || decode(raw, &j) != nil {
+		return ErrCorrupt
 	}
-	keep := map[string]bool{}
-	for _, id := range []*string{&m.Current, m.Previous} {
-		if id == nil || *id == "" {
+	if j.Generation == 0 || j.Candidate != s.current {
+		return nil
+	}
+	dir := s.staging()
+	if info, err := os.Lstat(dir); os.IsNotExist(err) {
+		return nil
+	} else if err != nil || !info.IsDir() {
+		return ErrCorrupt
+	}
+	b, err := read(filepath.Join(dir, "state.json"), 64<<20)
+	if os.IsNotExist(err) {
+		b, err = read(filepath.Join(s.dir, "state.json"), 64<<20)
+	}
+	var st State
+	if err != nil || digest(b) != s.current || decode(b, &st) != nil {
+		return ErrCorrupt
+	}
+	move := func(name, dest, id string, limit int64) error {
+		path := filepath.Join(dir, name)
+		if _, err := os.Lstat(path); os.IsNotExist(err) {
+			return nil
+		}
+		if _, err := checked(path, id, limit); err != nil {
+			return err
+		}
+		return os.Rename(path, filepath.Join(s.dir, dest))
+	}
+	for _, p := range st.Profiles {
+		if !validProfile(p.ID) {
+			return ErrCorrupt
+		}
+		name := p.ID + ".yaml"
+		if err = move(name, filepath.Join("subscriptions", name), p.Snapshot, 16<<20); err != nil {
+			return err
+		}
+	}
+	if err = syncDir(filepath.Join(s.dir, "subscriptions")); err != nil {
+		return err
+	}
+	if err = move("local.yaml", "local.yaml", st.LocalID, MaxLocal); err != nil {
+		return err
+	}
+	prev := filepath.Join(dir, "previous.yaml")
+	if _, err = os.Lstat(prev); err == nil {
+		if err = os.Rename(prev, filepath.Join(s.dir, "runtime", "previous.yaml")); err != nil {
+			return err
+		}
+	}
+	if err = move("candidate.yaml", "effective.yaml", st.ConfigID, 64<<20); err != nil {
+		return err
+	}
+	if err = move("state.json", "state.json", s.current, 64<<20); err != nil {
+		return err
+	}
+	if err = syncDir(filepath.Join(s.dir, "runtime")); err != nil {
+		return err
+	}
+	if err = syncDir(s.dir); err != nil {
+		return err
+	}
+	s.configID, s.localID = st.ConfigID, st.LocalID
+	s.prune(&st)
+	return nil
+}
+
+func (s *Store) prune(st *State) {
+	live := map[string]bool{}
+	for _, p := range st.Profiles {
+		live[p.ID] = true
+	}
+	for _, name := range []string{"subscriptions", "objects", "transactions"} {
+		dir := filepath.Join(s.dir, name)
+		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
 			continue
 		}
-		b, e := s.get("transactions", *id, 4096)
-		var t bundle
-		if e != nil || decode(b, &t) != nil || t.Schema != 1 {
-			return
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
 		}
-		b, e = s.get("objects", t.State, 16<<20)
-		var st State
-		if e != nil || decode(b, &st) != nil || st.Schema != 1 {
-			return
+		for _, entry := range entries {
+			file := entry.Name()
+			id, sub := strings.CutSuffix(file, ".yaml")
+			removed := name == "subscriptions" && sub && validProfile(id) && !live[id]
+			legacy := name != "subscriptions" && valid(file)
+			if (removed || legacy) && entry.Type().IsRegular() {
+				_ = os.Remove(filepath.Join(dir, file))
+			}
 		}
-		for _, k := range []string{*id, t.State, t.Snapshot, t.Rules, t.Config} {
-			keep[k] = true
-		}
-		for _, p := range st.Profiles {
-			keep[p.Snapshot] = true
+		if name != "subscriptions" {
+			_ = os.Remove(dir)
 		}
 	}
-	budget := 256
-	for _, kind := range []string{"transactions", "objects"} {
-		dir := filepath.Join(s.dir, kind)
-		f, e := os.Open(dir)
-		if e != nil {
-			return
-		}
-		entries, _ := f.ReadDir(4096)
-		f.Close()
-		for _, item := range entries {
-			if budget == 0 {
-				return
-			}
-			if id := item.Name(); valid(id) && !keep[id] && item.Type().IsRegular() {
-				if os.Remove(filepath.Join(dir, id)) == nil {
-					budget--
-				}
+}
+
+const MaxLocal = 128 << 10
+
+func (s *State) Owner(group string) *Profile {
+	if id, _, ok := strings.Cut(group, "::"); ok {
+		for i := range s.Profiles {
+			if s.Profiles[i].ID == id {
+				return &s.Profiles[i]
 			}
 		}
 	}
+	return s.Active()
+}
+
+func (s *State) Selections() []Selection {
+	var result []Selection
+	for i := range s.Profiles {
+		for _, sel := range s.Profiles[i].Selections {
+			if !strings.Contains(sel.Group, "::") && sel.Group != "GLOBAL" {
+				sel.Group = s.Profiles[i].ID + "::" + sel.Group
+			}
+			if s.Profiles[i].ID == s.ActiveID || strings.HasPrefix(sel.Group, s.Profiles[i].ID+"::") {
+				result = append(result, sel)
+			}
+		}
+	}
+	return result
 }

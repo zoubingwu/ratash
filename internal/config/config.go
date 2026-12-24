@@ -24,6 +24,7 @@ import (
 type doc = map[string]any
 type Endpoint struct{ Path, Secret string }
 type Config struct {
+	Mode    string
 	YAML    []byte
 	Rules   []string
 	Order   []string
@@ -299,6 +300,34 @@ func (c *Config) validate(m doc) error {
 	}
 	known["GLOBAL"] = true
 	c.Targets = known
+	dialers := make(map[string]string)
+	for _, p := range proxies {
+		if name := value(p, "dialer-proxy"); name != "" {
+			if !known[name] {
+				return ErrTarget
+			}
+			dialers[value(p, "name")] = name
+		}
+	}
+	// A dialer must eventually terminate, even when several local hops refer to each other.
+	for start := range dialers {
+		var path []string
+		for name := start; name != ""; {
+			next, exists := dialers[name]
+			if !exists {
+				break
+			}
+			if next == "" {
+				return ErrTarget
+			}
+			path = append(path, name)
+			dialers[name] = ""
+			name = next
+		}
+		for _, name := range path {
+			delete(dialers, name)
+		}
+	}
 	sources, e := providers(m, "proxy", c)
 	if e != nil {
 		return e
@@ -389,10 +418,10 @@ func CompileWithEdits(raw []byte, rules []string, edits []state.RuleEdit, ep End
 	if len(raw) > 16<<20 {
 		return nil, ErrInvalid
 	}
-	return compile(raw, rules, edits, ep)
+	return compile(raw, rules, edits, ep, false)
 }
 
-func compile(raw []byte, rules []string, edits []state.RuleEdit, ep Endpoint) (*Config, error) {
+func compile(raw []byte, rules []string, edits []state.RuleEdit, ep Endpoint, layered bool) (*Config, error) {
 	pipe := runtime.GOOS == "windows" && strings.HasPrefix(ep.Path, `\\.\pipe\ratash-core-`)
 	if (!pipe && !filepath.IsAbs(ep.Path)) || ep.Secret == "" || strings.ContainsRune(ep.Path, 0) {
 		return nil, ErrInvalid
@@ -413,6 +442,17 @@ func compile(raw []byte, rules []string, edits []state.RuleEdit, ep Endpoint) (*
 	}
 	if len(rules) > 20000 {
 		return nil, ErrInvalid
+	}
+	options := doc{}
+	if layered {
+		for _, key := range []string{"mode", "ipv6", "port", "socks-port", "mixed-port", "sniffer"} {
+			if v, ok := m[key]; ok {
+				options[key] = v
+			}
+		}
+		if dns, ok := m["dns"].(doc); ok {
+			options["dns"] = maps.Clone(dns)
+		}
 	}
 	if e = strip(m, policy()); e != nil {
 		return nil, e
@@ -441,6 +481,39 @@ func compile(raw []byte, rules []string, edits []state.RuleEdit, ep Endpoint) (*
 	}
 	maps.Copy(dns, doc{"enable": true, "ipv6": true, "fallback": []string{}, "enhanced-mode": "fake-ip", "fake-ip-range": "198.18.0.1/16", "fake-ip-range6": "fdfe:dcba:9876::1/64", "fake-ip-filter-mode": "blacklist", "fake-ip-filter": []string{"*.lan", "*.local", "*.arpa", "time.*.com", "ntp.*.com", "+.market.xiaomi.com", "localhost.ptlogin2.qq.com", "*.msftncsi.com", "www.msftconnecttest.com"}})
 	m["sniffer"] = doc{"enable": true, "force-dns-mapping": true, "parse-pure-ip": true, "override-destination": true, "sniff": doc{"HTTP": doc{"ports": []any{80, "8080-8880"}, "override-destination": true}, "TLS": doc{"ports": []int{443, 8443}}, "QUIC": doc{"ports": []int{443, 8443}}}}
+	if sniffer, ok := options["sniffer"].(doc); ok {
+		merge(m["sniffer"].(doc), sniffer)
+	}
+	if _, ok := options["mode"]; ok {
+		mode := strings.ToLower(value(options, "mode"))
+		if mode != "rule" && mode != "global" && mode != "direct" {
+			return nil, ErrInvalid
+		}
+		m["mode"] = mode
+	}
+	if v, ok := options["ipv6"].(bool); ok {
+		m["ipv6"] = v
+	}
+	for _, key := range []string{"port", "socks-port", "mixed-port"} {
+		if v, ok := options[key]; ok {
+			port, ok := v.(int)
+			if !ok || port < 0 || port > 65535 || port > 0 && port < 1024 {
+				return nil, ErrInvalid
+			}
+			if port > 0 {
+				m[key] = port
+				m["bind-address"] = "127.0.0.1"
+			}
+		}
+	}
+	if custom, ok := options["dns"].(doc); ok {
+		for _, key := range []string{"fallback", "ipv6", "enhanced-mode", "fake-ip-filter", "fake-ip-filter-mode", "fake-ip-range", "fake-ip-range6"} {
+			if v, ok := custom[key]; ok {
+				dns[key] = v
+			}
+		}
+	}
+	c.Mode = value(m, "mode")
 	c.Needs = geoNeeds(m)
 	c.YAML, e = yaml.Marshal(m)
 	if e != nil || len(c.YAML) > 64<<20 {
@@ -452,7 +525,7 @@ func compile(raw []byte, rules []string, edits []state.RuleEdit, ep Endpoint) (*
 // Verify independently recompiles the received bytes using the service-owned
 // controller and secret. Only this canonical representation may reach the Core.
 func Verify(raw []byte, ep Endpoint) (*Config, error) {
-	c, e := compile(raw, nil, nil, ep)
+	c, e := compile(raw, nil, nil, ep, true)
 	if e != nil || !bytes.Equal(c.YAML, raw) {
 		return nil, ErrInvalid
 	}

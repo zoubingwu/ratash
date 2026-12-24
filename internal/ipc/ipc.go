@@ -105,7 +105,7 @@ func exchange(ctx context.Context, path, op string, payload Object, stream bool,
 		deadline = time.Now().Add(120 * time.Second)
 	case "profile_add", "profile_refresh", "preflight_profile_add", "preflight_profile_refresh":
 		deadline = time.Now().Add(180 * time.Second)
-	case "apply_change":
+	case "preflight_config_import", "preflight_profile_remove", "apply_change":
 		deadline = time.Now().Add(150 * time.Second)
 	case "run_delay_probe", "preflight_proxy_select", "preflight_profile_use", "preflight_rule_add", "preflight_rule_replace", "preflight_rule_remove", "profile_use", "profile_remove", "proxy_select", "rule_add", "rule_replace", "rule_remove", "shutdown":
 		deadline = time.Now().Add(55 * time.Second)

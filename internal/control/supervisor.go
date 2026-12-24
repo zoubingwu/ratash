@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -119,17 +121,13 @@ func Open(parent context.Context, root string, open func(context.Context) (Runti
 	s.event("info", "Supervisor started")
 	if p := st.Active(); p != nil {
 		raw, err := store.Snapshot(p)
-		if err != nil || !config.MatchesSaved(raw, st.Rules, st.Config) {
+		if err != nil || !config.MatchesState(st, store.Snapshot, raw) {
 			cancel()
 			s.logs.history.Close()
 			return nil, state.ErrCorrupt
 		}
-		if st.Overrides == nil {
-			if st.RulesRevision == 1 {
-				st.MigrateRules(&state.RuleOverrides{})
-			} else {
-				st.MigrateRules(config.InferEdits(raw, st.Rules))
-			}
+		if st.Overrides == nil && st.LocalID == "" {
+			st.MigrateRules(config.InferEdits(raw, st.Rules))
 		}
 		if s.startupErr = s.restoreRuntime(ctx); s.startupErr != nil {
 			// Keep IPC available so a failed connection can still be disconnected.
@@ -167,11 +165,12 @@ func (s *Supervisor) restoreRuntime(ctx context.Context) error {
 		return err
 	}
 	s.generationFloor = max(s.generationFloor, floor)
-	c, err := s.compile(ctx, st.Active(), st.Rules)
+	next := st.Clone()
+	c, err := s.compile(ctx, next)
 	if err != nil {
 		return err
 	}
-	if _, failure := s.transact(ctx, st.Clone(), c); failure != nil {
+	if _, failure := s.transact(ctx, next, c); failure != nil {
 		return failure
 	}
 	return nil
@@ -220,27 +219,26 @@ func (s *Supervisor) connect(ctx context.Context) error {
 	return nil
 }
 
-func (s *Supervisor) workspace(p *state.Profile) string {
-	return filepath.Join(s.root, "runtime", "profiles", "profile-"+p.ID)
+func (s *Supervisor) workspace() string {
+	return filepath.Join(s.root, "runtime", "profiles")
 }
 
-func (s *Supervisor) compile(ctx context.Context, p *state.Profile, rules []string) (*config.Config, error) {
-	raw, e := s.store.Snapshot(p)
-	if e != nil {
-		return nil, e
-	}
-	return s.compileRaw(ctx, p, raw, rules, nil)
-}
-
-func (s *Supervisor) compileRaw(ctx context.Context, p *state.Profile, raw []byte, rules []string, edits []state.RuleEdit) (*config.Config, error) {
+func (s *Supervisor) compile(ctx context.Context, next *state.State) (*config.Config, error) {
 	if err := s.connect(ctx); err != nil {
 		return nil, err
 	}
-	c, e := config.CompileWithEdits(raw, rules, edits, s.runtime.Endpoint())
+	c, e := config.Compose(next, s.store.Snapshot, s.runtime.Endpoint())
 	if e != nil {
 		return nil, e
 	}
-	home := s.workspace(p)
+	if !slices.Equal(next.Rules, c.Rules) || next.RulesRevision == 0 {
+		if next.RulesRevision == ^uint64(0) {
+			return nil, state.ErrCorrupt
+		}
+		next.RulesRevision++
+		next.Rules = c.Rules
+	}
+	home := s.workspace()
 	if e = os.MkdirAll(home, 0700); e != nil {
 		return nil, e
 	}
@@ -258,7 +256,7 @@ func (s *Supervisor) compileRaw(ctx context.Context, p *state.Profile, raw []byt
 
 func (s *Supervisor) launch(ctx context.Context, c *config.Config, st *state.State) error {
 	s.core.Close()
-	if e := s.runtime.Apply(ctx, c, s.workspace(st.Active()), st.Generation); e != nil {
+	if e := s.runtime.Apply(ctx, c, s.workspace(), st.Generation); e != nil {
 		return e
 	}
 	id, e := s.runtime.Status(ctx)
@@ -288,16 +286,22 @@ func (s *Supervisor) setInstance(id uint64) {
 	s.restart = restartStatus(pending, attempts, ms)
 }
 
+// The pointer has moved. Do not roll back an already committed runtime
+// if file promotion is interrupted. The journal stays live until it succeeds.
+func (s *Supervisor) finishCommit() {
+	err := s.store.Clear()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.setHealth("configuration_storage", err != nil)
+}
+
 func (s *Supervisor) persist(next *state.State) error {
 	id, e := s.store.Prepare(next)
 	if e != nil {
 		return e
 	}
 	e = s.store.Commit(id)
-	// Once the pointer moved, cleanup failure cannot undo the transaction.
-	if s.store.Clear() == nil {
-		s.store.Prune()
-	}
+	s.finishCommit()
 	return e
 }
 
@@ -346,6 +350,7 @@ func (s *Supervisor) transact(ctx context.Context, next *state.State, c *config.
 		return nil, internalError()
 	}
 	next.Config = c.YAML
+	next.Mode = c.Mode
 	next.Generation = last + 1
 	none := recovery("not_required", 0)
 	id, e := s.store.Prepare(next)
@@ -394,17 +399,16 @@ func (s *Supervisor) transact(ctx context.Context, next *state.State, c *config.
 		}
 		return nil, &failure{code, message, retry, object{"stage": stage, "candidate_generation": next.Generation, "committed_generation": optional(old.Generation), "recovery": r}}
 	}
+	s.finishCommit()
 	s.mu.Lock()
 	s.st = next
 	s.profileVersion++
 	s.setHealth("runtime_recovery", false)
 	s.mu.Unlock()
 	s.applied = c
-	s.resume(s.probeGeneration == 0 || old.ActiveID != next.ActiveID || old.Active() == nil || old.Active().Revision != next.Active().Revision)
+	changed := s.probeGeneration == 0 || next.LocalID != old.LocalID || !slices.EqualFunc(old.Profiles, next.Profiles, func(a, b state.Profile) bool { return a.ID == b.ID && a.Snapshot == b.Snapshot })
+	s.resume(changed)
 	s.phase("succeeded", next.Generation, next.Generation, none)
-	if s.store.Clear() == nil {
-		s.store.Prune()
-	}
 	return applyResult("applied", next.Generation, next.Generation, none), nil
 }
 
@@ -470,6 +474,12 @@ type runtimeRetry struct {
 // Under tx, let short service restarts finish before replacing an owner
 // session. A new session must compile from the committed Profile Snapshot.
 func (s *Supervisor) reconcile(now time.Time, retry *runtimeRetry) {
+	s.mu.Lock()
+	pending := s.health["configuration_storage"]
+	s.mu.Unlock()
+	if pending {
+		s.finishCommit()
+	}
 	if s.runtime != nil && s.applied != nil {
 		ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
 		latest, err := s.runtime.Status(ctx)
@@ -533,18 +543,31 @@ func (s *Supervisor) refreshCatalog(ctx context.Context) {
 		}
 		view = view.Clone()
 	}
+	if g := view.Group("GLOBAL"); g != nil && (st.Mode == "global" || view.Primary == nil && len(view.Groups) == 1) {
+		view.Primary = g
+	}
+	sources := make(map[string]string, len(st.Profiles))
+	for _, p := range st.Profiles {
+		sources[p.ID] = p.Name
+	}
+	sources["local"] = "Local"
+	for i := range view.Groups {
+		g := &view.Groups[i]
+		if id, _, ok := strings.Cut(g.Name, "::"); ok {
+			g.Source = sources[id]
+		}
+	}
 	pending := false
 	if attempt < 10 {
-		for _, sel := range st.Active().Selections {
-			g := view.Group(sel.Group)
+		for _, sel := range st.Selections() {
+			g, n := view.Saved(sel.Group, sel.ID)
 			if g == nil || !g.Selectable {
 				pending = true
 				continue
 			}
-			if g.Selected != nil && g.Selected.ID == sel.ID {
+			if g.Selected != nil && n.ID != nil && g.Selected.ID == *n.ID {
 				continue
 			}
-			n, _ := g.Resolve(sel.ID)
 			if n.ID == nil || n.Availability != "available" || s.core.Select(ctx, g.Name, n.Name) != nil {
 				pending = true
 				continue

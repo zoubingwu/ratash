@@ -178,7 +178,11 @@ func (in invocation) scope(body object) {
 	body["total"] = len(rows)
 	rows = slices.DeleteFunc(rows, func(v any) bool {
 		m := obj(v)
-		return in.target != "" && str(m["policy_target"]) != in.target || in.filter != "" && !strings.Contains(strings.ToLower(str(m[name])), in.filter)
+		target := str(m["policy_target"])
+		if in.target != "" && target != in.target && !strings.HasSuffix(target, "::"+in.target) {
+			return true
+		}
+		return in.filter != "" && !strings.Contains(strings.ToLower(str(m[name])), in.filter)
 	})
 	if in.sort == "delay" {
 		rank := func(v any) uint64 {

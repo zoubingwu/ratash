@@ -41,7 +41,7 @@ func busy() *failure {
 func configError(e error) *failure {
 	switch {
 	case errors.Is(e, config.ErrTarget):
-		return fail("policy_target_not_found", "The Policy Target was not found")
+		return fail("policy_target_not_found", "The target was not found. Check the exact node or group name and its subscription.")
 	case errors.Is(e, state.ErrCorrupt):
 		return internalError()
 	case errors.Is(e, config.ErrRule):
@@ -71,6 +71,7 @@ func candidates(kind string, ids []string, name func(string) string) object {
 }
 
 var params = map[string]string{
+	"config_show": "", "config_import": "local_yaml expected_generation",
 	"route_explain": "host",
 	"apply_change":  "preflight_id",
 	"get_status":    "", "subscribe_status": "?after_sequence", "subscribe_summary": "", "subscribe_proxies": "", "follow_logs": "?after_sequence", "log_tail": "?after_sequence",
@@ -81,7 +82,7 @@ var params = map[string]string{
 }
 
 type input struct {
-	host                          string
+	host, local                   string
 	wait                          bool
 	checkHost                     string
 	op, profile, url, group, node string
@@ -95,7 +96,7 @@ type input struct {
 func parse(op string, p object) (in input, ok bool) {
 	if name, preview := strings.CutPrefix(op, "preflight_"); preview {
 		switch name {
-		case "rule_add", "rule_replace", "rule_remove", "proxy_select", "profile_add", "profile_use", "profile_refresh":
+		case "rule_add", "rule_replace", "rule_remove", "proxy_select", "profile_remove", "config_import", "profile_add", "profile_use", "profile_refresh":
 			op, in.preview = name, true
 		default:
 			return
@@ -193,6 +194,11 @@ func parse(op string, p object) (in input, ok bool) {
 				return
 			}
 			switch k {
+			case "local_yaml":
+				if len(text) == 0 || len(text) > state.MaxLocal {
+					return
+				}
+				in.local = text
 			case "host":
 				in.host = text
 			case "check_host":
@@ -262,6 +268,8 @@ func (s *Supervisor) Handle(ctx context.Context, op string, payload object, repl
 
 func (s *Supervisor) execute(ctx context.Context, in input) (object, *failure) {
 	switch in.op {
+	case "config_show":
+		return s.configuration()
 	case "route_explain":
 		return s.explain(in.host)
 	case "get_status":
@@ -302,6 +310,8 @@ func (s *Supervisor) execute(ctx context.Context, in input) (object, *failure) {
 		return nil, stale()
 	}
 	switch in.op {
+	case "config_import":
+		return s.importConfig(ctx, in, st)
 	case "apply_change":
 		return s.applyChange(ctx, in.preflightID)
 	case "profile_use", "profile_remove":
@@ -317,6 +327,11 @@ func (s *Supervisor) mutate(ctx context.Context, in input, st *state.State) (obj
 	m := in.change
 	if st.Active() == nil {
 		return nil, fail("rules_uninitialized", "The Local Rule Set is uninitialized")
+	}
+	if s.applied != nil {
+		m.Anchor = config.BaseRule(m.Anchor, st.ActiveID, s.applied.Targets)
+		m.Old = config.BaseRule(m.Old, st.ActiveID, s.applied.Targets)
+		m.Rule = config.BaseRule(m.Rule, st.ActiveID, s.applied.Targets)
 	}
 	next := st.Clone()
 	rows, index, code := m.Apply(next.Rules)
@@ -361,7 +376,7 @@ func (s *Supervisor) mutate(ctx context.Context, in input, st *state.State) (obj
 		}
 		next.RulesRevision++
 	}
-	c, e := s.compile(ctx, next.Active(), rows)
+	c, e := s.compile(ctx, next)
 	if e != nil {
 		return nil, configError(e)
 	}
@@ -419,11 +434,11 @@ func (s *Supervisor) selectNode(ctx context.Context, in input, st *state.State) 
 		}
 		details := object{"group": g.Name, "group_id": g.ID, "previous_node": g.Selected, "selected_node": mihomo.Identity{ID: *n.ID, Name: n.Name}}
 		saved := state.Selection{Group: g.Name, ID: *n.ID}
-		if g.Selected != nil && g.Selected.ID == *n.ID && slices.Contains(st.Active().Selections, saved) {
+		if g.Selected != nil && g.Selected.ID == *n.ID && slices.Contains(st.Owner(g.Name).Selections, saved) {
 			return s.preview(ctx, in, nil, details)
 		}
 		next := st.Clone()
-		next.Active().Choose(g.Name, *n.ID)
+		next.Owner(g.Name).Choose(g.Name, *n.ID)
 		c := &pendingChange{next: next, config: s.applied, selection: &input{op: "proxy_select", group: g.ID, node: *n.ID}, snapshot: view.Snapshot}
 		return s.preview(ctx, in, c, details)
 	}
@@ -431,7 +446,7 @@ func (s *Supervisor) selectNode(ctx context.Context, in input, st *state.State) 
 		return nil, unavailable("Mihomo rejected the Node selection")
 	}
 	next := st.Clone()
-	next.Active().Choose(g.Name, *n.ID)
+	next.Owner(g.Name).Choose(g.Name, *n.ID)
 	if s.metadata(next) != nil {
 		if g.Selected != nil && s.core.Select(s.ctx, g.Name, g.Selected.Name) == nil {
 			return nil, fail("external_operation_failed", "The Node selection was restored after persistence failed")
@@ -504,7 +519,7 @@ func (s *Supervisor) rulePage(in input) (object, *failure) {
 		}
 		rows[i] = r
 	}
-	result := object{"runtime_generation": st.Generation, "initialized": st.RulesRevision != 0, "revision": optional(st.RulesRevision), "rules": rows}
+	result := object{"mode": st.Mode, "runtime_generation": st.Generation, "initialized": st.RulesRevision != 0, "revision": optional(st.RulesRevision), "rules": rows}
 	result["total"] = len(st.Rules)
 	result["offset"] = in.offset
 	return output("rule_page", result), nil

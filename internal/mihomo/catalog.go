@@ -47,6 +47,8 @@ type Node struct {
 }
 
 type Group struct {
+	Source  string `json:"source_name,omitempty"`
+	Current string `json:"current_member,omitempty"`
 	Identity
 	Type       string    `json:"proxy_type"`
 	Selectable bool      `json:"selectable"`
@@ -192,7 +194,7 @@ func project(raw proxies, prov providers, order []string, generation uint64, pre
 			continue
 		}
 		seen[name] = true
-		g := Group{Identity: Identity{GroupID(name), name}, Type: p.Type, Selectable: strings.EqualFold(p.Type, "Selector"), Members: make([]Node, 0, len(p.All))}
+		g := Group{Current: p.Now, Identity: Identity{GroupID(name), name}, Type: p.Type, Selectable: strings.EqualFold(p.Type, "Selector"), Members: make([]Node, 0, len(p.All))}
 		for _, m := range p.All {
 			n := Node{Name: m, Kind: "missing", Availability: "unavailable", Candidates: []string{}}
 			nested := raw.Proxies[m]
@@ -250,6 +252,7 @@ func availability(alive bool) string {
 
 // SetSelected updates a private projection after a successful controller PUT.
 func (v *Catalog) SetSelected(g *Group, n Node) {
+	g.Current = n.Name
 	g.Selected = &Identity{*n.ID, n.Name}
 	for i := range g.Members {
 		m := &g.Members[i]
@@ -282,4 +285,35 @@ func (v *Catalog) Clone() *Catalog {
 		next.Primary = next.Group(v.Primary.ID)
 	}
 	return &next
+}
+
+// Saved resolves V1 selections against the same source after namespacing.
+// Never fall back to another subscription with an identically named member.
+func (v *Catalog) Saved(group, id string) (*Group, Node) {
+	g := v.Group(group)
+	source, short, qualified := strings.Cut(group, "::")
+	if g == nil && qualified {
+		g = v.Group(short)
+	}
+	node, _ := g.Resolve(id)
+	if node.ID != nil || g == nil || !qualified {
+		return g, node
+	}
+	prefix := source + "::"
+	for _, member := range g.Members {
+		if member.ID == nil || !strings.HasPrefix(member.Name, prefix) {
+			continue
+		}
+		name := strings.TrimPrefix(member.Name, prefix)
+		previous := NodeID("core", name)
+		if member.Kind == "group" {
+			previous = NodeID("url-test", name)
+		} else if member.Source != nil && member.Source.Provider != "" {
+			previous = NodeID("provider", strings.TrimPrefix(member.Source.Provider, prefix), name)
+		}
+		if previous == id {
+			return g, member
+		}
+	}
+	return g, Node{}
 }

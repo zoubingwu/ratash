@@ -136,11 +136,11 @@ func TestProfilePreflight(t *testing.T) {
 	first := f.call(0, "apply", add["preflight_id"].(string))["profile"].(object)
 	other := f.apply("profile", "add", f.url+"?two")["profile"].(object)
 	f.apply("profile", "refresh", other["id"].(string))
-	if len(f.history()) != 1 || f.app.current().ActiveID != first["id"] {
+	if len(f.history()) != 2 || f.app.current().ActiveID != first["id"] {
 		t.Fatal(f.history())
 	}
 	use := f.call(0, "profile", "use", other["id"].(string))
-	if len(f.history()) != 1 || use["restart_core"] != true {
+	if len(f.history()) != 2 || use["restart_core"] != true {
 		t.Fatal(use)
 	}
 	f.call(0, "apply", use["preflight_id"].(string))
