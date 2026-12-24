@@ -36,28 +36,38 @@ if [ ! -f "$package" ] || [ ! -f "$checksum" ]; then
     exit 1
 fi
 
-(
-    CDPATH= cd -- "$script_dir"
-    /usr/bin/shasum -a 256 -c "$package_name.sha256"
-)
-
+expected=$(/bin/cat "$checksum")
+actual=$(/usr/bin/shasum -a 256 "$package")
+[ "${actual%% *}  $package_name" = "$expected" ] || exit 1
 /usr/bin/sudo -v
-restart=false
-if [ -x /usr/local/bin/ratash ]; then
-    stopped=$(/usr/local/bin/ratash stop --json)
-    restart=$(printf '%s' "$stopped" | /usr/bin/plutil -extract data.changed raw -o - -)
+work=$(/usr/bin/sudo /usr/bin/mktemp -d /private/tmp/ratash-local.XXXXXXXX)
+resume=false
+cleanup() {
+    if [ "$resume" = true ]; then
+        /usr/local/bin/ratash __resume || echo 'Open Ratash to restore the connection.' >&2
+    fi
+    /usr/bin/sudo -n /bin/rm -f "$work/$package_name"
+    /usr/bin/sudo -n /bin/rmdir "$work"
+}
+trap cleanup EXIT
+/usr/bin/sudo /usr/bin/tee "$work/$package_name" <"$package" >/dev/null
+actual=$(/usr/bin/sudo /usr/bin/shasum -a 256 "$work/$package_name")
+[ "${actual%% *}  $package_name" = "$expected" ] || exit 1
+if /usr/bin/pgrep -f '^(/usr/local/bin|/Applications/Ratash[.]app/Contents/Helpers)/ratash __supervisor([[:space:]]|$)' >/dev/null; then
+    /usr/local/bin/ratash __pause || {
+        echo 'Stop the running legacy Supervisor before installing a local build.' >&2
+        exit 1
+    }
+    resume=true
 fi
 
 owner_uid=$(/usr/bin/id -u)
 /usr/bin/sudo /usr/bin/env RATASH_OWNER_UID="$owner_uid" \
     /usr/sbin/installer \
     -allowUntrusted \
-    -pkg "$package" \
+    -pkg "$work/$package_name" \
     -target /
 
 /usr/local/bin/ratash --version
 /usr/bin/sudo /bin/launchctl print 'system/io.ratash.core-runtime' >/dev/null
-if [ "$restart" = true ]; then
-    /usr/local/bin/ratash start --json
-fi
 echo 'Ratash is installed. Open Ratash in Applications.'
