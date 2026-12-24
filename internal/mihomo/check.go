@@ -12,6 +12,11 @@ import (
 	"time"
 )
 
+var (
+	ErrControllerNotReady = errors.New("temporary Core controller did not become ready")
+	ErrProxyNotReady      = errors.New("temporary Core HTTP proxy did not become ready")
+)
+
 type Check struct {
 	Host    string `json:"host"`
 	Status  int    `json:"http_status,omitempty"`

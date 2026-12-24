@@ -66,7 +66,11 @@ func trial(ctx context.Context, executable, dir string, cfg *config.Config, sele
 	if err != nil || writeNew(dir, "config.yaml", raw) != nil {
 		return nil, ErrValidation
 	}
-	cmd := coreCommand(executable, dir, false)
+	env, err := trialEnvironment()
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	cmd := coreCommand(executable, dir, false, env)
 	l.Close()
 	if ctx.Err() != nil || cmd.Start() != nil {
 		return nil, ErrUnavailable
@@ -82,7 +86,8 @@ func trial(ctx context.Context, executable, dir string, cfg *config.Config, sele
 	// providers. Require a stable listener before testing the routes once.
 	stable := false
 	for {
-		ok := api.Ready(ready) == nil && mihomo.ProxyReady(ready, addr.String())
+		controllerReady := api.Ready(ready) == nil
+		ok := controllerReady && mihomo.ProxyReady(ready, addr.String())
 		if ok && stable {
 			break
 		}
@@ -92,7 +97,13 @@ func trial(ctx context.Context, executable, dir string, cfg *config.Config, sele
 		case <-done:
 			return nil, ErrUnavailable
 		case <-ready.Done():
-			return nil, ErrUnavailable
+			if ok {
+				return nil, ErrUnavailable
+			}
+			if !controllerReady {
+				return nil, mihomo.ErrControllerNotReady
+			}
+			return nil, mihomo.ErrProxyNotReady
 		}
 	}
 	restored := requiredGroup == ""
