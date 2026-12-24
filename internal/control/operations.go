@@ -71,6 +71,7 @@ func candidates(kind string, ids []string, name func(string) string) object {
 }
 
 var params = map[string]string{
+	"tray_snapshot": "", "routing_mode": "mode expected_generation",
 	"config_show": "", "config_import": "local_yaml expected_generation",
 	"route_explain": "host",
 	"apply_change":  "preflight_id",
@@ -82,7 +83,7 @@ var params = map[string]string{
 }
 
 type input struct {
-	host, local                   string
+	host, local, mode             string
 	wait                          bool
 	checkHost                     string
 	op, profile, url, group, node string
@@ -194,6 +195,11 @@ func parse(op string, p object) (in input, ok bool) {
 				return
 			}
 			switch k {
+			case "mode":
+				if text != "rule" && text != "global" && text != "direct" {
+					return
+				}
+				in.mode = text
 			case "local_yaml":
 				if len(text) == 0 || len(text) > state.MaxLocal {
 					return
@@ -268,6 +274,8 @@ func (s *Supervisor) Handle(ctx context.Context, op string, payload object, repl
 
 func (s *Supervisor) execute(ctx context.Context, in input) (object, *failure) {
 	switch in.op {
+	case "tray_snapshot":
+		return s.traySnapshot()
 	case "config_show":
 		return s.configuration()
 	case "route_explain":
@@ -310,6 +318,8 @@ func (s *Supervisor) execute(ctx context.Context, in input) (object, *failure) {
 		return nil, stale()
 	}
 	switch in.op {
+	case "routing_mode":
+		return s.routingMode(ctx, in, st)
 	case "config_import":
 		return s.importConfig(ctx, in, st)
 	case "apply_change":

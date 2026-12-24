@@ -380,3 +380,30 @@ func BaseRule(text, id string, targets map[string]bool) string {
 	}
 	return (namespace{targets: map[string]string{r.Target: id + "::" + r.Target}}).rule(text)
 }
+
+// WithMode changes only the top-level override, retaining comments and aliases.
+func WithMode(local []byte, mode string) ([]byte, error) {
+	if mode != "global" && mode != "direct" && mode != "rule" {
+		return nil, ErrInvalid
+	}
+	if len(local) == 0 {
+		return []byte("mode: " + mode + "\n"), nil
+	}
+	var tree yaml.Node
+	if yaml.Unmarshal(local, &tree) != nil || len(tree.Content) != 1 || tree.Content[0].Kind != yaml.MappingNode {
+		return nil, ErrInvalid
+	}
+	root := tree.Content[0]
+	for i := 0; i < len(root.Content); i += 2 {
+		if root.Content[i].Value == "mode" {
+			v := root.Content[i+1]
+			if v.Anchor != "" {
+				return nil, ErrInvalid
+			}
+			v.Kind, v.Tag, v.Value, v.Alias = yaml.ScalarNode, "!!str", mode, nil
+			return yaml.Marshal(&tree)
+		}
+	}
+	root.Content = append(root.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "mode"}, &yaml.Node{Kind: yaml.ScalarNode, Value: mode})
+	return yaml.Marshal(&tree)
+}
