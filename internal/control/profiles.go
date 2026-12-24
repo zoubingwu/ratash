@@ -82,6 +82,9 @@ func (s *Supervisor) add(ctx context.Context, in input) (object, *failure) {
 	}
 	s.tx.Lock()
 	defer s.tx.Unlock()
+	if s.transferred {
+		return nil, busy()
+	}
 	st := s.current()
 	if in.expected != nil && *in.expected != st.Generation {
 		return nil, stale()
@@ -216,6 +219,9 @@ func (s *Supervisor) download(ctx context.Context, captured *state.State, p *sta
 	raw, sub, downloadErr := state.Download(ctx, p.URL, ratash.Version)
 	s.tx.Lock()
 	defer s.tx.Unlock()
+	if s.transferred {
+		return nil, busy()
+	}
 	st := s.current()
 	existing, _ := st.Find(p.ID)
 	if in.expected != nil && *in.expected != st.Generation || existing == nil || existing.Revision != p.Revision || st.ActiveID == p.ID && captured.ActiveRevision != st.ActiveRevision {

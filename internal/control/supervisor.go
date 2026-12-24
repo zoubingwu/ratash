@@ -73,6 +73,7 @@ type Supervisor struct {
 
 	// tx serializes candidate producers. Network and disk work never hold mu.
 	tx              sync.Mutex
+	transferred     bool
 	pending         *pendingChange
 	generationFloor uint64
 	runtime         Runtime
@@ -108,10 +109,15 @@ func Open(parent context.Context, root string, open func(context.Context) (Runti
 	if e != nil {
 		return nil, e
 	}
+	return startSupervisor(parent, root, open, store, st, nil)
+}
+
+func startSupervisor(parent context.Context, root string, open func(context.Context) (Runtime, error), store *state.Store, st *state.State, adopt *Adoption) (*Supervisor, error) {
 	ctx, cancel := context.WithCancel(parent)
 	s := &Supervisor{ctx: ctx, cancel: cancel, started: time.Now(), root: root, store: store, open: open, st: st, profileVersion: 1, refreshes: map[string]bool{}, refreshWake: make(chan struct{}, 1), health: map[string]bool{}, subscribers: map[*subscription]bool{}}
 
 	s.identityChanged = make(chan struct{}, 1)
+	var e error
 	s.generationFloor, e = store.Recover(st.Generation)
 	if e != nil {
 		cancel()
@@ -119,7 +125,14 @@ func Open(parent context.Context, root string, open func(context.Context) (Runti
 	}
 	s.logs.history = loghistory.Open(root)
 	s.event("info", "Supervisor started")
-	if p := st.Active(); p != nil {
+	if adopt != nil {
+		s.runtime, s.applied = adopt.runtime, adopt.compiled
+		ep := s.runtime.Endpoint()
+		s.core = mihomo.New(ep.Path, ep.Secret)
+		s.setInstance(adopt.instance)
+		// Keep live selections, including automatic group choices.
+		s.startWorkers(true, selectionAttempts)
+	} else if p := st.Active(); p != nil {
 		raw, err := store.Snapshot(p)
 		if err != nil || !config.MatchesState(st, store.Snapshot, raw) {
 			cancel()
@@ -194,8 +207,10 @@ func (s *Supervisor) Close() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	err := s.runtime.Stop(ctx)
-	if err != nil {
+	var err error
+	if s.transferred {
+		s.event("info", "Core ownership transferred")
+	} else if err = s.runtime.Stop(ctx); err != nil {
 		s.event("error", "Core stop failed")
 	} else {
 		s.event("info", "Core stopped")
@@ -426,10 +441,14 @@ func (s *Supervisor) pause() {
 }
 
 func (s *Supervisor) resume(newProfile bool) {
+	s.startWorkers(newProfile, 0)
+}
+
+func (s *Supervisor) startWorkers(newProfile bool, restoreAttempt int) {
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.stopWorkers = cancel
 	s.mu.Lock()
-	s.restore = 0
+	s.restore = restoreAttempt
 	if newProfile {
 		s.probeGeneration++
 		s.probes = probeQueue{}
@@ -459,7 +478,9 @@ func (s *Supervisor) maintain() {
 			return
 		case now := <-tick.C:
 			if s.tx.TryLock() {
-				s.reconcile(now, &retry)
+				if !s.transferred {
+					s.reconcile(now, &retry)
+				}
 				s.tx.Unlock()
 			}
 		}
@@ -525,6 +546,8 @@ func (s *Supervisor) reconcile(now time.Time, retry *runtimeRetry) {
 	}
 }
 
+const selectionAttempts = 10
+
 func (s *Supervisor) refreshCatalog(ctx context.Context) {
 	st := s.current()
 	s.mu.Lock()
@@ -538,7 +561,7 @@ func (s *Supervisor) refreshCatalog(ctx context.Context) {
 	attempt := s.restore
 	s.mu.Unlock()
 	if prior == view {
-		if attempt >= 10 {
+		if attempt >= selectionAttempts {
 			return
 		}
 		view = view.Clone()
@@ -558,7 +581,7 @@ func (s *Supervisor) refreshCatalog(ctx context.Context) {
 		}
 	}
 	pending := false
-	if attempt < 10 {
+	if attempt < selectionAttempts {
 		for _, sel := range st.Selections() {
 			g, n := view.Saved(sel.Group, sel.ID)
 			if g == nil || !g.Selectable {
@@ -580,11 +603,11 @@ func (s *Supervisor) refreshCatalog(ctx context.Context) {
 	if pending {
 		s.restore++
 	} else {
-		s.restore = 10
+		s.restore = selectionAttempts
 	}
-	if pending && s.restore >= 10 {
+	if pending && s.restore >= selectionAttempts {
 		s.setHealth("selection_restoration", true)
-	} else if attempt < 10 {
+	} else if attempt < selectionAttempts {
 		s.setHealth("selection_restoration", false)
 	}
 	s.catalog(view)

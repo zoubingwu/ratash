@@ -164,7 +164,7 @@ func (s *Supervisor) status(full bool, now time.Time) object {
 				core = "ready"
 				reason = nil
 			}
-			pending = s.restore < 10 && len(s.st.Selections()) > 0
+			pending = s.restore < selectionAttempts && len(s.st.Selections()) > 0
 		}
 	}
 	apply := s.apply

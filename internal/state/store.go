@@ -348,6 +348,26 @@ func (s *Store) validate(st *State) error {
 
 // A V1 store stays intact until the first successful apply of the new layout.
 func (s *Store) Load() (*State, error) {
+	return s.load(true)
+}
+
+// Inspect reads a committed snapshot without creating, promoting or pruning
+// files. A handoff candidate does not yet hold the Supervisor lease.
+func Inspect(dir string) (*Store, *State, error) {
+	for _, path := range []string{dir, filepath.Join(dir, "subscriptions"), filepath.Join(dir, "runtime")} {
+		if info, err := os.Lstat(path); err != nil || !info.IsDir() {
+			return nil, nil, ErrCorrupt
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "prepared.json")); !os.IsNotExist(err) {
+		return nil, nil, ErrCorrupt
+	}
+	s := &Store{dir: dir}
+	st, err := s.load(false)
+	return s, st, err
+}
+
+func (s *Store) load(recoverFiles bool) (*State, error) {
 	m, err := s.pointer()
 	if err != nil {
 		return nil, err
@@ -358,13 +378,18 @@ func (s *Store) Load() (*State, error) {
 		return &State{Schema: 1, Profiles: []Profile{}, Rules: []string{}}, nil
 	}
 	if s.legacy {
+		if !recoverFiles {
+			return nil, ErrCorrupt
+		}
 		return s.legacyState(m.Current)
 	}
 	if m.Version != 2 {
 		return nil, ErrCorrupt
 	}
-	if err = s.finish(); err != nil {
-		return nil, err
+	if recoverFiles {
+		if err = s.finish(); err != nil {
+			return nil, err
+		}
 	}
 	b, err := checked(filepath.Join(s.dir, "state.json"), m.Current, 64<<20)
 	var st State
@@ -380,7 +405,9 @@ func (s *Store) Load() (*State, error) {
 		return nil, err
 	}
 	s.configID, s.localID = st.ConfigID, st.LocalID
-	s.prune(&st)
+	if recoverFiles {
+		s.prune(&st)
+	}
 	return &st, nil
 }
 

@@ -313,6 +313,9 @@ func (s *Supervisor) execute(ctx context.Context, in input) (object, *failure) {
 		s.tx.Lock()
 	}
 	defer s.tx.Unlock()
+	if s.transferred {
+		return nil, busy()
+	}
 	st := s.current()
 	if in.expected != nil && *in.expected != st.Generation {
 		return nil, stale()
@@ -471,7 +474,7 @@ func (s *Supervisor) selectNode(ctx context.Context, in input, st *state.State) 
 	s.mu.Lock()
 	s.setHealth("selection_compensation", false)
 	s.setHealth("selection_restoration", false)
-	s.restore = 10
+	s.restore = selectionAttempts
 	s.catalog(selected)
 	s.mu.Unlock()
 	return output("proxy_selection", object{"group_id": g.ID, "group": g.Name, "previous_node": g.Selected, "selected_node": selected.Group(g.ID).Selected, "persisted": true, "recovery": recovery("not_required", 0)}), nil
