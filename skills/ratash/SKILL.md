@@ -1,6 +1,6 @@
 ---
 name: ratash
-description: Use the local Ratash CLI to diagnose a site taking the wrong route, lost TUN connectivity or slow proxies, investigate past network incidents with local log history, inspect Mihomo connections and logs, test or switch Nodes, refresh subscriptions, or safely change routing rules. Use when the user mentions Ratash or identifies it as their proxy client.
+description: Use the local Ratash CLI to diagnose a site taking the wrong route, lost TUN connectivity or slow proxies, investigate past network incidents with local log history, inspect Mihomo connections and logs, test or switch Nodes, manage subscriptions, inspect applied configuration, add local nodes and proxy chains, or safely change settings and routing rules. Use when the user mentions Ratash or identifies it as their proxy client.
 ---
 
 # Ratash
@@ -47,13 +47,48 @@ Only `evidence=observed` identifies a live route. Report the matched rule and pr
 - For slow traffic, use `ratash proxy groups --limit 10 --json` then `ratash proxy list "$group" --sort delay --limit 10 --json`. Compare fresh successful readings. If a new test is requested, run `ratash latency probe "$node" --wait --json`. Check `completed`, `failed` and `timed_out`. Omitting the Node schedules all eligible Nodes.
 - For subscriptions, inspect `ratash profile list --limit 10 --json`. Use `--offset` to continue truncated lists and check the generation again before editing.
 
+## Edit the local configuration
+
+Run `ratash config show --json` and `ratash profile list --json`. Read `base`, `runtime_generation`, `sections` and `local_path`. A first subscription is required. If discovery lacks `config import` with `effect=preview`, stop before writing.
+
+1. Defaults supply Rule mode, Fake-IP DNS and sniffing. One base subscription overrides defaults and supplies the subscription rules. Other subscriptions contribute nodes, groups and proxy providers.
+2. The local YAML layer wins for settings. Mappings merge recursively, ordinary sequences replace, named node and group lists join the catalog, and local `rules` precede the base rules. The separate ordered CLI rule edits replay afterward. Use `rule list` to inspect the result. A prior exact edit waits until its anchor is unique.
+3. The Supervisor owns the committed files. Copy `local_path` into a private temporary directory, preserve unrelated YAML and change only the requested fields. The file can contain credentials. Do not print it, edit it in place, or write to subscriptions, effective YAML, state or runtime files. Import replaces the entire local layer. Use `{}` only for an authorized reset.
+4. Inspect `ratash proxy groups --json` and `ratash proxy list "$group" --json`. Copy the **name** for a YAML reference and use the opaque **ID** for CLI selection. A name such as `<profile-id>::Manual` stays attached to that source across base changes. Never infer a default selector by name. Built-ins such as `DIRECT` keep their names. Use the short names of local definitions within the local YAML. Ratash prefixes them with `local::` at runtime.
+5. For a local node use a Mihomo `proxies` entry. A list without groups gets a Local nodes selector. To chain an outbound through another node or group, use its exact name in `dialer-proxy`. Avoid cycles. Adding a node alone does not reroute traffic. For an authorized route add a rule targeting that node or group. Remove dependent references before removing a Profile.
+
+For example, replace the illustrative address and the entire upstream name with authorized values. Merge these entries into the draft.
+
+```yaml
+proxies:
+  - name: Office
+    type: socks5
+    server: 192.0.2.10
+    port: 1080
+    dialer-proxy: "<profile-id>::Manual"
+proxy-groups:
+  - name: Work
+    type: select
+    proxies: [Office, DIRECT]
+rules:
+  - DOMAIN-SUFFIX,office.example,Work
+```
+
+For a mode change set `mode: rule`, `mode: global` or `mode: direct`. Rule matching only routes traffic in Rule mode. Keep TUN capture, controller credentials, LAN exposure and Geo downloads under Ratash control. HTTP, SOCKS and mixed ports are loopback-only. Use 0 to disable or 1024–65535 to enable.
+
+```sh
+ratash config import --stdin --expected-generation "$generation" --json < "$draft"
+```
+
+Review the candidate settings and checks as described below. Re-read `config show`, `proxy groups` and `rule list` after applying. If a referenced group disappeared, stop and resolve the exact source. Do not silently substitute another group or DIRECT. Delete the private draft when finished.
+
 ## Preview one authorized change
 
-A routing preview sends real HTTPS requests through a temporary Core to api.openai.com, github.com and www.gstatic.com. Use `--check-host` for an additional service whose HTTPS root returns 2xx. Redirects fail the check. Even `--dry-run` sends requests but gives no apply ID. Inactive Profile edits only validate the download. Use `ratash help agent routing` or the command's `--help` to check syntax.
+A routing preview sends real HTTPS requests through a temporary Core to api.openai.com, github.com and www.gstatic.com. Use `--check-host` for an additional service whose HTTPS root returns 2xx. Redirects fail the check. Even `--dry-run` sends requests but gives no apply ID. A refresh with unchanged runtime configuration skips the route checks and restart. Use `ratash help agent routing` or the command's `--help` to check syntax.
 
 - For rules, read the current list and copy the complete, case-sensitive Rule String and anchor. Use exactly one placement for add. Place specific rules before broader matches. If the preview returns `possible_shadow`, inspect the overlapping rule and confirm that fallthrough is intended. Pass the list's `runtime_generation` as `$generation`.
 - For a Node, choose a selectable group and a selectable member by ID. Skip ambiguous members. Use the generation from that Node list.
-- For Profiles, use `profile refresh` to download again or `profile use` to switch. Feed new Subscription URLs to `ratash profile add --stdin --json` through protected standard input. Never put a secret in arguments, logs or chat.
+- For Profiles, use `profile refresh` to download again, `profile use` to change the base or `profile remove` to preview removing a non-base subscription. Feed new Subscription URLs to `ratash profile add --stdin --json` through protected standard input. Never put a secret in arguments, logs or chat.
 
 Choose one preview and substitute values from the relevant list.
 
@@ -65,7 +100,7 @@ ratash profile refresh "$profile" --json
 
 Review the exact change, `checks`, `start_core` and `restart_core`. Stop on failure, no change or a missing ID. Applying can interrupt the current session. Proceed only if the user authorized the specific switch and its impact. Run `ratash apply "$preflight_id" --json` separately. Only the latest ID is valid, once within five minutes. Applying repeats the checks. Verify Core health, `tun.effective`, the changed resource and a fresh connection afterward.
 
-Lifecycle commands and removing an Inactive Profile take effect immediately. Only run them when explicitly requested.
+Lifecycle commands take effect immediately. Only run them when explicitly requested.
 
 ## Handle failures
 

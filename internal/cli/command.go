@@ -41,20 +41,23 @@ var commands = []command{
 	{"connections list", "List a bounded snapshot of active connections", "get_status", "connections", nil},
 	{"doctor", "Check local runtime health without connecting or sending traffic", "get_status", "doctor", nil},
 	{"status", "Print one status snapshot", "get_status", "status", nil},
-	{"profile", "Add, list, activate, and remove subscription Profiles", "", "", nil},
+	{"config", "Inspect or preview layered configuration", "", "", nil},
+	{"config show", "Show current settings and the local YAML path", "config_show", "configuration", nil},
+	{"config import", "Preview a local YAML replacement from standard input", "config_import", "preflight", nil},
+	{"profile", "Manage subscriptions and choose a base", "", "", nil},
 	{"profile add", "Preview an HTTP(S) subscription from --stdin or a URL", "profile_add", "preflight", []argument{{"subscription_url", "HTTP(S) subscription URL"}}},
 	{"profile list", "List saved Profiles and their refresh state", "profile_list_page", "profiles", nil},
-	{"profile use", "Preview activation of a saved Profile Snapshot", "profile_use", "preflight", []argument{profileArg}},
+	{"profile use", "Preview a new base for settings and rules", "profile_use", "preflight", []argument{profileArg}},
 	{"profile refresh", "Preview a freshly downloaded Profile Snapshot", "profile_refresh", "preflight", []argument{profileArg}},
-	{"profile remove", "Remove an Inactive Profile", "profile_remove", "profile_mutation", []argument{profileArg}},
+	{"profile remove", "Preview removal of a non-base Profile", "profile_remove", "preflight", []argument{profileArg}},
 	{"proxy", "List Proxy Groups and select Nodes", "", "", nil},
 	{"proxy groups", "List Proxy Groups and their selected Nodes", "proxy_groups_page", "groups", nil},
 	{"proxy list", "List the Nodes exposed by one Proxy Group", "proxy_list_page", "proxies", []argument{groupArg}},
 	{"proxy select", "Preview a Node selection in a Proxy Group", "proxy_select", "preflight", []argument{groupArg, nodeArg}},
-	{"latency", "Inspect latency for Active Profile Nodes", "", "", nil},
-	{"latency list", "List latency samples for all Active Profile Nodes", "latency_list", "latencies", nil},
+	{"latency", "Inspect latency across all Profiles", "", "", nil},
+	{"latency list", "List latency samples for all Nodes", "latency_list", "latencies", nil},
 	{"latency probe", "Schedule a Delay Probe for one Node or all eligible Nodes", "run_delay_probe", "probe", []argument{{"node", "Optional Node ID or unique name"}}},
-	{"latency show", "Show the latency sample for one Active Profile Node", "latency_show", "latency", []argument{nodeArg}},
+	{"latency show", "Show the latency sample for one Node", "latency_show", "latency", []argument{nodeArg}},
 	{"apply", "Commit one reviewed change using its single-use preflight ID", "apply_change", "rule_mutation", []argument{{"preflight_id", "ID returned by the latest preflight"}}},
 	{"rule", "List and atomically mutate the Local Rule Set", "", "", nil},
 	{"rule list", "List Local Rule Set entries in effective order", "rule_list_page", "rules", nil},
@@ -88,7 +91,7 @@ func (in invocation) unexpected(value string) string {
 	if flag {
 		value, _, _ = strings.Cut(value, "=")
 	}
-	if in.operation == "profile_add" && (in.payload["subscription_url"] == nil || !flag || strings.ContainsAny(value, ":?")) {
+	if in.operation == "config_import" || in.operation == "profile_add" && (in.payload["subscription_url"] == nil || !flag || strings.ContainsAny(value, ":?")) {
 		value = "[REDACTED]"
 	}
 	msg := fmt.Sprintf("unexpected argument '%s' found", safe(value))
@@ -202,7 +205,7 @@ func (in *invocation) parseOptions(args []string) string {
 			in.payload["wait"] = true
 			continue
 		case "--stdin":
-			if in.operation != "profile_add" {
+			if in.operation != "profile_add" && in.operation != "config_import" {
 				return in.unexpected(a)
 			}
 			if in.stdin {
@@ -295,7 +298,11 @@ func (in *invocation) parseOptions(args []string) string {
 		position = flag
 		in.payload["placement"] = placement
 	}
-	if in.stdin {
+	if in.operation == "config_import" {
+		if !in.stdin || in.payload["expected_generation"] == nil {
+			return in.usageError("supply --stdin and --expected-generation <GENERATION>")
+		}
+	} else if in.stdin {
 		if n != 0 {
 			return in.usageError("supply a Subscription URL or --stdin, not both")
 		}

@@ -9,6 +9,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/zoubingwu/ratash/internal/ipc"
 	"github.com/zoubingwu/ratash/internal/state"
@@ -59,23 +60,37 @@ func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		// The one-shot process exits on cancellation, releasing the reader.
 		input := make(chan string, 1)
 		go func() {
-			raw, err := io.ReadAll(io.LimitReader(stdin, 8192+3))
+			limit := 8192 + 3
+			if in.operation == "config_import" {
+				limit = state.MaxLocal + 1
+			}
+			raw, err := io.ReadAll(io.LimitReader(stdin, int64(limit)))
 			if err != nil {
 				input <- ""
 				return
 			}
+			if in.operation == "config_import" {
+				input <- string(raw)
+				return
+			}
 			input <- strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
 		}()
-		var url string
+		var data string
 		select {
 		case <-ctx.Done():
 			return 130
-		case url = <-input:
+		case data = <-input:
 		}
-		if !state.ValidURL(url) {
+		if in.operation == "config_import" {
+			if len(data) == 0 || len(data) > state.MaxLocal || !utf8.ValidString(data) {
+				return (&failure{Code: "usage", Message: "Expected 1 to 131072 bytes of UTF-8 YAML"}).write(stderr, in.json, false)
+			}
+			in.payload["local_yaml"] = data
+		} else if !state.ValidURL(data) {
 			return (&failure{Code: "invalid_subscription_url", Message: "Expected one HTTP(S) Subscription URL on standard input"}).write(stderr, in.json, false)
+		} else {
+			in.payload["subscription_url"] = data
 		}
-		in.payload["subscription_url"] = url
 	}
 	if in.follow {
 		return in.followLogs(ctx, stdout, stderr, call, follow)

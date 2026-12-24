@@ -36,6 +36,8 @@ func (c command) usage(options string) string {
 		switch c.operation {
 		case "rule_add":
 			u += " " + placementUsage
+		case "config_import":
+			u += " --stdin --expected-generation <GENERATION>"
 		case "proxy_select":
 			u += " --expected-generation <GENERATION>"
 		}
@@ -51,6 +53,8 @@ func (c command) options(long bool) []argument {
 	switch c.operation {
 	case "run_delay_probe":
 		opts = []argument{{"    --wait", "Wait up to 30 seconds for new results"}, {"    --expected-generation <GENERATION>", "Reject a different Runtime Generation"}}
+	case "config_import":
+		opts = []argument{{"    --stdin", "Read the complete local YAML layer from standard input"}}
 	case "profile_add":
 		opts = []argument{{"    --stdin", "Read a single Subscription URL from standard input instead of an argument"}}
 	case "rule_add":
