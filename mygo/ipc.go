@@ -340,6 +340,20 @@ func (cl *client) resume(ctx context.Context) {
 	}()
 }
 
+// The successor must survive desktop exit. The installed helper independently
+// checks the release, connection intent and incumbent under the lifecycle lease.
+func (cl *client) upgradeSupervisor(version string) {
+	if !cl.wantsConnection() {
+		return
+	}
+	var owner struct{ Release string }
+	data, err := os.ReadFile(filepath.Join(cl.root, "supervisor.lock", "owner.json"))
+	if err != nil || json.Unmarshal(data, &owner) != nil || owner.Release == "" || owner.Release == version {
+		return
+	}
+	_ = command(context.Background(), "__supervisor", "--handoff").Run()
+}
+
 func (cl *client) stopped() bool {
 	if cl.root == "" {
 		return false

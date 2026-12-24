@@ -48,6 +48,14 @@ func connect(ctx context.Context) (control.Runtime, error) {
 	return runtimeClient{c}, nil
 }
 
+func attach(ctx context.Context, ticket string, check func(config.Endpoint, uint64, string) error) (control.Runtime, error) {
+	c, err := service.Attach(ctx, ticket, check)
+	if err != nil {
+		return nil, err
+	}
+	return runtimeClient{c}, nil
+}
+
 func main() {
 	if err := service.LaunchBundledCLI(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -78,6 +86,12 @@ func run(ctx context.Context, args []string) int {
 			}
 			return 0
 		case "__supervisor":
+			if len(args) == 2 && args[1] == "--handoff" {
+				if lifecycle.ServeSuccessor(ctx, connect, attach) != nil {
+					return 5
+				}
+				return 0
+			}
 			if len(args) != 1 || lifecycle.Serve(ctx, connect, os.Stdout) != nil {
 				return 5
 			}

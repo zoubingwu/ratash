@@ -17,6 +17,7 @@ import (
 // its connection on owner death, releasing the corresponding guardian.
 type Client struct {
 	conn              net.Conn
+	canTransfer       bool
 	ep                config.Endpoint
 	binary            string
 	rpc               sync.Mutex
@@ -51,6 +52,7 @@ func Dial(ctx context.Context) (*Client, error) {
 		return nil, ErrUnavailable
 	}
 	c.ep, c.binary = *reply.Endpoint, reply.Binary
+	c.canTransfer = reply.Changed
 	return c, nil
 }
 
@@ -122,7 +124,8 @@ func (c *Client) call(ctx context.Context, r request, upload func(io.Writer) err
 	// Drain each in-flight request on the persistent connection. Interrupting
 	// a status read or validation would otherwise tear down the running Core
 	// and make a transaction's previous generation unavailable for rollback.
-	if r.Operation == "open" || r.Operation == "refresh" || r.Operation == "stop" {
+	switch r.Operation {
+	case "attach", "ready", "open", "refresh", "stop":
 		if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 			deadline = d
 		}

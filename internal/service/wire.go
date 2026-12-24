@@ -24,6 +24,8 @@ type request struct {
 	Manifest   *manifest `json:",omitempty"`
 	Needs      needs     `json:",omitempty"`
 	Digest     string    `json:",omitempty"`
+	Ticket     string    `json:",omitempty"`
+	Instance   uint64    `json:",omitempty"`
 }
 
 type manifest struct {
@@ -33,14 +35,16 @@ type manifest struct {
 	Files  []asset
 }
 type response struct {
-	Version  int
-	Error    string           `json:",omitempty"`
-	Endpoint *config.Endpoint `json:",omitempty"`
-	Binary   string           `json:",omitempty"`
-	Changed  bool             `json:",omitempty"`
-	Status   *status          `json:",omitempty"`
-	Logs     []Log            `json:",omitempty"`
-	Dropped  uint64           `json:",omitempty"`
+	Generation uint64 `json:",omitempty"`
+	Digest     string `json:",omitempty"`
+	Version    int
+	Error      string           `json:",omitempty"`
+	Endpoint   *config.Endpoint `json:",omitempty"`
+	Binary     string           `json:",omitempty"`
+	Changed    bool             `json:",omitempty"`
+	Status     *status          `json:",omitempty"`
+	Logs       []Log            `json:",omitempty"`
+	Dropped    uint64           `json:",omitempty"`
 }
 type status struct {
 	PID       int

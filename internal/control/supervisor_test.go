@@ -423,3 +423,62 @@ func TestLiveLogPrivacy(t *testing.T) {
 		t.Fatal("live logs must redact before delivery")
 	}
 }
+
+type transferRuntime struct {
+	*fixtureRuntime
+	accept bool
+	stops  int
+}
+
+func (r *transferRuntime) Handoff(_ context.Context, _ string, gen, id uint64) bool {
+	return r.accept && gen == 9 && id == r.instance
+}
+func (r *transferRuntime) Stop(context.Context) error { r.stops++; return nil }
+
+func TestSupervisorAdoptsLiveCore(t *testing.T) {
+	f, root := fixture(t)
+	loadV1Fixture(t, root)
+	r := &transferRuntime{fixtureRuntime: f}
+	factory := func(context.Context) (Runtime, error) { return r, nil }
+	old, err := Open(t.Context(), root, factory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := old.Identity()
+	st := old.current()
+	if old.Handoff(t.Context(), "ticket", before.Instance) || old.ctx.Err() != nil {
+		t.Fatal("failed handoff interrupted incumbent")
+	}
+	if _, err := InspectRuntime(t.Context(), root, r.ep, st.Generation+1, st.ConfigID); err == nil {
+		t.Fatal("adopted stale state")
+	}
+	adopt, err := InspectRuntime(t.Context(), root, r.ep, st.Generation, st.ConfigID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.accept = true
+	if !old.Handoff(t.Context(), "ticket", before.Instance) {
+		t.Fatal("handoff rejected")
+	}
+	old.Handle(t.Context(), "routing_mode", object{"mode": "global", "expected_generation": json.Number("9")}, func(reply object) error {
+		if reply["error"] == nil {
+			t.Error("retiring Supervisor accepted a mutation")
+		}
+		return nil
+	})
+	if err := old.Close(); err != nil || r.stops != 0 {
+		t.Fatal("retiring Supervisor stopped Core", err)
+	}
+	next, err := adopt.Start(t.Context(), root, factory, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := next.Identity()
+	if after.PID != before.PID || after.Instance != before.Instance || after.Generation != before.Generation ||
+		after.Endpoint != before.Endpoint || len(f.history()) != 1 || f.selects.Load() != 1 {
+		t.Fatal("runtime changed during adoption", before, after)
+	}
+	if err := next.Close(); err != nil || r.stops != 1 {
+		t.Fatal("ordinary shutdown did not stop Core", err)
+	}
+}

@@ -35,6 +35,9 @@ func main() {
 		started: make(chan struct{}), initial: make(chan update), saved: !errors.Is(manifestErr, os.ErrNotExist),
 		viewState: newView(), saves: make(chan preferences, 1),
 	}
+	if runtime.GOOS == "darwin" && installedDesktop() && !elevated() {
+		go d.client.upgradeSupervisor(version)
+	}
 	d.watch()
 	d.art = loadArt()
 	if err != nil {
