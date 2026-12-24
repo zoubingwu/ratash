@@ -84,7 +84,7 @@ Review the candidate settings and checks as described below. Re-read `config sho
 
 ## Preview one authorized change
 
-A routing preview sends real HTTPS requests through a temporary Core to api.openai.com, github.com and www.gstatic.com. Use `--check-host` for an additional service whose HTTPS root returns 2xx. Redirects fail the check. Even `--dry-run` sends requests but gives no apply ID. A refresh with unchanged runtime configuration skips the route checks and restart. Use `ratash help agent routing` or the command's `--help` to check syntax.
+A routing preview sends real HTTPS requests through a temporary Core to api.openai.com, github.com, www.gstatic.com, generativelanguage.googleapis.com, api.anthropic.com and www.youtube.com. Use `--check-host` for an additional service whose HTTPS root returns 2xx. Redirects fail the check. Even `--dry-run` sends requests but gives no apply ID. A refresh with unchanged runtime configuration skips the route checks and restart. Use `ratash help agent routing` or the command's `--help` to check syntax.
 
 - For rules, read the current list and copy the complete, case-sensitive Rule String and anchor. Use exactly one placement for add. Place specific rules before broader matches. If the preview returns `possible_shadow`, inspect the overlapping rule and confirm that fallthrough is intended. Pass the list's `runtime_generation` as `$generation`.
 - For a Node, choose a selectable group and a selectable member by ID. Skip ambiguous members. Use the generation from that Node list.

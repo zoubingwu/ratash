@@ -38,7 +38,10 @@ func ValidCheckHost(host string) bool {
 }
 
 func CheckHosts(extra string) []string {
-	hosts := []string{"api.openai.com", "github.com", "www.gstatic.com"}
+	hosts := []string{
+		"api.openai.com", "github.com", "www.gstatic.com",
+		"generativelanguage.googleapis.com", "api.anthropic.com", "www.youtube.com",
+	}
 	if extra != "" && !slices.Contains(hosts, extra) {
 		hosts = append(hosts, extra)
 	}
@@ -81,9 +84,12 @@ func CheckRoutes(ctx context.Context, proxy *url.URL, extra string) []Check {
 func checkHost(ctx context.Context, client *http.Client, host string) Check {
 	path := "/"
 	switch host {
-	case "api.openai.com":
+	case "api.openai.com", "api.anthropic.com":
 		path = "/v1/models"
-	case "www.gstatic.com":
+	case "generativelanguage.googleapis.com":
+		// The models endpoint returns 403 without a key. Discovery is public.
+		path = "/$discovery/rest?version=v1beta"
+	case "www.gstatic.com", "www.youtube.com":
 		path = "/generate_204"
 	}
 	row := Check{Host: host}
@@ -92,6 +98,8 @@ func checkHost(ctx context.Context, client *http.Client, host string) Check {
 		row.Reason = "invalid_host"
 		return row
 	}
+	// Suppress the default Go User-Agent on every origin request.
+	req.Header.Set("User-Agent", "")
 	start := time.Now()
 	resp, err := client.Do(req)
 	row.Elapsed = time.Since(start).Milliseconds()
@@ -106,10 +114,12 @@ func checkHost(ctx context.Context, client *http.Client, host string) Check {
 	row.Status = resp.StatusCode
 	row.Passed = row.Status >= 200 && row.Status < 300
 	switch host {
-	case "api.openai.com":
+	case "api.openai.com", "api.anthropic.com":
 		row.Passed = row.Status == 200 || row.Status == http.StatusUnauthorized
-	case "www.gstatic.com":
+	case "www.gstatic.com", "www.youtube.com":
 		row.Passed = row.Status == http.StatusNoContent
+	case "generativelanguage.googleapis.com":
+		row.Passed = row.Status == http.StatusOK
 	}
 	if !row.Passed {
 		row.Reason = "unexpected_status"
