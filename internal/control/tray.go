@@ -71,7 +71,12 @@ func (s *Supervisor) traySnapshot() (object, *failure) {
 		}
 		rows = append(rows, r)
 	}
+	profiles := make([]object, len(st.Profiles))
+	for i, p := range st.Profiles {
+		profiles[i] = object{"id": p.ID, "name": p.Name}
+	}
 	return output("tray_snapshot", object{
+		"profiles":           profiles,
 		"runtime_generation": st.Generation, "mode": st.Mode,
 		"groups": rows, "more": len(rows) < len(groups),
 	}), nil

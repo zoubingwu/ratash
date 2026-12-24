@@ -92,6 +92,7 @@ func (d *desktop) syncTray() {
 type traySnapshot struct {
 	Generation uint64 `json:"runtime_generation"`
 	Mode       string
+	Profiles   []identity
 	Groups     []trayGroup
 	More       bool
 }
@@ -171,9 +172,7 @@ func (d *desktop) trayItems(data *traySnapshot) []*menuItem {
 		list = append(list, item("View error…", "", func() { d.show(d.tab) }), sep())
 	}
 	if s.configured() {
-		profile := item("Profile", "", func() { d.show(profiles) })
-		profile.Badge = s.Profile.Value.Name
-		list = append(list, profile)
+		list = append(list, d.profileMenu(data))
 	}
 	if data != nil {
 		key := s.key()
@@ -187,7 +186,7 @@ func (d *desktop) trayItems(data *traySnapshot) []*menuItem {
 			})
 			m.Type, m.Checked = mygo.MenuItemCheckbox, value == data.Mode
 			if m.Checked {
-				mode.Badge = name
+				mode.Label = trayLabel("Routing Mode", name)
 			}
 			mode.Submenu = append(mode.Submenu, m)
 		}
@@ -196,8 +195,8 @@ func (d *desktop) trayItems(data *traySnapshot) []*menuItem {
 			list = append(list, d.proxyMenu(data))
 		}
 	} else if s.online() {
-		proxy := item("Proxy…", "", func() { d.show(proxies) })
-		proxy.Badge = displayName(s.Node.Value.Name)
+		proxy := trayLink("Proxy", displayName(s.Node.Value.Name), func() { d.show(proxies) })
+		proxy.Label += "…"
 		list = append(list, proxy)
 	}
 	if s.configured() {
@@ -206,6 +205,44 @@ func (d *desktop) trayItems(data *traySnapshot) []*menuItem {
 	open := item("Open Ratash", "", func() { d.show(d.tab) })
 	prefs := item("Settings…", "", func() { d.show(settings) })
 	return append(list, open, prefs, sep(), &menuItem{Label: "Quit Ratash", Role: mygo.RoleQuit})
+}
+
+func trayLabel(label, value string) string {
+	if value == "" {
+		return label
+	}
+	return label + ": " + value
+}
+
+func trayLink(label, value string, open func()) *menuItem {
+	if runtime.GOOS == "darwin" {
+		return item(trayLabel(label, value), "", open)
+	}
+	m := item(label, "", open)
+	m.Badge = value
+	return m
+}
+
+func (d *desktop) profileMenu(data *traySnapshot) *menuItem {
+	key := d.status.key()
+	name := d.status.Profile.Value.Name
+	manage := func() { d.show(profiles) }
+	if data == nil || len(data.Profiles) == 0 {
+		return trayLink("Profile", name, manage)
+	}
+	menu := &menuItem{Label: trayLabel("Profile", name)}
+	for _, p := range data.Profiles {
+		choice := item(p.Name, "", func() {
+			if p.ID != key.profile && d.status.key() == key && d.status.online() && !d.busy() {
+				d.run(action{op: "profile_use", profile: p.ID}, nil)
+			}
+		})
+		choice.Type, choice.Checked = mygo.MenuItemCheckbox, p.ID == key.profile
+		choice.Disabled = d.busy()
+		menu.Submenu = append(menu.Submenu, choice)
+	}
+	menu.Submenu = append(menu.Submenu, mygo.Separator(), item("Manage Profiles…", "", manage))
+	return menu
 }
 
 func (d *desktop) proxyMenu(data *traySnapshot) *menuItem {
@@ -223,7 +260,7 @@ func (d *desktop) proxyMenu(data *traySnapshot) *menuItem {
 		g := &data.Groups[i]
 		if data.Mode == "global" {
 			if g.Name == "GLOBAL" {
-				proxy.Badge = trayName(g.Current)
+				proxy.Label = trayLabel("Proxy", trayName(g.Current))
 				proxy.Submenu = d.trayGroup(g).Submenu
 				break
 			}
@@ -233,7 +270,7 @@ func (d *desktop) proxyMenu(data *traySnapshot) *menuItem {
 			active = append(active, d.trayGroup(g))
 			seen[g.Name] = true
 			if g.Name == s.Group.Value {
-				proxy.Badge = trayName(g.Current)
+				proxy.Label = trayLabel("Proxy", trayName(g.Current))
 			}
 		}
 	}

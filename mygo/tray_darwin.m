@@ -47,8 +47,7 @@ int ratash_speed(const uint8_t *icon, int size, const uint8_t *up, const uint8_t
 - (instancetype)initWithItem:(NSMenuItem *)item {
     self = [super initWithFrame:NSMakeRect(0, 0, 264, 46)];
     if (!self) return nil;
-    // Align both labels with the menu text and keep the dot in the checkmark gutter.
-    const CGFloat labelX = 22;
+    const CGFloat labelX = 12;
     NSTextField *title = [NSTextField labelWithString:item.title];
     title.font = [NSFont menuFontOfSize:0];
     title.frame = NSMakeRect(labelX, 22, 180, 19);
@@ -58,11 +57,6 @@ int ratash_speed(const uint8_t *icon, int size, const uint8_t *up, const uint8_t
     status.textColor = NSColor.secondaryLabelColor;
     status.frame = NSMakeRect(labelX, 5, 170, 16);
     [self addSubview:status];
-    NSView *dot = [[NSView alloc] initWithFrame:NSMakeRect(labelX - 11, 9, 8, 8)];
-    dot.wantsLayer = YES;
-    dot.layer.cornerRadius = 4;
-    dot.layer.backgroundColor = ([item.toolTip isEqual:@"Connected"] ? NSColor.systemGreenColor : NSColor.systemGrayColor).CGColor;
-    [self addSubview:dot];
     NSSwitch *toggle = [NSSwitch new];
     [toggle sizeToFit];
     toggle.autoresizingMask = NSViewMinXMargin;
@@ -82,8 +76,10 @@ uintptr_t ratash_watch_menu(void) {
         object:nil queue:nil usingBlock:^(NSNotification *note) {
             NSMenu *menu = note.object;
             NSMenuItem *item = menu.itemArray.firstObject;
-            if (!menu.supermenu && [item.title isEqual:@"Ratash"] && item.toolTip && !item.view)
+            if (!menu.supermenu && [item.title isEqual:@"Ratash"] && item.toolTip && !item.view) {
+                menu.showsStateColumn = NO;
                 item.view = [[RatashConnectionRow alloc] initWithItem:item];
+            }
         }];
     return (uintptr_t)CFBridgingRetain(token);
 }
