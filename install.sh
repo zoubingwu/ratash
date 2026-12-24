@@ -6,6 +6,8 @@ package_identifier='io.ratash'
 ratash_binary='/usr/local/bin/ratash'
 installed_uninstaller='/usr/local/share/ratash/uninstall.sh'
 temporary_directory=''
+protected_directory=''
+resume=false
 
 usage() {
     echo 'Usage: install.sh [install|update|uninstall]'
@@ -25,6 +27,12 @@ progress() {
 }
 
 cleanup() {
+    if [ "$resume" = true ]; then
+        "$ratash_binary" __resume || echo 'Ratash: Open Ratash to restore the connection.' >&2
+    fi
+    if [ -n "$protected_directory" ]; then
+        /usr/bin/sudo -n /bin/rm -rf -- "$protected_directory" || true
+    fi
     if [ -n "$temporary_directory" ] && [ -d "$temporary_directory" ]; then
         /bin/rm -rf -- "$temporary_directory"
     fi
@@ -33,7 +41,7 @@ cleanup() {
 download() {
     source_url=$1
     destination=$2
-    /usr/bin/curl \
+    /usr/bin/curl --disable \
         --fail \
         --silent \
         --show-error \
@@ -114,29 +122,33 @@ make_temporary_directory() {
 }
 
 verify_package() {
-    package_name=$1
-    package_directory=$2
-    (
-        CDPATH= cd -- "$package_directory"
-        [ "$(/usr/bin/shasum -a 256 "$package_name")" = "$(/bin/cat "$package_name.sha256")" ] \
-            || fail 'The installer checksum does not match.'
-        signature=$(LC_ALL=C /usr/sbin/pkgutil --check-signature "$package_name")
-        printf '%s\n' "$signature" | /usr/bin/grep -Eq '^ *1\. Developer ID Installer: .+ \(7XHD3254Y2\)$' \
-            || fail 'The installer was not signed by the Ratash developer.'
-        /usr/sbin/spctl --assess --type install "$package_name"
-    )
+    file=$1
+    shift
+    actual=$("$@" /usr/bin/shasum -a 256 "$file")
+    [ "${actual%% *}  $package_name" = "$expected" ] || fail 'The installer checksum does not match.'
+    signature=$("$@" /usr/bin/env LC_ALL=C /usr/sbin/pkgutil --check-signature "$file")
+    printf '%s\n' "$signature" | /usr/bin/grep -Eq '^ *1\. Developer ID Installer: .+ \(7XHD3254Y2\)$' \
+        || fail 'The installer was not signed by the Ratash developer.'
+    "$@" /usr/sbin/spctl --assess --type install "$file"
 }
 
 acquire_privileges() {
     /usr/bin/sudo -v
 }
 
-stop_ratash() {
-    restart=false
-    if [ -x "$ratash_binary" ]; then
-        stopped=$(/usr/local/bin/ratash stop --json)
-        restart=$(printf '%s' "$stopped" | /usr/bin/plutil -extract data.changed raw -o - -)
+pause_ratash() {
+    [ -x "$ratash_binary" ] || return 0
+    resume=true
+    if "$ratash_binary" __pause 2>/dev/null; then
+        return
     fi
+    # Older launchers have no maintenance mode. Use the signed incoming CLI
+    # as the desktop user so upgrading never needs an explicit Disconnect.
+    expanded="$temporary_directory/expanded"
+    /usr/sbin/pkgutil --expand-full "$package" "$expanded"
+    helper="$expanded/Payload/usr/local/bin/ratash"
+    /usr/bin/codesign --verify --strict -R='anchor apple generic and identifier "ratash" and certificate leaf[subject.OU] = "7XHD3254Y2"' "$helper"
+    "$helper" __pause
 }
 
 install_package() {
@@ -158,12 +170,16 @@ verify_installation() {
     /usr/bin/sudo /bin/launchctl print 'system/io.ratash.core-runtime' >/dev/null
 }
 
-start_ratash() {
-    /usr/local/bin/ratash start --json
-}
-
 has_installed_uninstaller() {
-    [ -x "$installed_uninstaller" ]
+    is_installed && [ -f "$installed_uninstaller" ] && [ -x "$installed_uninstaller" ] || return 1
+    /usr/sbin/pkgutil --files "$package_identifier" | /usr/bin/grep -Fxq 'usr/local/share/ratash/uninstall.sh' || return 1
+    for entry in /usr /usr/local /usr/local/share /usr/local/share/ratash "$installed_uninstaller"; do
+        [ ! -L "$entry" ] && [ "$(/usr/bin/stat -f '%u' "$entry")" = 0 ] || return 1
+        mode=$(/usr/bin/stat -f '%Lp' "$entry") || return 1
+        [ $((0$mode & 022)) -eq 0 ] || return 1
+        # Extended ACLs may grant writes independently of the mode bits.
+        case "$(/bin/ls -lde "$entry")" in *" allow "*) return 1 ;; esac
+    done
 }
 
 ratash_artifact_exists() {
@@ -171,6 +187,7 @@ ratash_artifact_exists() {
 }
 
 run_uninstaller() {
+    has_installed_uninstaller || fail 'The installed uninstaller is not trusted.'
     /usr/bin/sudo "$installed_uninstaller"
 }
 
@@ -203,23 +220,26 @@ install_release() {
     download "$asset_url" "$package"
     download "$asset_url.sha256" "$checksum"
     progress 'Verifying the downloaded package...'
-    verify_package "$package_name" "$temporary_directory"
+    expected=$(/bin/cat "$checksum")
+    verify_package "$package"
     require_desktop_closed
     progress 'Requesting administrator access...'
     acquire_privileges
+    protected_directory=$(/usr/bin/sudo /usr/bin/mktemp -d /private/tmp/ratash-install.XXXXXXXX)
+    protected_package="$protected_directory/$package_name"
+    /usr/bin/sudo /usr/bin/tee "$protected_package" <"$package" >/dev/null
+    verify_package "$protected_package" /usr/bin/sudo
     progress 'Preparing the current service...'
-    stop_ratash >/dev/null
+    pause_ratash
     progress "Installing version $version..."
-    install_package "$package"
+    install_package "$protected_package"
     progress 'Verifying the installation...'
     verify_installation "$version"
-    if [ "$restart" = true ]; then
-        progress 'Starting the service...'
-        start_ratash >/dev/null
-        echo "Ratash $version is installed and running."
-    else
-        echo "Ratash $version is installed. Open Ratash in Applications to get started."
+    if [ "$resume" = true ]; then
+        "$ratash_binary" __resume
+        resume=false
     fi
+    echo "Ratash $version is installed. Open Ratash in Applications to get started."
 }
 
 uninstall_ratash() {
@@ -235,7 +255,7 @@ uninstall_ratash() {
     progress 'Requesting administrator access...'
     acquire_privileges
     progress 'Stopping the service...'
-    stop_ratash >/dev/null
+    "$ratash_binary" stop --json >/dev/null
     progress 'Removing the application...'
     run_uninstaller >/dev/null
     echo 'Ratash was removed. Your Profiles and rules were preserved.'
