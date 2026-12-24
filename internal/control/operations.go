@@ -434,11 +434,11 @@ func (s *Supervisor) selectNode(ctx context.Context, in input, st *state.State) 
 		}
 		details := object{"group": g.Name, "group_id": g.ID, "previous_node": g.Selected, "selected_node": mihomo.Identity{ID: *n.ID, Name: n.Name}}
 		saved := state.Selection{Group: g.Name, ID: *n.ID}
-		if g.Selected != nil && g.Selected.ID == *n.ID && slices.Contains(st.Owner(g.Name).Selections, saved) {
+		if g.Selected != nil && g.Selected.ID == *n.ID && st.HasSelection(saved) {
 			return s.preview(ctx, in, nil, details)
 		}
 		next := st.Clone()
-		next.Owner(g.Name).Choose(g.Name, *n.ID)
+		next.Choose(g.Name, *n.ID)
 		c := &pendingChange{next: next, config: s.applied, selection: &input{op: "proxy_select", group: g.ID, node: *n.ID}, snapshot: view.Snapshot}
 		return s.preview(ctx, in, c, details)
 	}
@@ -446,7 +446,7 @@ func (s *Supervisor) selectNode(ctx context.Context, in input, st *state.State) 
 		return nil, unavailable("Mihomo rejected the Node selection")
 	}
 	next := st.Clone()
-	next.Owner(g.Name).Choose(g.Name, *n.ID)
+	next.Choose(g.Name, *n.ID)
 	if s.metadata(next) != nil {
 		if g.Selected != nil && s.core.Select(s.ctx, g.Name, g.Selected.Name) == nil {
 			return nil, fail("external_operation_failed", "The Node selection was restored after persistence failed")

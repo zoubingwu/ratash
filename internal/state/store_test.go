@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -38,6 +39,8 @@ func TestUpgradeAndInterruptedCommit(t *testing.T) {
 	next.Generation++
 	next.Rules = next.Rules[1:]
 	next.Active().Name = "Changed"
+	local := Selection{Group: "local::Work", ID: old.Active().Selections[0].ID}
+	next.Choose(local.Group, local.ID)
 	if _, err = s.Prepare(next); err != nil {
 		t.Fatal(err)
 	}
@@ -62,6 +65,11 @@ func TestUpgradeAndInterruptedCommit(t *testing.T) {
 	after, err := s.Load()
 	if err != nil || after.Generation != 9 || len(after.Rules) != 1 || after.Active().Name != "Changed" || after.Active().Selections[0] != old.Active().Selections[0] {
 		t.Fatalf("lost committed state: %v", err)
+	}
+	switched := after.Clone()
+	switched.ActiveID = switched.Profiles[1].ID
+	if !slices.Contains(switched.Selections(), local) {
+		t.Fatal("lost local selection after switching the base")
 	}
 	for _, p := range after.Profiles {
 		raw, err := s.Snapshot(&p)

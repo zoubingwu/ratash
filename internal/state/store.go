@@ -45,16 +45,6 @@ type Profile struct {
 	Selections []Selection `json:"selections"`
 }
 
-func (p *Profile) Choose(group, id string) {
-	for i, s := range p.Selections {
-		if s.Group == group || p.ID+"::"+s.Group == group {
-			p.Selections[i] = Selection{group, id}
-			return
-		}
-	}
-	p.Selections = append(p.Selections, Selection{group, id})
-}
-
 type RuleEdit struct {
 	Kind   string
 	Target string `yaml:",omitempty"`
@@ -74,24 +64,26 @@ type ruleDocument struct {
 }
 
 type State struct {
-	Mode           string         `json:"routing_mode,omitempty"`
-	Overrides      *RuleOverrides `json:"overrides,omitempty"`
-	Local          []byte         `json:"-"`
-	LocalID        string         `json:"local_configuration,omitempty"`
-	Schema         int            `json:"schema_version"`
-	ActiveID       string         `json:"active_profile_id"`
-	ActiveRevision uint64         `json:"active_revision"`
-	RulesID        string         `json:"local_rule_set"`
-	RulesRevision  uint64         `json:"local_rule_set_revision"`
-	ConfigID       string         `json:"effective_configuration"`
-	Generation     uint64         `json:"runtime_generation"`
-	Profiles       []Profile      `json:"profiles"`
-	Rules          []string       `json:"rules,omitempty"`
-	Config         []byte         `json:"-"`
+	LocalSelections []Selection    `json:"local_selections,omitempty"`
+	Mode            string         `json:"routing_mode,omitempty"`
+	Overrides       *RuleOverrides `json:"overrides,omitempty"`
+	Local           []byte         `json:"-"`
+	LocalID         string         `json:"local_configuration,omitempty"`
+	Schema          int            `json:"schema_version"`
+	ActiveID        string         `json:"active_profile_id"`
+	ActiveRevision  uint64         `json:"active_revision"`
+	RulesID         string         `json:"local_rule_set"`
+	RulesRevision   uint64         `json:"local_rule_set_revision"`
+	ConfigID        string         `json:"effective_configuration"`
+	Generation      uint64         `json:"runtime_generation"`
+	Profiles        []Profile      `json:"profiles"`
+	Rules           []string       `json:"rules,omitempty"`
+	Config          []byte         `json:"-"`
 }
 
 func (s *State) Clone() *State {
 	c := *s
+	c.LocalSelections = slices.Clone(s.LocalSelections)
 	c.Profiles = slices.Clone(s.Profiles)
 	c.Rules = slices.Clone(s.Rules)
 	if s.Overrides != nil {
@@ -319,22 +311,32 @@ func (s *Store) legacyState(id string) (*State, error) {
 	return &st, e
 }
 
+func validSelections(rows []Selection) bool {
+	if len(rows) > 10000 {
+		return false
+	}
+	for _, sel := range rows {
+		if !strings.HasPrefix(sel.ID, "node_v1_") || !valid(strings.TrimPrefix(sel.ID, "node_v1_")) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Store) validate(st *State) error {
+	if !validSelections(st.LocalSelections) {
+		return ErrCorrupt
+	}
 	if st.ActiveRevision == 0 || st.Generation == 0 || st.RulesRevision == 0 || len(st.Profiles) > 1000 || st.Active() == nil || st.Active().ID != st.ActiveID || len(st.Rules) > 20000 || st.Overrides != nil && len(st.Overrides.Edits) > MaxRuleEdits {
 		return ErrCorrupt
 	}
 	ids := make(map[string]bool)
 	for i := range st.Profiles {
 		p := &st.Profiles[i]
-		if !validProfile(p.ID) || ids[p.ID] || !ValidURL(p.URL) || p.Revision == 0 || p.Name == "" || strings.IndexFunc(p.Name, unicode.IsControl) >= 0 || len(p.Selections) > 10000 {
+		if !validProfile(p.ID) || ids[p.ID] || !ValidURL(p.URL) || p.Revision == 0 || p.Name == "" || strings.IndexFunc(p.Name, unicode.IsControl) >= 0 || !validSelections(p.Selections) {
 			return ErrCorrupt
 		}
 		ids[p.ID] = true
-		for _, sel := range p.Selections {
-			if !strings.HasPrefix(sel.ID, "node_v1_") || !valid(strings.TrimPrefix(sel.ID, "node_v1_")) {
-				return ErrCorrupt
-			}
-		}
 		if _, err := s.Snapshot(p); err != nil {
 			return ErrCorrupt
 		}
@@ -648,7 +650,32 @@ func (s *Store) prune(st *State) {
 
 const MaxLocal = 128 << 10
 
-func (s *State) Owner(group string) *Profile {
+func (s *State) selectionRows(group string) (*[]Selection, string) {
+	if strings.HasPrefix(group, "local::") {
+		return &s.LocalSelections, "local::"
+	}
+	p := s.owner(group)
+	return &p.Selections, p.ID + "::"
+}
+
+func (s *State) HasSelection(choice Selection) bool {
+	rows, _ := s.selectionRows(choice.Group)
+	return slices.Contains(*rows, choice)
+}
+
+func (s *State) Choose(group, id string) {
+	rows, prefix := s.selectionRows(group)
+	choice := Selection{Group: group, ID: id}
+	for i, old := range *rows {
+		if old.Group == group || prefix+old.Group == group {
+			(*rows)[i] = choice
+			return
+		}
+	}
+	*rows = append(*rows, choice)
+}
+
+func (s *State) owner(group string) *Profile {
 	if id, _, ok := strings.Cut(group, "::"); ok {
 		for i := range s.Profiles {
 			if s.Profiles[i].ID == id {
@@ -660,7 +687,7 @@ func (s *State) Owner(group string) *Profile {
 }
 
 func (s *State) Selections() []Selection {
-	var result []Selection
+	result := slices.Clone(s.LocalSelections)
 	for i := range s.Profiles {
 		for _, sel := range s.Profiles[i].Selections {
 			if !strings.Contains(sel.Group, "::") && sel.Group != "GLOBAL" {
