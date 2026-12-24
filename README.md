@@ -77,7 +77,7 @@ ratash proxy groups --json
 
 **CLI edits now return a preview.** This covers local configuration, rules, node selection and subscription changes. Review the change and any warning about starting or restarting the Core. Only `ratash apply <preflight_id>` commits it. The latest ID works once within five minutes. Use `--dry-run` to check without generating an ID.
 
-Before switching routes, both preview and apply require HTTPS checks to `api.openai.com`, `github.com` and `www.gstatic.com` through a temporary Core with TUN disabled. Add `--check-host example.com` to test one more host. A failed check leaves the current configuration in place. A successful check cannot guarantee uninterrupted traffic during a restart.
+Before switching routes, both preview and apply require HTTPS checks to `api.openai.com`, `github.com`, `www.gstatic.com`, `generativelanguage.googleapis.com`, `api.anthropic.com` and `www.youtube.com` through a temporary Core with TUN disabled. All six checks must pass. Requests omit credentials, cookies and User-Agent headers at the destination. Sites can still see the route’s exit IP. These checks only verify reachability. Add `--check-host example.com` to test one more host. A failed check leaves the current configuration in place. A successful check cannot guarantee uninterrupted traffic during a restart.
 
 To add your own nodes or groups, run `ratash config show --json`. Edit a private copy of the returned `local_path`. Preview the complete file with `ratash config import --stdin --expected-generation "$generation" < draft.yaml`. Use the generation returned by the same read. The local layer survives subscription refreshes and base changes.
 
