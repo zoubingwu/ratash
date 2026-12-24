@@ -41,9 +41,8 @@
   "targets": {
     "aarch64-apple-darwin": {
       "architecture": "arm64",
-      "asset": "mihomo-darwin-arm64-v1.19.35.gz",
-      "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-darwin-arm64-v1.19.35.gz",
-      "sha256": "82964a173f0c8741e22cf361dd9b78da1e8840c02ec0a1af6b5aa849a684aed7"
+      "asset": "mihomo",
+      "sha256": "e80a7375e7957eda9e94e2684e2eb4d8e596bf2c9cd1fe479b3002527ae7774e"
     }
   }
 }

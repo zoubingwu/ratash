@@ -32,12 +32,7 @@ if ((Get-Item "$out\desktop\Ratash.exe").VersionInfo.ProductVersion -ne $version
 }
 
 $core = 'v1.19.35'
-$file = "mihomo-windows-amd64-compatible-$core.zip"
-Get-PinnedFile "https://github.com/MetaCubeX/mihomo/releases/download/$core/$file" "$tools\$file" 'ef7dd4dfd66a3c0f89325b6a69a946ca0962f5419c2e35df70d64647cde5dc6a'
-Expand-Archive -LiteralPath "$tools\$file" -DestinationPath "$work\core"
-$binary = @(Get-ChildItem "$work\core" -Filter '*.exe' -File -Recurse)
-if ($binary.Count -ne 1) { throw 'Unexpected Mihomo archive.' }
-Copy-Item -LiteralPath $binary[0].FullName -Destination "$out\ratash-mihomo.exe"
+python scripts/build-mihomo.py windows/amd64 "$out\ratash-mihomo.exe"
 $manifest = "fixtures\mihomo\$core\geodata-manifest.json"
 $catalog = Get-Content -Raw $manifest | ConvertFrom-Json
 if ($catalog.core_version -ne $core -or $catalog.assets.Count -ne 4) { throw 'Invalid Geo data manifest.' }

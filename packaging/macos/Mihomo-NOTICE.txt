@@ -1,7 +1,7 @@
 Ratash includes Mihomo v1.19.35, distributed under GPL-3.0.
 
 The complete corresponding source is published with each Ratash release as
-mihomo-v1.19.35-source.tar.gz and is also available from the upstream tag:
+mihomo-v1.19.35-source.tar.gz and includes Ratash dependency updates. The upstream tag is available at:
 
 https://github.com/MetaCubeX/mihomo/tree/v1.19.35
 

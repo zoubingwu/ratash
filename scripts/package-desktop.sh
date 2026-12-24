@@ -9,14 +9,10 @@ manifest="fixtures/mihomo/$core_version/geodata-manifest.json"
 case "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" in
     linux/amd64)
         arch=amd64
-        target=x86_64-unknown-linux-gnu
-        core_file="mihomo-linux-amd64-compatible-$core_version.gz"
-        core_hash=798912cbd19709af3851cfa774870c60750f6475d78dbf3379b56c68cd81ed6f ;;
+        target=x86_64-unknown-linux-gnu ;;
     linux/arm64)
         arch=arm64
-        target=aarch64-unknown-linux-gnu
-        core_file="mihomo-linux-arm64-$core_version.gz"
-        core_hash=c905e5b269be631c0b0335ea23e26693d168f01ffc6bedcd818f6e7fa86fcf94 ;;
+        target=aarch64-unknown-linux-gnu ;;
     *) echo "Use an x86-64 or arm64 Linux host." >&2; exit 2 ;;
 esac
 mkdir -p target/tools dist
@@ -44,10 +40,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -mod=readonly -trimpath -buildv
     -ldflags='-s -w -buildid=' -o "$out/ratash" ./cmd/ratash
 python3 mygo/build.py "linux/$arch"
 install -Dm 0755 "target/mygo/linux-$arch/Ratash" "$out/desktop/Ratash"
-fetch "https://github.com/MetaCubeX/mihomo/releases/download/$core_version/$core_file" \
-    "target/tools/$core_file" "$core_hash"
-gzip -dc "target/tools/$core_file" >"$out/ratash-mihomo"
-chmod 755 "$out/ratash-mihomo"
+python3 scripts/build-mihomo.py "linux/$arch" "$out/ratash-mihomo"
 
 jq -e --arg core "$core_version" '.core_version == $core and (.assets | length) == 4' "$manifest" >/dev/null
 while read -r file url bytes digest; do

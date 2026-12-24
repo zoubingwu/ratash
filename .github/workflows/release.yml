@@ -151,7 +151,7 @@ jobs:
           wait "$assets"
           cd "$inputs"
           tar -cf "$RUNNER_TEMP/$TARGET.tar" \
-            ratash Ratash.app mihomo.gz geodata *.txt
+            ratash Ratash.app mihomo geodata *.txt
       - name: Save the Apple Silicon release inputs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -379,9 +379,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
-            'https://github.com/MetaCubeX/mihomo/archive/refs/tags/v1.19.35.tar.gz' \
-            --output 'dist/mihomo-v1.19.35-source.tar.gz'
+          python3 scripts/build-mihomo.py source dist/mihomo-v1.19.35-source.tar.gz
           (
             cd dist
             sha256sum mihomo-v1.19.35-source.tar.gz >mihomo-v1.19.35-source.tar.gz.sha256
