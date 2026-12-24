@@ -39,8 +39,10 @@ Both previews are unsigned. Installation and live TUN capture still need verific
 
 Choose **Add subscription**, paste an HTTP or HTTPS Clash subscription URL, then choose **Add and connect**. Routing starts immediately. **Quitting the app leaves the connection running.** Ratash remembers Connect and retries if the Core becomes unavailable. After a reboot, open Ratash to reconnect or enable **Settings → Open at login**. Disconnect stops retries and keeps Ratash disconnected across launches. The CLI shares this preference through `ratash start`, `ratash restart` and `ratash stop`.
 
-- **Proxies** lets you select a node, test latency, or right-click a node to add it to Favorites.
-- **Profiles** lets you refresh or switch subscriptions. Ratash reapplies your **Rules** edits to each subscription’s latest rules. Edits that depend on a specific rule wait until that exact rule appears once. Ratash skips additions and replacements that would duplicate an existing rule.
+- **Proxies** groups selectors by subscription and shows the current node for each group. Choose nodes or test latency across subscriptions without switching profiles.
+- **Profiles** manages subscriptions. Choose **Use as base** to select one subscription for settings and rules. All subscriptions still supply nodes and groups. Refreshing a subscription replaces its saved copy after validation.
+- **Configuration** shows the applied settings, including ports, DNS, TUN and sniffing. Local settings take priority over the base, which takes priority over defaults.
+- **Rules** shows the base subscription and the final rule order. Local YAML rules come first. Ordered CLI edits can insert, replace or remove rules. Exact edits wait for a unique matching rule.
 - **Connections** shows which rule and route matched each request. Open **Logs** for details.
 
 ## CLI and AI agents
@@ -54,9 +56,11 @@ ratash logs --filter github.com --tail 10
 ratash proxy groups --json
 ```
 
-**CLI edits now return a preview.** This covers rule edits, node selection and adding, refreshing or switching profiles. Review the change and any warning about starting or restarting the Core. Only `ratash apply <preflight_id>` commits it. The latest ID works once within five minutes. Use `--dry-run` to check without generating an ID.
+**CLI edits now return a preview.** This covers local configuration, rules, node selection and subscription changes. Review the change and any warning about starting or restarting the Core. Only `ratash apply <preflight_id>` commits it. The latest ID works once within five minutes. Use `--dry-run` to check without generating an ID.
 
 Before switching routes, both preview and apply require HTTPS checks to `api.openai.com`, `github.com` and `www.gstatic.com` through a temporary Core with TUN disabled. Add `--check-host example.com` to test one more host. A failed check leaves the current configuration in place. A successful check cannot guarantee uninterrupted traffic during a restart.
+
+To add your own nodes or groups, run `ratash config show --json`. Edit a private copy of the returned `local_path`. Preview the complete file with `ratash config import --stdin --expected-generation "$generation" < draft.yaml`. Use the generation returned by the same read. The local layer survives subscription refreshes and base changes.
 
 See the [Ratash agent skill](skills/ratash/SKILL.md). Run `ratash help agent --json` for the installed command contract or `ratash help agent troubleshooting` for read-only commands.
 

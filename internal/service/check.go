@@ -102,11 +102,10 @@ func trial(ctx context.Context, executable, dir string, cfg *config.Config, sele
 			return nil, ErrUnavailable
 		}
 		for _, sel := range selections {
-			group := view.Group(sel.Group)
-			node, _ := group.Resolve(sel.ID)
+			group, node := view.Saved(sel.Group, sel.ID)
 			// A refresh may retire a group or Node. In that case the Managed
 			// Core also falls back to the group's current default.
-			if group == nil || !group.Selectable || node.ID == nil || *node.ID != sel.ID || node.Availability != "available" {
+			if group == nil || !group.Selectable || node.ID == nil || node.Availability != "available" {
 				continue
 			}
 			if api.Select(ctx, group.Name, node.Name) != nil {
@@ -145,6 +144,8 @@ func trialConfig(raw []byte, ep config.Endpoint, port int, key string) ([]byte, 
 	doc["tun"] = map[string]bool{"enable": false}
 	doc["allow-lan"] = false
 	doc["bind-address"] = "127.0.0.1"
+	delete(doc, "mixed-port")
+	delete(doc, "socks-port")
 	doc["port"] = port
 	doc["authentication"] = []string{"ratash:" + key}
 	return yaml.Marshal(doc)

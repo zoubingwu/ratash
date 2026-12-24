@@ -31,7 +31,7 @@ rules: [MATCH]
 	if _, e = Verify(c.YAML, ep); e != nil {
 		t.Fatal(e)
 	}
-	for _, changed := range [][]byte{bytes.Replace(c.YAML, []byte("mode: rule"), []byte("mode: global"), 1), bytes.Replace(c.YAML, []byte("test-secret"), []byte("changed"), 1), append(bytes.Clone(c.YAML), []byte("port: 8080\n")...)} {
+	for _, changed := range [][]byte{bytes.Replace(c.YAML, []byte("mode: rule"), []byte("mode: invalid"), 1), bytes.Replace(c.YAML, []byte("test-secret"), []byte("changed"), 1), append(bytes.Clone(c.YAML), []byte("port: 8080\n")...)} {
 		if _, e = Verify(changed, ep); e == nil {
 			t.Fatal("accepted unauthorized configuration")
 		}

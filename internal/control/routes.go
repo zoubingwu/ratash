@@ -49,6 +49,9 @@ func (s *Supervisor) explain(host string) (object, *failure) {
 	ruleKey := func(kind string) string { return strings.ReplaceAll(strings.ToUpper(kind), "-", "") }
 	nested := false
 	for i, text := range st.Rules {
+		if st.Mode == "global" || st.Mode == "direct" {
+			break
+		}
 		r, err := config.ParseRule(i, text)
 		if err != nil {
 			return nil, internalError()

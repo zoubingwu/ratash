@@ -1,13 +1,13 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	ratash "github.com/zoubingwu/ratash"
-	"github.com/zoubingwu/ratash/internal/config"
 	"github.com/zoubingwu/ratash/internal/state"
 )
 
@@ -97,33 +97,24 @@ func (s *Supervisor) add(ctx context.Context, in input) (object, *failure) {
 		ID: id, Name: state.Name(url, id, sub.Name), Usage: sub.Usage, URL: url, Revision: 1,
 		Success: now.UnixMilli(), Next: now.Add(refreshInterval).UnixMilli(), Selections: []state.Selection{},
 	}
-	c, e := s.compileRaw(ctx, &p, raw, nil, nil)
-	if e != nil {
-		s.store.Prune()
-		return nil, configError(e)
+	if err := p.SetSnapshot(raw); err != nil {
+		return nil, internalError()
 	}
 	next := st.Clone()
 	next.Profiles = append(next.Profiles, p)
-	var applied object
-	var f *failure
 	if st.Active() == nil {
 		next.ActiveID = id
 		next.ActiveRevision = 1
 		next.Overrides = &state.RuleOverrides{}
-		next.Rules = c.Rules
-		next.RulesRevision = 1
+	}
+	c, e := s.compile(ctx, next)
+	if e != nil {
+		return nil, configError(e)
 	}
 	if in.preview {
-		return s.profilePreview(ctx, in, "added", next, &next.Profiles[len(next.Profiles)-1], raw, c)
+		return s.profilePreview(ctx, in, "added", next, &next.Profiles[len(next.Profiles)-1], c)
 	}
-	if next.Profiles[len(next.Profiles)-1].Snapshot, e = s.store.SaveSnapshot(raw); e != nil {
-		return nil, internalError()
-	}
-	if st.Active() == nil {
-		applied, f = s.transact(ctx, next, c)
-	} else {
-		f = s.metadata(next)
-	}
+	applied, f := s.transact(ctx, next, c)
 	if f != nil {
 		return nil, f
 	}
@@ -138,14 +129,22 @@ func (s *Supervisor) editProfile(ctx context.Context, in input, st *state.State)
 	next := st.Clone()
 	if in.op == "profile_remove" {
 		if p.ID == st.ActiveID {
-			return nil, fail("profile_active", "The Active Profile cannot be removed")
+			return nil, fail("profile_active", "Choose another base before removing this Profile")
 		}
 		next.Profiles = slices.DeleteFunc(next.Profiles, func(row state.Profile) bool { return row.ID == p.ID })
-		if f = s.metadata(next); f != nil {
+		c, err := s.compile(ctx, next)
+		if err != nil {
+			return nil, configError(err)
+		}
+		if in.preview {
+			return s.profilePreview(ctx, in, "removed", next, p, c)
+		}
+		applied, f := s.transact(ctx, next, c)
+		if f != nil {
 			return nil, f
 		}
 		wake(s.refreshWake)
-		return mutation("removed", p, next.ActiveID, nil), nil
+		return mutation("removed", p, next.ActiveID, applied), nil
 	}
 	if p.ID == st.ActiveID {
 		if in.preview {
@@ -158,16 +157,12 @@ func (s *Supervisor) editProfile(ctx context.Context, in input, st *state.State)
 		return nil, internalError()
 	}
 	next.ActiveRevision++
-	raw, e := s.store.Snapshot(p)
-	if e != nil {
-		return nil, internalError()
-	}
-	c, e := s.compileProfile(ctx, next, p, raw)
+	c, e := s.compile(ctx, next)
 	if e != nil {
 		return nil, configError(e)
 	}
 	if in.preview {
-		return s.profilePreview(ctx, in, "activated", next, next.Active(), nil, c)
+		return s.profilePreview(ctx, in, "activated", next, next.Active(), c)
 	}
 	applied, f := s.transact(ctx, next, c)
 	if f != nil {
@@ -254,22 +249,22 @@ func (s *Supervisor) download(ctx context.Context, captured *state.State, p *sta
 		return failed("validate", internalError())
 	}
 	updated.Revision++
-	c, e := s.compileProfile(ctx, next, updated, raw)
+	if err := updated.SetSnapshot(raw); err != nil {
+		return failed("validate", internalError())
+	}
+	c, e := s.compile(ctx, next)
 	if e != nil {
 		return failed("validate", configError(e))
 	}
 	if in.preview {
-		return s.profilePreview(ctx, in, "refreshed", next, updated, raw, c)
+		return s.profilePreview(ctx, in, "refreshed", next, updated, c)
 	}
-	if updated.Snapshot, e = s.store.SaveSnapshot(raw); e != nil {
-		return failed("validate", internalError())
-	}
-	if p.ID == st.ActiveID {
-		if _, f := s.transact(ctx, next, c); f != nil {
-			return failed("apply", f)
+	if bytes.Equal(c.YAML, st.Config) {
+		if f := s.metadata(next); f != nil {
+			return nil, f
 		}
-	} else if f := s.metadata(next); f != nil {
-		return nil, f
+	} else if _, f := s.transact(ctx, next, c); f != nil {
+		return failed("apply", f)
 	}
 	return output("status", s.Status()), nil
 }
@@ -345,25 +340,4 @@ func (s *Supervisor) endActivation() {
 	} else {
 		s.activating = false
 	}
-}
-
-func (s *Supervisor) compileProfile(ctx context.Context, next *state.State, p *state.Profile, raw []byte) (*config.Config, error) {
-	if p.ID != next.ActiveID {
-		return s.compileRaw(ctx, p, raw, nil, nil)
-	}
-	if next.Overrides == nil {
-		return s.compileRaw(ctx, p, raw, next.Rules, nil)
-	}
-	c, err := s.compileRaw(ctx, p, raw, nil, next.Overrides.Edits)
-	if err != nil {
-		return nil, err
-	}
-	if !slices.Equal(c.Rules, next.Rules) {
-		if next.RulesRevision == ^uint64(0) {
-			return nil, state.ErrCorrupt
-		}
-		next.RulesRevision++
-		next.Rules = c.Rules
-	}
-	return c, nil
 }

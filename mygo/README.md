@@ -26,7 +26,7 @@ A running Supervisor supplies data over the same V1 IPC interface as the release
 
 With a Supervisor built from this revision, Proxies subscribes before loading the first page. Delay Probe results, progress and freshness changes arrive on the existing status connection. A new catalog, a change of Probe Generation, a stream gap or an explicit reload requires another baseline. Leaving Proxies, minimizing or closing the window releases the subscription. Older V1 Supervisors that reject the new operation retain periodic page reads until upgraded.
 
-The app opens on Proxies. Use the arrow keys and Enter to choose a Node, Home and End to jump, or select the current Node in the header to locate it. The group menu includes favorites. Use Command or Control with 1 through 5 for the main pages, F to search a searchable list, R to reload, comma for Settings and W to close the window.
+The app opens on Proxies. Use the arrow keys and Enter to choose a Node, Home and End to jump, or select the current Node in the header to locate it. The group menu lists each subscription and the current node for each group. Configuration and Rules show the applied settings and rule order. Use Command or Control with 1 through 6 for the main pages, F to search a searchable list, R to reload, comma for Settings and W to close the window.
 
 The macOS bundle retains the identifier `io.ratash.desktop`. When its own settings file is absent the client reads the original `desktop.v1` preferences if available. Subsequent preference changes go to `desktop.mygo.json` in the Ratash state directory. Profiles, selections and rules still belong to the shared Supervisor. The client never writes the Native Shell preference store.
 

@@ -20,7 +20,7 @@ func (d *desktop) run(a action, done func()) {
 		return
 	}
 	if a.generation != 0 && d.status.Generation.Value != a.generation {
-		fail("The configuration changed. Close this editor and reopen the rule.")
+		fail("The configuration changed. Select the node again.")
 		return
 	}
 	d.pauseMeter()
@@ -68,8 +68,6 @@ func (d *desktop) run(a action, done func()) {
 					d.clearData()
 				}
 				d.watch()
-			case "rule_add", "rule_replace", "rule_remove":
-				// Wait for status to publish the new Runtime Generation.
 			case "delay_probe":
 				if d.connected() && !d.pushNodes {
 					d.reload()
@@ -88,7 +86,7 @@ func (d *desktop) run(a action, done func()) {
 
 func (d *desktop) selectNode(g group, n node, generation uint64) {
 	key := d.status.key()
-	entry := recent{favorite{key.profile, g.ID, n.ID}, g.Name, n.Name}
+	entry := recent{recentKey{key.profile, g.ID, n.ID}, g.Name, n.Name}
 	d.run(action{op: "proxy_select", generation: generation, group: g.ID, node: n.ID}, func() {
 		d.remember(entry)
 		if c := d.catalog; c != nil && c.owner == key && c.group.ID == g.ID {
@@ -114,7 +112,7 @@ func (d *desktop) choose(n node) {
 		if !d.browsing() {
 			for _, g := range c.groups {
 				if n.Name == g.Name {
-					d.showGroup(g.ID, false)
+					d.showGroup(g.ID)
 					break
 				}
 			}
@@ -136,8 +134,7 @@ func (d *desktop) choose(n node) {
 	}
 }
 
-func (d *desktop) showGroup(id string, fav bool) {
-	d.favoritesOnly = fav
+func (d *desktop) showGroup(id string) {
 	if d.catalog != nil && d.catalog.group.ID == id {
 		d.sortNodes(true)
 		return

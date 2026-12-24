@@ -61,6 +61,13 @@ func TestSupervisorContract(t *testing.T) {
 		_, err := in.Write([]byte("probe\n"))
 		return err
 	})
+	cfg, err := cl.configuration(ctx, 7)
+	if err != nil || cfg.Base.Name != "Work" || len(cfg.Sections) != 1 || cfg.Sections[0].Rows[0].Value != "rule" {
+		t.Fatal(cfg, err)
+	}
+	if _, err = cl.configuration(ctx, 8); !errors.Is(err, errReply) {
+		t.Fatal("accepted stale configuration", err)
+	}
 	tail, err := cl.logs(ctx, nil)
 	if err != nil || len(tail.Records) != 1 || tail.Records[0].Message != "fixture" {
 		t.Fatal("unexpected log tail", tail, err)
@@ -88,8 +95,8 @@ func TestSupervisorContract(t *testing.T) {
 		_, err = cl.list(ctx, kind)
 		unavailable(kind, err)
 	}
-	for _, op := range []string{"profile_add", "profile_refresh", "profile_use", "profile_remove", "proxy_select", "delay_probe", "rule_add", "rule_replace", "rule_remove"} {
-		a := action{op: op, generation: 7, profile: "Work", url: "https://subscriptions.example/path", node: "Tokyo", group: "Primary", rule: "DOMAIN,example.org,DIRECT", before: "MATCH,Primary", old: "MATCH,Primary"}
+	for _, op := range []string{"profile_add", "profile_refresh", "profile_use", "profile_remove", "proxy_select", "delay_probe"} {
+		a := action{op: op, generation: 7, profile: "Work", url: "https://subscriptions.example/path", node: "Tokyo", group: "Primary"}
 		unavailable(op, cl.run(ctx, a))
 	}
 }

@@ -3,6 +3,9 @@ package config
 import (
 	"bytes"
 	"reflect"
+	"slices"
+
+	"github.com/zoubingwu/ratash/internal/state"
 )
 
 // MatchesSaved checks the committed Effective Configuration against the
@@ -71,4 +74,17 @@ func MatchesSaved(raw []byte, rules []string, saved []byte) bool {
 	}
 	restore(expected, profile, "geo-auto-update")
 	return matches()
+}
+
+func MatchesState(st *state.State, snapshot func(*state.Profile) ([]byte, error), raw []byte) bool {
+	if st.LocalID == "" {
+		return MatchesSaved(raw, st.Rules, st.Config)
+	}
+	actual, err := parse(st.Config)
+	if err != nil {
+		return false
+	}
+	ep := Endpoint{Path: value(actual, controllerField()), Secret: value(actual, "secret")}
+	c, err := Compose(st, snapshot, ep)
+	return err == nil && c.Mode == st.Mode && bytes.Equal(c.YAML, st.Config) && slices.Equal(c.Rules, st.Rules)
 }

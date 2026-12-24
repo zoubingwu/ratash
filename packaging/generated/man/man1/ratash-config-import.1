@@ -1,0 +1,31 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH RATASH-CONFIG-IMPORT 1 2026-08-01 "Ratash 0.3.8" "Ratash User Commands"
+.SH NAME
+ratash\-config\-import \- Preview a local YAML replacement from standard input
+.SH SYNOPSIS
+\fBratash config import\fR \fB\-\-stdin\fR [\fB\-\-check\-host\fR] [\fB\-\-dry\-run\fR] \fB\-\-expected\-generation\fR \fI<GENERATION>\fR [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR]
+.SH DESCRIPTION
+Preview a local YAML replacement from standard input
+.SH OPTIONS
+.TP
+\fB\-\-stdin\fR
+Read the complete local YAML layer from standard input
+.TP
+\fB\-\-check\-host\fR \fI<HOST>\fR
+Also require an HTTPS response from this host
+.TP
+\fB\-\-dry\-run\fR
+Validate without issuing an apply ID
+.TP
+\fB\-\-expected\-generation\fR \fI<GENERATION>\fR
+Reject a different Runtime Generation
+.TP
+\fB\-\-json\fR
+Emit a versioned JSON document or NDJSON stream
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.SH PREFLIGHT
+Preview only. Routing changes test OpenAI, GitHub and Google over HTTPS.
+Review the result before running ratash apply <PREFLIGHT_ID>.

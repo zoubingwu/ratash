@@ -11,25 +11,24 @@ import (
 	"slices"
 )
 
-type favorite struct {
+type recentKey struct {
 	Profile string `json:"profile"`
 	GroupID string `json:"groupId"`
 	ID      string `json:"id"`
 }
 
 type recent struct {
-	favorite
+	recentKey
 	Group string `json:"group"`
 	Name  string `json:"name"`
 }
 
 type preferences struct {
-	MenuBar    bool       `json:"menuBarIcon"`
-	Speed      bool       `json:"speed"`
-	Traffic    bool       `json:"traffic"`
-	Appearance string     `json:"appearance"`
-	Favorites  []favorite `json:"favorites"`
-	Recent     []recent   `json:"recent"`
+	MenuBar    bool     `json:"menuBarIcon"`
+	Speed      bool     `json:"speed"`
+	Traffic    bool     `json:"traffic"`
+	Appearance string   `json:"appearance"`
+	Recent     []recent `json:"recent"`
 }
 
 func defaults() preferences { return preferences{MenuBar: true, Traffic: true, Appearance: "system"} }
@@ -115,7 +114,6 @@ func loadPrefs(path string) (preferences, error) {
 	if runtime.GOOS != "darwin" {
 		p.MenuBar = true
 	}
-	p.Favorites = slices.Clip(p.Favorites[:min(256, len(p.Favorites))])
 	p.Recent = slices.Clip(p.Recent[:min(24, len(p.Recent))])
 	return p, nil
 }
@@ -158,24 +156,10 @@ func (d *desktop) save() {
 func (d *desktop) remember(entry recent) {
 	rows := []recent{entry}
 	for _, r := range d.prefs.Recent {
-		if r.favorite != entry.favorite && len(rows) < 24 {
+		if r.recentKey != entry.recentKey && len(rows) < 24 {
 			rows = append(rows, r)
 		}
 	}
 	d.prefs.Recent = rows
 	d.save()
-}
-
-func (d *desktop) star(f favorite) {
-	rows := slices.Clone(d.prefs.Favorites)
-	if i := slices.Index(rows, f); i >= 0 {
-		rows = slices.Delete(rows, i, i+1)
-	} else {
-		rows = append([]favorite{f}, rows[:min(255, len(rows))]...)
-	}
-	d.prefs.Favorites = rows
-	d.save()
-	if d.favoritesOnly {
-		d.sortNodes(true)
-	}
 }

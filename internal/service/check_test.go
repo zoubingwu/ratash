@@ -14,8 +14,9 @@ func TestTrialKeepsRulesAndIsolatesListeners(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := trialConfig(cfg.YAML, config.Endpoint{Path: controller(t.TempDir()), Secret: "other"}, 12345, "test")
-	if err != nil || bytes.Contains(raw, []byte(ep.Secret)) || bytes.Contains(raw, []byte("listen:")) {
+	live := append(bytes.Clone(cfg.YAML), []byte("mixed-port: 7890\nsocks-port: 1080\n")...)
+	raw, err := trialConfig(live, config.Endpoint{Path: controller(t.TempDir()), Secret: "other"}, 12345, "test")
+	if err != nil || bytes.Contains(raw, []byte(ep.Secret)) || bytes.Contains(raw, []byte("listen:")) || bytes.Contains(raw, []byte("-port:")) {
 		t.Fatal("live settings in trial")
 	}
 	var trial struct {

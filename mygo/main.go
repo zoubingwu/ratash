@@ -342,9 +342,9 @@ func (d *desktop) syncTray() {
 	d.tray.SetToolTip("Ratash · " + key.label)
 	list := []*menuItem{{Label: key.label, Disabled: true}}
 	if online && key.group != "" {
-		label := key.group
+		label := displayName(key.group)
 		if key.node != "" {
-			label += "  ·  " + key.node
+			label += "  ·  " + displayName(key.node)
 		}
 		list = append(list, &menuItem{Label: label, Disabled: true})
 	}
@@ -384,9 +384,9 @@ func (d *desktop) syncTray() {
 			if r.Profile != key.profile {
 				continue
 			}
-			name := r.Name
+			name := displayName(r.Name)
 			if r.Group != key.group {
-				name += "  ·  " + r.Group
+				name += "  ·  " + displayName(r.Group)
 			}
 			m := add(name, key.busy, func() {
 				if d.status.key() == s.key() {

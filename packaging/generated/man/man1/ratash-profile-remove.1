@@ -2,12 +2,21 @@
 .el .ds Aq '
 .TH RATASH-PROFILE-REMOVE 1 2026-08-01 "Ratash 0.3.8" "Ratash User Commands"
 .SH NAME
-ratash\-profile\-remove \- Remove an Inactive Profile
+ratash\-profile\-remove \- Preview removal of a non\-base Profile
 .SH SYNOPSIS
-\fBratash profile remove\fR [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIPROFILE\fR>
+\fBratash profile remove\fR [\fB\-\-check\-host\fR] [\fB\-\-dry\-run\fR] [\fB\-\-expected\-generation\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] <\fIPROFILE\fR>
 .SH DESCRIPTION
-Remove an Inactive Profile
+Preview removal of a non\-base Profile
 .SH OPTIONS
+.TP
+\fB\-\-check\-host\fR \fI<HOST>\fR
+Also require an HTTPS response from this host
+.TP
+\fB\-\-dry\-run\fR
+Validate without issuing an apply ID
+.TP
+\fB\-\-expected\-generation\fR \fI<GENERATION>\fR
+Reject a different Runtime Generation
 .TP
 \fB\-\-json\fR
 Emit a versioned JSON document or NDJSON stream
@@ -17,3 +26,6 @@ Print help
 .TP
 <\fIPROFILE\fR>
 Opaque Profile ID or unique case\-sensitive display name
+.SH PREFLIGHT
+Preview only. Routing changes test OpenAI, GitHub and Google over HTTPS.
+Review the result before running ratash apply <PREFLIGHT_ID>.

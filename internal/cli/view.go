@@ -73,7 +73,7 @@ func identity(v any) bool {
 }
 
 func group(m object) bool {
-	fields(m, "id", "name", "proxy_type", "selectable", "selected_node")
+	fields(m, "id", "name", "proxy_type", "selectable", "selected_node", "source_name", "current_member")
 	return str(m["id"]) != "" && str(m["name"]) != "" && identity(m["selected_node"])
 }
 
@@ -253,7 +253,7 @@ func project(kind string, m object) bool {
 		fields(m, "sample")
 		return latency(obj(m["sample"]))
 	case "rules":
-		fields(m, "runtime_generation", "initialized", "revision", "rules")
+		fields(m, "mode", "runtime_generation", "initialized", "revision", "rules")
 		initialized, ok := m["initialized"].(bool)
 		entries := array(m["rules"])
 		if !ok || entries == nil || initialized != (m["revision"] != nil) || !initialized && len(entries) != 0 {
@@ -267,10 +267,16 @@ func project(kind string, m object) bool {
 			}
 		}
 		return true
+	case "configuration", "configuration_mutation":
+		fields(m, "runtime_generation", "local_path", "sections", "base", "action", "runtime_apply")
+		return identity(m["base"]) && settings(m) && (kind == "configuration" || runtimeApply(obj(m["runtime_apply"])))
 	case "preflight":
 		checkFields(m)
-		fields(m, "checks", "group", "group_id", "previous_node", "selected_node", "profile", "start_core", "operation", "changed", "restart_core", "preflight_id", "expires_at_unix_ms", "runtime_generation", "action", "changed_rule", "previous_rule", "previous_position", "resulting_position", "possible_shadow")
+		fields(m, "sections", "checks", "group", "group_id", "previous_node", "selected_node", "profile", "start_core", "operation", "changed", "restart_core", "preflight_id", "expires_at_unix_ms", "runtime_generation", "action", "changed_rule", "previous_rule", "previous_position", "resulting_position", "possible_shadow")
 		_, ok := m["changed"].(bool)
+		if m["operation"] == "config_import" {
+			return ok && settings(m)
+		}
 		if m["selected_node"] != nil {
 			return ok && str(m["group_id"]) != "" && identity(m["selected_node"]) && identity(m["previous_node"])
 		}
@@ -318,4 +324,18 @@ func errorDetails(d object) object {
 		}
 	}
 	return d
+}
+
+func settings(m object) bool {
+	for _, section := range array(m["sections"]) {
+		s := obj(section)
+		fields(s, "title", "rows")
+		if str(s["title"]) == "" || array(s["rows"]) == nil {
+			return false
+		}
+		for _, v := range array(s["rows"]) {
+			fields(obj(v), "label", "value")
+		}
+	}
+	return len(array(m["sections"])) > 0
 }

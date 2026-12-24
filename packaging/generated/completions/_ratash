@@ -56,6 +56,42 @@ _arguments "${_arguments_options[@]}" : \
 '--help[Print help]' \
 && ret=0
 ;;
+(config)
+_arguments "${_arguments_options[@]}" : \
+'-h[Print help]' \
+'--help[Print help]' \
+":: :_ratash__subcmd__config_commands" \
+"*::: :->config" \
+&& ret=0
+
+    case $state in
+    (config)
+        words=($line[1] "${words[@]}")
+        (( CURRENT += 1 ))
+        curcontext="${curcontext%:*:*}:ratash-config-command-$line[1]:"
+        case $line[1] in
+            (import)
+_arguments "${_arguments_options[@]}" : \
+'--json[Emit a versioned JSON document or NDJSON stream]' \
+'--dry-run[Validate without issuing an apply ID]' \
+'--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
+'--check-host=[Also require an HTTPS response from this host]:HOST:_default' \
+'--stdin[Read the complete local YAML layer from standard input]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+(show)
+_arguments "${_arguments_options[@]}" : \
+'--json[Emit a versioned JSON document or NDJSON stream]' \
+'-h[Print help]' \
+'--help[Print help]' \
+&& ret=0
+;;
+        esac
+    ;;
+esac
+;;
 (profile)
 _arguments "${_arguments_options[@]}" : \
 '-h[Print help]' \
@@ -106,6 +142,9 @@ _arguments "${_arguments_options[@]}" : \
 (remove)
 _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
+'--dry-run[Validate without issuing an apply ID]' \
+'--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
+'--check-host=[Also require an HTTPS response from this host]:HOST:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':profile -- Opaque Profile ID or unique case-sensitive display name:_default' \
@@ -433,9 +472,10 @@ _ratash_commands() {
 'stop:Stop the Supervisor and its Managed Core' \
 'restart:Restart the Supervisor and restore its committed runtime' \
 'status:Print one status snapshot' \
-'profile:Add, list, activate, and remove subscription Profiles' \
+'config:Inspect or preview layered configuration' \
+'profile:Manage subscriptions and choose a base' \
 'proxy:List Proxy Groups and select Nodes' \
-'latency:Inspect latency for Active Profile Nodes' \
+'latency:Inspect latency across all Profiles' \
 'rule:List and atomically mutate the Local Rule Set' \
 'logs:Read recent, live or archived logs' \
 'help:Show command help or the AI Agent operation contract' \
@@ -454,8 +494,8 @@ _ratash__subcmd__help_commands() {
 (( $+functions[_ratash__subcmd__latency_commands] )) ||
 _ratash__subcmd__latency_commands() {
     local commands; commands=(
-'list:List latency samples for all Active Profile Nodes' \
-'show:Show the latency sample for one Active Profile Node' \
+'list:List latency samples for all Nodes' \
+'show:Show the latency sample for one Node' \
 'probe:Schedule a Delay Probe for one Node or all eligible Nodes' \
     )
     _describe -t commands 'ratash latency commands' commands "$@"
@@ -505,8 +545,8 @@ _ratash__subcmd__profile_commands() {
     local commands; commands=(
 'add:Preview an HTTP(S) subscription from --stdin or a URL' \
 'list:List saved Profiles and their refresh state' \
-'use:Preview activation of a saved Profile Snapshot' \
-'remove:Remove an Inactive Profile' \
+'use:Preview a new base for settings and rules' \
+'remove:Preview removal of a non-base Profile' \
 'refresh:Preview a freshly downloaded Profile Snapshot' \
     )
     _describe -t commands 'ratash profile commands' commands "$@"
@@ -655,3 +695,10 @@ if [ "$funcstack[1]" = "_ratash" ]; then
 else
     compdef _ratash ratash
 fi
+
+_ratash__subcmd__config_commands() {
+    local commands; commands=('show:Show current settings and the local YAML path' 'import:Preview a local YAML replacement from standard input')
+    _describe -t commands 'ratash config commands' commands "$@"
+}
+_ratash__subcmd__config__subcmd__show_commands() { return 0 }
+_ratash__subcmd__config__subcmd__import_commands() { return 0 }

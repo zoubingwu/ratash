@@ -303,11 +303,23 @@ func human(w io.Writer, kind string, m object) error {
 		p.latency(obj(m["sample"]))
 	case "rules":
 		p.rules(m)
+	case "configuration", "configuration_mutation":
+		if m["base"] != nil {
+			p.line("Base: %s", label(m["base"]))
+			p.line("Local YAML: %s", text(m["local_path"]))
+			p.line("Generation: %s", text(m["runtime_generation"]))
+		}
+		p.settings(m)
+		if m["runtime_apply"] != nil {
+			p.apply(obj(m["runtime_apply"]))
+		}
 	case "preflight":
 		p.line("Preview only. No change applied.")
 		p.checks(m)
 		if m["selected_node"] != nil {
 			p.line("Group %s: %s -> %s", text(m["group"]), label(m["previous_node"]), label(m["selected_node"]))
+		} else if m["sections"] != nil {
+			p.settings(m)
 		} else if m["profile"] != nil {
 			p.line("Profile %s: %s", text(m["action"]), label(m["profile"]))
 			if m["start_core"] == true {
@@ -377,5 +389,15 @@ func (p printer) checks(m object) {
 	for _, item := range array(m["checks"]) {
 		check := obj(item)
 		p.line("%s passed=%s http=%s elapsed=%sms reason=%s", text(check["host"]), yes(check["passed"]), text(check["http_status"]), text(check["elapsed_ms"]), text(check["reason"]))
+	}
+}
+
+func (p printer) settings(m object) {
+	for _, section := range array(m["sections"]) {
+		s := obj(section)
+		p.line("%s", text(s["title"]))
+		for _, row := range array(s["rows"]) {
+			p.line("  %s: %s", text(obj(row)["label"]), text(obj(row)["value"]))
+		}
 	}
 }

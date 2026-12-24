@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,9 +23,10 @@ import (
 
 type cliFixture struct {
 	*fixtureRuntime
-	app  *Supervisor
-	url  string
-	call func(int, ...string) object
+	app   *Supervisor
+	url   string
+	call  func(int, ...string) object
+	stdin *bytes.Buffer
 }
 
 func cliSession(t *testing.T) cliFixture {
@@ -55,10 +57,11 @@ func cliSession(t *testing.T) cliFixture {
 		}
 	})
 	request := func(ctx context.Context, op string, p object) (object, error) { return ipc.Call(ctx, socket, op, p) }
+	var stdin bytes.Buffer
 	run := func(want int, args ...string) object {
 		t.Helper()
 		var stdout, stderr bytes.Buffer
-		code := cli.Run(ctx, append(args, "--json"), nil, &stdout, &stderr, request, nil)
+		code := cli.Run(ctx, append(args, "--json"), &stdin, &stdout, &stderr, request, nil)
 		if code != want || (stdout.Len() == 0) != (code != 0) || (stderr.Len() == 0) != (code == 0) {
 			t.Fatal(args, code, stdout.String(), stderr.String())
 		}
@@ -71,7 +74,7 @@ func cliSession(t *testing.T) cliFixture {
 		}
 		return response["data"].(object)
 	}
-	return cliFixture{r, app, source.URL + "/one.yaml", run}
+	return cliFixture{r, app, source.URL + "/one.yaml", run, &stdin}
 }
 
 func TestRulePreflight(t *testing.T) {
@@ -136,11 +139,11 @@ func TestProfilePreflight(t *testing.T) {
 	first := f.call(0, "apply", add["preflight_id"].(string))["profile"].(object)
 	other := f.apply("profile", "add", f.url+"?two")["profile"].(object)
 	f.apply("profile", "refresh", other["id"].(string))
-	if len(f.history()) != 1 || f.app.current().ActiveID != first["id"] {
+	if len(f.history()) != 2 || f.app.current().ActiveID != first["id"] {
 		t.Fatal(f.history())
 	}
 	use := f.call(0, "profile", "use", other["id"].(string))
-	if len(f.history()) != 1 || use["restart_core"] != true {
+	if len(f.history()) != 2 || use["restart_core"] != true {
 		t.Fatal(use)
 	}
 	f.call(0, "apply", use["preflight_id"].(string))
@@ -365,4 +368,67 @@ func TestSubscriptionRuleOverrides(t *testing.T) {
 	check(c)
 	f.apply("profile", "use", first)
 	check(c, y, x, end)
+}
+
+func TestLocalConfigurationPreflight(t *testing.T) {
+	f := cliSession(t)
+	first := f.apply("profile", "add", f.url)["profile"].(object)["id"].(string)
+	second := f.apply("profile", "add", f.url+"?two")["profile"].(object)["id"].(string)
+	current := f.call(0, "config", "show")
+	if current["base"].(object)["id"] != first || current["runtime_generation"] != "2" {
+		t.Fatal(current)
+	}
+	path := current["local_path"].(string)
+	read := func(path string) string {
+		t.Helper()
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	raw := filepath.Join(filepath.Dir(path), "subscriptions", second+".yaml")
+	original := read(raw)
+	local := "mode: global\nproxies:\n  - {name: Office, type: socks5, server: 127.0.0.1, port: 9000, password: sensitive, dialer-proxy: " + second + "::Manual}\nrules:\n  - DOMAIN,office.test,Office\n"
+	preview := func(code int, generation, body string) object {
+		f.stdin.WriteString(body)
+		return f.call(code, "config", "import", "--stdin", "--expected-generation", generation)
+	}
+	preview(5, "1", local)
+	p := preview(0, "2", local)
+	if p["restart_core"] != true || read(path) == local {
+		t.Fatal(p)
+	}
+	f.reject.Store(true)
+	f.call(5, "apply", p["preflight_id"].(string))
+	if read(path) == local || read(raw) != original {
+		t.Fatal("failed apply changed an input")
+	}
+	result := f.call(0, "apply", preview(0, "2", local)["preflight_id"].(string))
+	if read(path) != local || read(raw) != original || result["action"] != "configured" {
+		t.Fatal(result)
+	}
+	for _, v := range []object{p, result, f.call(0, "config", "show")} {
+		data, _ := json.Marshal(v)
+		if bytes.Contains(data, []byte("sensitive")) {
+			t.Fatal("leaked node credential")
+		}
+	}
+	if len(f.call(0, "route", "explain", "office.test")["static_candidates"].([]any)) != 0 {
+		t.Fatal("global mode used rules")
+	}
+	f.apply("profile", "use", second)
+	if !slices.Equal(f.app.current().Rules, []string{"DOMAIN,office.test,local::Office", "DOMAIN-SUFFIX,example.com," + second + "::Manual", "MATCH," + second + "::Manual"}) {
+		t.Fatal(f.app.current().Rules)
+	}
+	f.apply("profile", "use", first)
+	f.call(4, "profile", "remove", second)
+	if read(raw) != original {
+		t.Fatal("removed referenced source")
+	}
+	f.call(0, "apply", preview(0, "5", "{}")["preflight_id"].(string))
+	f.apply("profile", "remove", second)
+	if _, err := os.Stat(raw); !os.IsNotExist(err) {
+		t.Fatal("removed subscription retained", err)
+	}
 }

@@ -45,6 +45,7 @@ func (in invocation) agentHelp(args []string) (invocation, string) {
 	}
 	if topic != "troubleshooting" {
 		guidance = append(guidance,
+			"Use config show for the base, settings and local_path. Edit a private copy and preview the complete local YAML with config import --stdin --expected-generation. Keep credentials out of output.",
 			"Copy exact Rule Strings and opaque IDs from current lists. Pass --expected-generation from that same snapshot.",
 			"Previewing routing changes and applying them each require HTTPS checks through a temporary Core without TUN to "+strings.Join(hosts, ", ")+". Use --check-host for one more host.",
 			"Review changed, checks, start_core and restart_core. --dry-run still probes but issues no ID. Only apply the authorized preview. Core restarts may interrupt traffic.",
@@ -66,11 +67,11 @@ func (in invocation) agentHelp(args []string) (invocation, string) {
 		switch c.operation {
 		case "follow_logs":
 			outputs = append(outputs, "log_history")
-		case "log_clear", "log_config", "start", "stop", "restart", "profile_remove":
+		case "log_clear", "log_config", "start", "stop", "restart":
 			effect = "write"
 		case "apply_change":
 			effect = "apply"
-			outputs = []string{"rule_mutation", "profile_mutation", "proxy_selection"}
+			outputs = []string{"rule_mutation", "profile_mutation", "proxy_selection", "configuration_mutation"}
 		case "run_delay_probe":
 			effect = "probe"
 		default:
@@ -78,7 +79,7 @@ func (in invocation) agentHelp(args []string) (invocation, string) {
 				effect = "preview"
 			}
 		}
-		if topic == "troubleshooting" && effect != "read" || topic == "routing" && (c.output == "lifecycle" || c.operation == "profile_remove") {
+		if topic == "troubleshooting" && effect != "read" || topic == "routing" && (c.output == "lifecycle") {
 			continue
 		}
 		if !in.json {

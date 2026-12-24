@@ -31,7 +31,8 @@ func manualPage(c command) string {
 			}
 			parts[i] = bold(flag)
 		}
-		if c.operation == "proxy_select" && parts[0] == bold("--expected-generation") {
+		generation := parts[0] == bold("--expected-generation")
+		if c.operation == "proxy_select" && generation || c.operation == "config_import" && (generation || parts[0] == bold("--stdin")) {
 			fmt.Fprintf(&synopsis, " %s%s", parts[0], value)
 		} else {
 			fmt.Fprintf(&synopsis, " [%s]", strings.Join(parts, "|"))

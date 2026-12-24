@@ -13,6 +13,8 @@ import (
 )
 
 type group struct {
+	Source     string `json:"source_name"`
+	Current    string `json:"current_member"`
 	ID, Name   string
 	Kind       string `json:"proxy_type"`
 	Selectable bool
@@ -137,6 +139,7 @@ type rule struct {
 }
 
 type page struct {
+	Mode          string
 	Snapshot      uint64 `json:"snapshot_id"`
 	Offset, Total int
 	Revision      *uint64
@@ -266,11 +269,7 @@ func (cl *client) refreshNodes(ctx context.Context, key scope, id string, previo
 	}
 	for i := range pages {
 		p := &pages[i]
-		for _, g := range p.Groups {
-			if g.Name != "GLOBAL" {
-				c.groups = append(c.groups, g)
-			}
-		}
+		c.groups = append(c.groups, p.Groups...)
 		copy(c.nodes[p.NodesOffset:], p.Nodes)
 		p.Nodes = c.nodes[p.NodesOffset : p.NodesOffset+len(p.Nodes)]
 	}
@@ -422,12 +421,10 @@ func (cl *client) logs(ctx context.Context, cursor *uint64) (*tail, error) {
 }
 
 // Sorting moves indices, preserving the identity and original order of ties.
-func (c *catalog) order(dst []int, order string, favorites map[string]bool) []int {
+func (c *catalog) order(dst []int, order string) []int {
 	dst = slices.Grow(dst[:0], len(c.nodes))
 	for i := range c.nodes {
-		if favorites == nil || favorites[c.nodes[i].ID] {
-			dst = append(dst, i)
-		}
+		dst = append(dst, i)
 	}
 	switch order {
 	case "Latency":

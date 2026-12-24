@@ -30,9 +30,9 @@ complete -c ratash -n "__fish_ratash_needs_command" -f -a "start" -d 'Start the 
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "stop" -d 'Stop the Supervisor and its Managed Core'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "restart" -d 'Restart the Supervisor and restore its committed runtime'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "status" -d 'Print one status snapshot'
-complete -c ratash -n "__fish_ratash_needs_command" -f -a "profile" -d 'Add, list, activate, and remove subscription Profiles'
+complete -c ratash -n "__fish_ratash_needs_command" -f -a "profile" -d 'Manage subscriptions and choose a base'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "proxy" -d 'List Proxy Groups and select Nodes'
-complete -c ratash -n "__fish_ratash_needs_command" -f -a "latency" -d 'Inspect latency for Active Profile Nodes'
+complete -c ratash -n "__fish_ratash_needs_command" -f -a "latency" -d 'Inspect latency across all Profiles'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "rule" -d 'List and atomically mutate the Local Rule Set'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "logs" -d 'Read recent, live or archived logs'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "help" -d 'Show command help or the AI Agent operation contract'
@@ -47,8 +47,8 @@ complete -c ratash -n "__fish_ratash_using_subcommand status" -s h -l help -d 'P
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use refresh remove" -s h -l help -d 'Print help'
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use refresh remove" -f -a "add" -d 'Preview an HTTP(S) subscription from --stdin or a URL'
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use refresh remove" -f -a "list" -d 'List saved Profiles and their refresh state'
-complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use refresh remove" -f -a "use" -d 'Preview activation of a saved Profile Snapshot'
-complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use refresh remove" -f -a "remove" -d 'Remove an Inactive Profile'
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use refresh remove" -f -a "use" -d 'Preview a new base for settings and rules'
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and not __fish_seen_subcommand_from add list use refresh remove" -f -a "remove" -d 'Preview removal of a non-base Profile'
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from add" -l json -d 'Emit a versioned JSON document or NDJSON stream'
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from add" -s h -l help -d 'Print help'
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from list" -l json -d 'Emit a versioned JSON document or NDJSON stream'
@@ -65,8 +65,8 @@ complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_sub
 complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from select" -l json -d 'Emit a versioned JSON document or NDJSON stream'
 complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from select" -s h -l help -d 'Print help'
 complete -c ratash -n "__fish_ratash_using_subcommand latency; and not __fish_seen_subcommand_from list probe show" -s h -l help -d 'Print help'
-complete -c ratash -n "__fish_ratash_using_subcommand latency; and not __fish_seen_subcommand_from list probe show" -f -a "list" -d 'List latency samples for all Active Profile Nodes'
-complete -c ratash -n "__fish_ratash_using_subcommand latency; and not __fish_seen_subcommand_from list probe show" -f -a "show" -d 'Show the latency sample for one Active Profile Node'
+complete -c ratash -n "__fish_ratash_using_subcommand latency; and not __fish_seen_subcommand_from list probe show" -f -a "list" -d 'List latency samples for all Nodes'
+complete -c ratash -n "__fish_ratash_using_subcommand latency; and not __fish_seen_subcommand_from list probe show" -f -a "show" -d 'Show the latency sample for one Node'
 complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_subcommand_from list" -l json -d 'Emit a versioned JSON document or NDJSON stream'
 complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
 complete -c ratash -n "__fish_ratash_using_subcommand latency; and __fish_seen_subcommand_from show" -l json -d 'Emit a versioned JSON document or NDJSON stream'
@@ -180,3 +180,17 @@ complete -c ratash -n "__fish_ratash_using_subcommand logs; and __fish_seen_subc
 complete -c ratash -n "__fish_ratash_using_subcommand logs; and __fish_seen_subcommand_from config" -l days -d 'Set retention in days' -r
 complete -c ratash -n "__fish_ratash_using_subcommand logs; and __fish_seen_subcommand_from config" -l max-mb -d 'Set history capacity in MiB' -r
 complete -c ratash -n "__fish_ratash_using_subcommand logs; and __fish_seen_subcommand_from config" -l minimum -d 'Set minimum persisted level' -r
+complete -c ratash -n "__fish_ratash_needs_command" -f -a "config" -d 'Inspect or preview layered configuration'
+complete -c ratash -n "__fish_ratash_using_subcommand config; and not __fish_seen_subcommand_from show import" -f -a "show" -d 'Show current settings and the local YAML path'
+complete -c ratash -n "__fish_ratash_using_subcommand config; and __fish_seen_subcommand_from show" -l json -d 'Emit a versioned JSON document or NDJSON stream'
+complete -c ratash -n "__fish_ratash_using_subcommand config; and __fish_seen_subcommand_from show" -s h -l help -d 'Print help'
+complete -c ratash -n "__fish_ratash_using_subcommand config; and not __fish_seen_subcommand_from show import" -f -a "import" -d 'Preview a local YAML replacement from standard input'
+complete -c ratash -n "__fish_ratash_using_subcommand config; and __fish_seen_subcommand_from import" -l json -d 'Emit a versioned JSON document or NDJSON stream'
+complete -c ratash -n "__fish_ratash_using_subcommand config; and __fish_seen_subcommand_from import" -s h -l help -d 'Print help'
+complete -c ratash -n "__fish_ratash_using_subcommand config; and __fish_seen_subcommand_from import" -l dry-run -d 'Validate without issuing an apply ID'
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from remove" -l dry-run -d 'Validate without issuing an apply ID'
+complete -c ratash -n "__fish_ratash_using_subcommand config; and __fish_seen_subcommand_from import" -l expected-generation -d 'Reject a different Runtime Generation' -r
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from remove" -l expected-generation -d 'Reject a different Runtime Generation' -r
+complete -c ratash -n "__fish_ratash_using_subcommand config; and __fish_seen_subcommand_from import" -l check-host -d 'Also require an HTTPS response from this host' -r
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from remove" -l check-host -d 'Also require an HTTPS response from this host' -r
+complete -c ratash -n "__fish_ratash_using_subcommand config; and __fish_seen_subcommand_from import" -l stdin -d 'Read local YAML from standard input'

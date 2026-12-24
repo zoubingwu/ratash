@@ -144,7 +144,7 @@ func (s *Supervisor) status(full bool, now time.Time) object {
 	var pending bool
 	lifecycle := "ready"
 	reasons := []string{}
-	for _, cause := range []string{"runtime_recovery", "selection_compensation", "configuration_projection", "probe_scheduler", "selection_restoration"} {
+	for _, cause := range []string{"runtime_recovery", "configuration_storage", "selection_compensation", "configuration_projection", "probe_scheduler", "selection_restoration"} {
 		if s.health[cause] {
 			reasons = append(reasons, cause)
 		}
@@ -164,7 +164,7 @@ func (s *Supervisor) status(full bool, now time.Time) object {
 				core = "ready"
 				reason = nil
 			}
-			pending = len(p.Selections) > 0 && s.restore < 10
+			pending = s.restore < 10 && len(s.st.Selections()) > 0
 		}
 	}
 	apply := s.apply

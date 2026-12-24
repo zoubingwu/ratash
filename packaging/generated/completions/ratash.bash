@@ -28,6 +28,12 @@ _ratash() {
             ratash,logs)
                 cmd="ratash__subcmd__logs"
                 ;;
+            ratash,config)
+                cmd="ratash__subcmd__config"
+                ;;
+            ratash__subcmd__config,show|ratash__subcmd__config,import)
+                cmd="ratash__subcmd__config__subcmd__${i}"
+                ;;
             ratash,profile)
                 cmd="ratash__subcmd__profile"
                 ;;
@@ -119,7 +125,7 @@ _ratash() {
 
     case "${cmd}" in
         ratash)
-            opts="-h -V --help --version start stop restart status profile proxy latency rule logs help apply connections route doctor"
+            opts="-h -V --help --version start stop restart status config profile proxy latency rule logs help apply connections route doctor"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 1 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -225,6 +231,21 @@ _ratash() {
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
+        ratash__subcmd__config)
+            opts="-h --help show import"
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        ratash__subcmd__config__subcmd__show)
+            opts="-h --help --json"
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
+        ratash__subcmd__config__subcmd__import)
+            opts="-h --help --json --stdin --expected-generation --dry-run --check-host"
+            COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
+            return 0
+            ;;
         ratash__subcmd__profile)
             opts="-h --help add list use remove refresh"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 2 ]] ; then
@@ -268,7 +289,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__profile__subcmd__remove)
-            opts="-h --json --help"
+            opts="--check-host --dry-run --expected-generation -h --json --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0

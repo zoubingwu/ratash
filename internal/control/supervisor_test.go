@@ -192,8 +192,8 @@ func TestSupervisorTransactionsAndDesktopStream(t *testing.T) {
 		t.Fatal("incorrect Profile summary")
 	}
 	second := request("profile_add", object{"subscription_url": src.URL + "/Two.yaml"}, "")["profile"].(object)
-	if second["active"] != false || len(f.history()) != 1 {
-		t.Fatal("inactive Profile changed Core")
+	if second["active"] != false || len(f.history()) != 2 {
+		t.Fatal("second Profile did not contribute to the runtime")
 	}
 	if second["remaining_bytes"] != json.Number("149") || second["expires_at_unix_ms"] != json.Number("1800000000000") {
 		t.Fatal(second)
@@ -213,15 +213,15 @@ func TestSupervisorTransactionsAndDesktopStream(t *testing.T) {
 		t.Fatal(row)
 	}
 	request("profile_remove", object{"profile": first["id"]}, "profile_active")
-	request("proxy_select", object{"expected_generation": 1, "group": "Manual", "node": "shared"}, "node_ambiguous")
-	request("proxy_select", object{"expected_generation": 1, "group": "Manual", "node": "core-a"}, "")
+	request("proxy_select", object{"expected_generation": 2, "group": "Manual", "node": "shared"}, "node_ambiguous")
+	request("proxy_select", object{"expected_generation": 2, "group": "Manual", "node": "core-a"}, "")
 	if f.selects.Load() != 1 {
 		t.Fatal("selection lost")
 	}
 	f.reject.Store(true)
-	rule := object{"rule": "DOMAIN,example.com,DIRECT", "placement": object{"position": "prepend"}, "expected_generation": 1}
+	rule := object{"rule": "DOMAIN,example.com,DIRECT", "placement": object{"position": "prepend"}, "expected_generation": 2}
 	failure := request("rule_add", rule, "external_operation_failed")
-	if failure["details"].(object)["recovery"].(object)["status"] != "succeeded" || !slices.Equal(f.history(), []uint64{1, 2, 1}) {
+	if failure["details"].(object)["recovery"].(object)["status"] != "succeeded" || !slices.Equal(f.history(), []uint64{1, 2, 3, 2}) {
 		t.Fatal(failure, f.history())
 	}
 	if len(app.current().Rules) != 1 || f.selects.Load() != 2 {
