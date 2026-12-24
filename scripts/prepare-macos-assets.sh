@@ -10,24 +10,13 @@ case "$target" in
     *) echo 'Unsupported Mac architecture.' >&2; exit 2 ;;
 esac
 mkdir -p "$work_dir"
-contract="$project_root/packaging/macos/package-contract-v1.json"
-url=$(jq -r ".targets[\"$target\"].url" "$contract")
-expected=$(jq -r ".targets[\"$target\"].sha256" "$contract")
-curl --fail --silent --show-error --retry 3 --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
-    "$url" --output "$work_dir/mihomo.gz"
-actual=$(/usr/bin/shasum -a 256 "$work_dir/mihomo.gz" | /usr/bin/awk '{print $1}')
-[ "$actual" = "$expected" ] || {
-    echo 'The downloaded Mihomo archive failed SHA-256 verification.' >&2
-    exit 1
-}
-/usr/bin/gzip -dc "$work_dir/mihomo.gz" >"$work_dir/mihomo"
-/bin/chmod 0755 "$work_dir/mihomo"
+python3 "$project_root/scripts/build-mihomo.py" darwin/arm64 "$work_dir/mihomo"
 
 curl --fail --silent --show-error --retry 3 --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
-    'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.28/LICENSE' \
+    'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.35/LICENSE' \
     --output "$work_dir/Mihomo-GPL-3.0.txt"
 
-geodata_manifest="$project_root/fixtures/mihomo/v1.19.28/geodata-manifest.json"
+geodata_manifest="$project_root/fixtures/mihomo/v1.19.35/geodata-manifest.json"
 geodata_directory="$work_dir/geodata"
 /bin/mkdir -p "$geodata_directory"
 [ "$(jq -r '.assets | length' "$geodata_manifest")" = '4' ] || {

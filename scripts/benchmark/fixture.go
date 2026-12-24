@@ -177,7 +177,7 @@ func (f *coreFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	switch r.URL.Path {
 	case "/version":
-		io.WriteString(w, `{"meta":true,"version":"v1.19.28"}`)
+		io.WriteString(w, `{"meta":true,"version":"v1.19.35"}`)
 	case "/proxies":
 		w.Write(f.proxies)
 	case "/providers/proxies":

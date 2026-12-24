@@ -4,7 +4,7 @@ The Ratash desktop is a native MyGo application. It communicates with the Go Sup
 
 ## Build and run
 
-Use Go 1.27.3 or later and Python 3. On macOS the bundle also requires the Apple command line tools. Run from the repository root.
+Use Go 1.27.5 or later and Python 3. On macOS the bundle also requires the Apple command line tools. Run from the repository root.
 
 ```sh
 python3 mygo/build.py

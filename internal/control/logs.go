@@ -55,6 +55,7 @@ func (b *logBuffer) append(r logRecord) {
 		b.skip(1)
 		return
 	}
+	r.Message = loghistory.Redact(r.Message)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.horizon++

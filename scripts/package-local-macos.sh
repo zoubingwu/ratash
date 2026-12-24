@@ -78,7 +78,7 @@ trap cleanup EXIT HUP INT TERM
 
 "$project_root/scripts/desktop-macos.sh" build
 "$project_root/scripts/prepare-macos-assets.sh" "$target" "$work_dir"
-geodata_manifest="$project_root/fixtures/mihomo/v1.19.28/geodata-manifest.json"
+geodata_manifest="$project_root/fixtures/mihomo/v1.19.35/geodata-manifest.json"
 geodata_directory="$work_dir/geodata"
 
 (

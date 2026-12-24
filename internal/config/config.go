@@ -16,7 +16,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	pinned "github.com/zoubingwu/ratash/fixtures/mihomo/v1.19.28"
+	pinned "github.com/zoubingwu/ratash/fixtures/mihomo/v1.19.35"
 	"github.com/zoubingwu/ratash/internal/state"
 	"go.yaml.in/yaml/v3"
 )

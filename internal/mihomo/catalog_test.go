@@ -13,7 +13,7 @@ func TestPinnedProxyProjection(t *testing.T) {
 	var p proxies
 	var ext providers
 	for file, v := range map[string]any{"proxies": &p, "providers": &ext} {
-		b, e := os.ReadFile("../../fixtures/mihomo/v1.19.28/" + file + ".json")
+		b, e := os.ReadFile("../../fixtures/mihomo/v1.19.35/" + file + ".json")
 		if e != nil {
 			t.Fatal(e)
 		}

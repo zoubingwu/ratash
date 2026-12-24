@@ -2,7 +2,7 @@
   "schema_version": 1,
   "product": "Ratash",
   "executable": "ratash",
-  "minimum_go_version": "1.27.3",
+  "minimum_go_version": "1.27.5",
   "supported_targets": [
     "aarch64-apple-darwin"
   ],
@@ -11,7 +11,7 @@
     "aarch64-unknown-linux-gnu",
     "x86_64-pc-windows-msvc"
   ],
-  "mihomo_version": "v1.19.28",
+  "mihomo_version": "v1.19.35",
   "protocol_versions": {
     "cli_json": 1,
     "ipc": 1,

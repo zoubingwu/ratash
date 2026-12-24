@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package_identifier": "io.ratash",
   "service_label": "io.ratash.core-runtime",
-  "mihomo_version": "v1.19.28",
+  "mihomo_version": "v1.19.35",
   "minimum_macos_version": "14.0",
   "paths": {
     "desktop": "/Applications/Ratash.app",
@@ -41,9 +41,8 @@
   "targets": {
     "aarch64-apple-darwin": {
       "architecture": "arm64",
-      "asset": "mihomo-darwin-arm64-v1.19.28.gz",
-      "url": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.28/mihomo-darwin-arm64-v1.19.28.gz",
-      "sha256": "40cdae2fab4b18df15f40eaa9dc3af70ab3d8be7f77164ae1e5f1af3a2a4fb44"
+      "asset": "mihomo",
+      "sha256": "e80a7375e7957eda9e94e2684e2eb4d8e596bf2c9cd1fe479b3002527ae7774e"
     }
   }
 }

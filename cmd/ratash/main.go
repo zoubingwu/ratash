@@ -67,6 +67,11 @@ func run(ctx context.Context, args []string) int {
 				return 5
 			}
 			return 0
+		case "__pause":
+			if len(args) != 1 || !lifecycle.Pause(ctx) {
+				return 5
+			}
+			return 0
 		case "__resume":
 			if len(args) != 1 || !lifecycle.Resume(ctx) {
 				return 5

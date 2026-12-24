@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -10,12 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
-	pinned "github.com/zoubingwu/ratash/fixtures/mihomo/v1.19.28"
+	pinned "github.com/zoubingwu/ratash/fixtures/mihomo/v1.19.35"
 	"github.com/zoubingwu/ratash/internal/config"
 )
 
@@ -61,14 +59,20 @@ type snapshot struct {
 	geoCatalog
 }
 
-var bundled = sync.OnceValue(func() geoCatalog {
-	var catalog geoCatalog
+type geoPin struct {
+	asset
+	URL string `json:"url"`
+}
+
+var bundled = sync.OnceValue(func() []geoPin {
+	var catalog struct {
+		Assets []geoPin `json:"assets"`
+	}
 	if json.Unmarshal(pinned.GeoData, &catalog) != nil || len(catalog.Assets) != 4 {
 		panic("invalid Geo data manifest")
 	}
-	return catalog
+	return catalog.Assets
 })
-var remoteFiles = [4]string{"GeoLite2-ASN.mmdb", "country.mmdb", "geoip.dat", "geosite.dat"}
 
 func (s geoStore) index() (idx geoIndex) {
 	if readJSON(filepath.Join(s.cache, "index.json"), &idx) != nil {
@@ -102,9 +106,9 @@ func (s geoStore) load(id string) (snapshot, error) {
 	}
 	if id == "" {
 		var cat geoCatalog
-		for _, a := range bundled().Assets {
+		for _, a := range bundled() {
 			if required(config.Offline).includes(a.Name) {
-				cat.Assets = append(cat.Assets, a)
+				cat.Assets = append(cat.Assets, a.asset)
 			}
 		}
 		return snapshot{s.root, cat}, nil
@@ -118,7 +122,7 @@ func (s geoStore) load(id string) (snapshot, error) {
 		return snapshot{}, ErrGeo
 	}
 	for i, a := range cat.Assets {
-		if a.Size < 1 || a.Size > maxGeo || !validDigest(a.SHA) || !slices.ContainsFunc(bundled().Assets, func(b asset) bool { return b.Name == a.Name }) || i > 0 && cat.Assets[i-1].Name >= a.Name {
+		if a.Size < 1 || a.Size > maxGeo || !validDigest(a.SHA) || !slices.ContainsFunc(bundled(), func(pin geoPin) bool { return pin.asset == a }) || i > 0 && cat.Assets[i-1].Name >= a.Name {
 			return snapshot{}, ErrGeo
 		}
 	}
@@ -137,7 +141,7 @@ func (cat geoCatalog) find(name string) (asset, bool) {
 }
 func (cat geoCatalog) covers(n needs) bool {
 	n.Country, n.Site = true, true
-	for _, a := range bundled().Assets {
+	for _, a := range bundled() {
 		if _, ok := cat.find(a.Name); !ok && n.includes(a.Name) {
 			return false
 		}
@@ -278,38 +282,25 @@ func (s geoStore) refresh(ctx context.Context, n needs, manual bool) (bool, erro
 		}
 	}()
 	var cat geoCatalog
-	first := !old.covers(n)
 	now := time.Now().Unix()
-	for i, pin := range bundled().Assets {
+	for i, pin := range bundled() {
 		a, ok := old.find(pin.Name)
 		checked := index.Checked[i]
-		due := checked <= 0 || checked > now || now-checked >= 86400
-		if n.includes(pin.Name) && (manual || !ok || !first && due) {
-			if !ok && !manual && verifyFile(s.root, pin) == nil {
-				if e = makeDir(); e != nil {
-					return false, e
-				}
-				if e = stageAsset(s.root, dir, pin, 0644); e != nil {
-					return false, e
-				}
-				cat.Assets = append(cat.Assets, pin)
-				continue
-			}
-			sum, e := checksum(ctx, remoteFiles[i])
-			if e != nil {
-				return false, e
-			}
+		if n.includes(pin.Name) && (manual || !ok || checked <= 0 || checked > now || now-checked >= 86400) {
 			index.Checked[i] = now
-			if !ok || a.SHA != sum || verifyFile(old.dir, a) != nil {
+			if !ok || verifyFile(old.dir, a) != nil {
 				if e = makeDir(); e != nil {
 					return false, e
 				}
-				incoming, e := download(ctx, dir, pin.Name, remoteFiles[i], sum)
+				if verifyFile(s.root, pin.asset) == nil {
+					e = stageAsset(s.root, dir, pin.asset, 0644)
+				} else {
+					e = download(ctx, dir, pin)
+				}
 				if e != nil {
 					return false, e
 				}
-				cat.Assets = append(cat.Assets, incoming)
-				continue
+				a, ok = pin.asset, true
 			}
 		}
 		if ok {
@@ -358,20 +349,15 @@ func (s geoStore) prune() {
 }
 
 var geoHTTP = &http.Client{
-	Timeout:   24 * time.Second,
-	Transport: &http.Transport{DialContext: (&net.Dialer{Timeout: 6 * time.Second}).DialContext, DisableCompression: true, MaxResponseHeaderBytes: 64 << 10, IdleConnTimeout: 30 * time.Second},
-	CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		u := req.URL
-		if len(via) > 2 || u.Scheme != "https" || u.User != nil || (u.Host != "release-assets.githubusercontent.com" && u.Host != "objects.githubusercontent.com") {
-			return ErrGeo
-		}
-		return nil
-	},
+	Timeout:       24 * time.Second,
+	Transport:     &http.Transport{DialContext: (&net.Dialer{Timeout: 6 * time.Second}).DialContext, DisableCompression: true, MaxResponseHeaderBytes: 64 << 10, IdleConnTimeout: 30 * time.Second},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-func fetch(ctx context.Context, name string, w io.Writer, limit int64) error {
-	const base = "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/"
-	req, e := http.NewRequestWithContext(ctx, http.MethodGet, base+name, nil)
+// Only the versioned manifest embedded in the service can authorize new data.
+func fetch(ctx context.Context, pin geoPin, w io.Writer) error {
+	limit := pin.Size
+	req, e := http.NewRequestWithContext(ctx, http.MethodGet, pin.URL, nil)
 	if e != nil {
 		return ErrGeo
 	}
@@ -385,29 +371,18 @@ func fetch(ctx context.Context, name string, w io.Writer, limit int64) error {
 		return ErrGeo
 	}
 	count, e := io.Copy(w, io.LimitReader(resp.Body, limit+1))
-	if e != nil || count == 0 || count > limit {
+	if e != nil || count != limit {
 		return ErrGeo
 	}
 	return nil
 }
-func checksum(ctx context.Context, name string) (string, error) {
-	var b bytes.Buffer
-	if e := fetch(ctx, name+".sha256sum", &b, 256); e != nil {
-		return "", e
-	}
-	fields := strings.Fields(b.String())
-	if len(fields) != 2 || fields[1] != name || !validDigest(fields[0]) {
-		return "", ErrGeo
-	}
-	return fields[0], nil
-}
-func download(ctx context.Context, dir, name, remote, sum string) (asset, error) {
-	path := filepath.Join(dir, name)
-	f, e := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+
+func download(ctx context.Context, dir string, pin geoPin) error {
+	f, e := os.OpenFile(filepath.Join(dir, pin.Name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	if e != nil {
-		return asset{}, e
+		return e
 	}
-	e = fetch(ctx, remote, f, maxGeo)
+	e = fetch(ctx, pin, f)
 	if e == nil {
 		e = f.Chmod(0644)
 	}
@@ -417,12 +392,8 @@ func download(ctx context.Context, dir, name, remote, sum string) (asset, error)
 	if closeErr := f.Close(); e == nil {
 		e = closeErr
 	}
-	if e != nil {
-		return asset{}, e
+	if e != nil || verifyFile(dir, pin.asset) != nil {
+		return ErrGeo
 	}
-	a, e := identify(path, maxGeo)
-	if e != nil || a.SHA != sum {
-		return asset{}, ErrGeo
-	}
-	return a, nil
+	return nil
 }

@@ -21,7 +21,7 @@ def runtime_id(mac=False):
     """Identify the system installation independently of the foreground version."""
     inputs = ["go.mod", "go.sum", "version.go", "install.sh", "internal", "cmd",
               "fixtures", "packaging", "skills/ratash", "scripts/package-desktop.sh",
-              "scripts/package-windows.ps1", "scripts/package-macos.sh", "scripts/prepare-macos-assets.sh"]
+              "scripts/build-mihomo.py", "scripts/package-windows.ps1", "scripts/package-macos.sh", "scripts/prepare-macos-assets.sh"]
     digest = hashlib.sha256(b"ratash runtime v1\0")
     if mac:
         # Only changes to the installed trust boundary require a new package.

@@ -69,7 +69,7 @@ func ensure(root string) error {
 		return e
 	}
 	info, e := os.Lstat(root)
-	if e != nil || !info.IsDir() || !validStateRoot(info) {
+	if e != nil || !info.IsDir() || !validStateRoot(root, info) {
 		return os.ErrPermission
 	}
 	return nil
@@ -222,6 +222,18 @@ func query(ctx context.Context, root string) object {
 	return m
 }
 
+// Pause stops the current Supervisor for a verified installer without changing
+// the user's connection request. Resume checks that request again after installation.
+func Pause(ctx context.Context) bool {
+	root, err := Root()
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return lifecycle(ctx, root, "pause")["error"] == nil
+}
+
 // Resume only consumes an explicit request. A delayed desktop wake must never
 // reverse a stop that won the lifecycle lease first.
 func Resume(ctx context.Context) bool {
@@ -265,12 +277,15 @@ func lifecycle(ctx context.Context, root, op string) object {
 		return fail("internal", "The Ratash state directory is unavailable")
 	}
 	defer gate.Close()
-	if op == "resume" {
+	switch op {
+	case "pause":
+		op = "stop"
+	case "resume":
 		if !connectionRequested(root) {
 			return nil
 		}
 		op = "start"
-	} else {
+	default:
 		desired := "connect"
 		if op == "stop" {
 			desired = "disconnect"

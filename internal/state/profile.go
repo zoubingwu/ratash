@@ -40,87 +40,14 @@ func trimYAML(s string) string {
 	return strings.TrimSuffix(s, ".yml")
 }
 
-func sensitive(v string) bool {
-	s, err := url.PathUnescape(v)
-	if err != nil {
-		return true
-	}
-	lower := strings.ToLower(s)
-	for _, marker := range []string{"token", "secret", "credential", "auth", "api-key", "apikey"} {
-		if strings.Contains(lower, marker) {
-			return true
-		}
-	}
-	if stem, ok := strings.CutSuffix(s, ".txt"); ok {
-		s = stem
-	} else {
-		s = trimYAML(s)
-	}
-	if len(s) < 24 {
-		return false
-	}
-	upper, lowercase, digit, padding := false, false, false, false
-	jwt, parts, start := true, 1, 0
-	for i, c := range s {
-		switch {
-		case c >= 'A' && c <= 'Z':
-			upper = true
-		case c >= 'a' && c <= 'z':
-			lowercase = true
-		case c >= '0' && c <= '9':
-			digit = true
-		case c == '=':
-			padding = true
-		case c == '+':
-			jwt = false
-		case c == '.':
-			jwt = jwt && i-start >= 8
-			parts++
-			start = i + 1
-		case c != '_' && c != '-':
-			return false
-		}
-	}
-	return padding || upper && lowercase || (upper || lowercase) && digit || jwt && parts == 3 && len(s)-start >= 8
-}
-
-// Redact removes credentials, fragments, token-like path components and all
-// query values before a Subscription URL leaves the Supervisor.
+// Redact exposes only the origin. Even short path components and query keys
+// can be bearer credentials.
 func Redact(raw string) string {
 	u := parseURL(raw)
 	if u == nil {
 		return "[redacted]"
 	}
-	path := u.EscapedPath()
-	if path == "" {
-		path = "/"
-	}
-	parts := strings.Split(path, "/")
-	for i, p := range parts {
-		if sensitive(p) {
-			parts[i] = "[redacted]"
-		}
-	}
-	host := strings.ToLower(u.Hostname())
-	port := u.Port()
-	if port != "" && !(u.Scheme == "https" && port == "443" || u.Scheme == "http" && port == "80") {
-		host = net.JoinHostPort(host, port)
-	} else if strings.Contains(host, ":") {
-		host = "[" + host + "]"
-	}
-	result := u.Scheme + "://" + host + strings.Join(parts, "/")
-	if u.RawQuery != "" || u.ForceQuery {
-		keys := strings.Split(u.RawQuery, "&")
-		for i, p := range keys {
-			k, _, ok := strings.Cut(p, "=")
-			if !ok || sensitive(k) {
-				k = "[redacted]"
-			}
-			keys[i] = k + "=[redacted]"
-		}
-		result += "?" + strings.Join(keys, "&")
-	}
-	return result
+	return u.Scheme + "://" + u.Host
 }
 
 func normalizeName(s string) string {
@@ -136,19 +63,19 @@ func normalizeName(s string) string {
 }
 
 func Name(raw, id, title string) string {
-	if name := normalizeName(title); name != "" {
-		return name
-	}
 	host := "profile"
+	name := normalizeName(title)
 	if u := parseURL(raw); u != nil {
 		host = strings.ToLower(u.Hostname())
+		// Older stores used the last path component as a fallback title.
 		path := u.EscapedPath()
 		file := path[strings.LastIndexByte(path, '/')+1:]
-		if !sensitive(file) {
-			if name := normalizeName(trimYAML(file)); name != "" {
-				return name
-			}
+		if name == normalizeName(trimYAML(file)) {
+			name = ""
 		}
+	}
+	if name != "" {
+		return name
 	}
 	return host + "-" + id[:min(len(id), 8)]
 }
@@ -162,7 +89,7 @@ var download = &http.Client{
 		MaxIdleConns: 2, IdleConnTimeout: 30 * time.Second, MaxResponseHeaderBytes: 64 << 10,
 	},
 	CheckRedirect: func(req *http.Request, prev []*http.Request) error {
-		if len(prev) > 5 || !ValidURL(req.URL.String()) {
+		if len(prev) > 5 || !ValidURL(req.URL.String()) || prev[len(prev)-1].URL.Scheme == "https" && req.URL.Scheme != "https" {
 			return http.ErrUseLastResponse
 		}
 		req.Header.Del("Referer")

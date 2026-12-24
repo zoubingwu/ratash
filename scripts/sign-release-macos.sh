@@ -27,11 +27,6 @@ inputs="$work/inputs"
 mkdir "$inputs"
 tar -xf "$RUNNER_TEMP/inputs/$target.tar" -C "$inputs"
 expected=$(jq -er --arg target "$target" '.targets[$target].sha256' packaging/macos/package-contract-v1.json)
-[ "$(shasum -a 256 "$inputs/mihomo.gz" | awk '{print $1}')" = "$expected" ] || {
-    echo 'Mihomo archive mismatch.' >&2
-    exit 1
-}
-gzip -dc "$inputs/mihomo.gz" >"$inputs/mihomo"
 plutil -insert RatashSourceRevision -string "$RELEASE_SHA" "$inputs/Ratash.app/Contents/Info.plist"
 
 password=$(openssl rand -hex 32)
@@ -65,10 +60,10 @@ installer=$(identity Installer)
 
 ./scripts/package-macos.sh \
     --version "$VERSION" --target "$target" --ratash "$inputs/ratash" --app "$inputs/Ratash.app" \
-    --mihomo "$inputs/mihomo" --mihomo-sha256 "$(shasum -a 256 "$inputs/mihomo" | awk '{print $1}')" \
+    --mihomo "$inputs/mihomo" --mihomo-sha256 "$expected" \
     --mihomo-license "$inputs/Mihomo-GPL-3.0.txt" \
     --geodata-directory "$inputs/geodata" \
-    --geodata-manifest fixtures/mihomo/v1.19.28/geodata-manifest.json \
+    --geodata-manifest fixtures/mihomo/v1.19.35/geodata-manifest.json \
     --geodata-license "$inputs/MetaCubeX-meta-rules-dat-GPL-3.0.txt" \
     --application-identity "$application" --installer-identity "$installer" --output "$RUNNER_TEMP/submission"
 LC_ALL=C pkgutil --check-signature "$RUNNER_TEMP/submission/ratash-$VERSION-$target.pkg" |

@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/zoubingwu/ratash/internal/config"
@@ -30,5 +31,13 @@ func TestTrialKeepsRulesAndIsolatesListeners(t *testing.T) {
 	}
 	if _, err := config.Verify(cfg.YAML, ep); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestGeoPins(t *testing.T) {
+	for _, pin := range bundled() {
+		if pin.Name == "" || pin.Size <= 0 || pin.Size > maxGeo || !validDigest(pin.SHA) || !strings.HasPrefix(pin.URL, "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/") {
+			t.Fatalf("invalid Geo pin for %s", pin.Name)
+		}
 	}
 }

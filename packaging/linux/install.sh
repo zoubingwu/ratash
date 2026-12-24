@@ -31,7 +31,19 @@ if [ -f /etc/ratash/owner ] && ! grep -qx "OWNER_UID=$owner" /etc/ratash/owner; 
     echo 'Another user owns this installation.' >&2
     exit 1
 fi
+payload=.
+resume=no
+cleanup() {
+    if [ "$resume" = yes ]; then
+        /usr/local/bin/ratash __resume || echo 'Open Ratash to restore the connection.' >&2
+    fi
+    if [ "$payload" != . ]; then
+        sudo -n rm -rf -- "$payload" || true
+    fi
+}
+
 if [ "$action" != uninstall ]; then
+    manifest=$(sha256sum SHA256SUMS)
     sha256sum --check --quiet SHA256SUMS
     # MyGo resolves GTK at runtime and has no link-time GTK dependency.
     if ! /sbin/ldconfig -p | grep -q 'libgtk-3\.so\.0 '; then
@@ -43,8 +55,26 @@ if [ "$action" = update ]; then
     systemctl stop ratash.service
 else
     sudo -v
+    if [ "$action" = install ]; then
+        trap cleanup EXIT
+        payload=$(sudo mktemp -d /tmp/ratash-install.XXXXXXXX)
+        # Read the source as the desktop user. Verify a complete file inventory
+        # inside the protected directory before touching the installed service.
+        tar -cf - -- * | sudo tar --no-same-owner --no-same-permissions -xf - -C "$payload"
+        sudo /bin/sh -ec '
+            cd "$1"
+            [ -z "$(find . ! -type d ! -type f -print -quit)" ]
+            [ "$(sha256sum SHA256SUMS)" = "$2" ]
+            find . -type f ! -path ./SHA256SUMS -print0 | sort -z | xargs -0 sha256sum | cmp - SHA256SUMS
+        ' verify "$payload" "$manifest"
+    fi
     if [ -x /usr/local/bin/ratash ] && [ -f /etc/ratash/owner ]; then
-        /usr/local/bin/ratash stop --json >/dev/null
+        if [ "$action" = install ]; then
+            resume=yes
+            ./ratash __pause
+        else
+            /usr/local/bin/ratash stop --json >/dev/null
+        fi
         sudo systemctl disable --now ratash.service
     fi
 fi
@@ -60,13 +90,13 @@ fi
 
 as_root install -d -m 0755 /etc/ratash /usr/local/lib/ratash/desktop /usr/local/share/ratash
 printf 'OWNER_UID=%s\n' "$owner" | as_root tee /etc/ratash/owner >/dev/null
-as_root install -Dm 0755 ratash /usr/local/bin/ratash
-as_root install -m 0755 ratash-mihomo /usr/local/lib/ratash/ratash-mihomo
-as_root install -m 0755 desktop/Ratash /usr/local/lib/ratash/desktop/Ratash
-as_root cp -R geodata licenses skills /usr/local/share/ratash/
-as_root install -Dm 0644 ratash.desktop /usr/local/share/applications/io.ratash.desktop.desktop
-as_root install -Dm 0644 io.ratash.desktop.png /usr/local/share/icons/hicolor/256x256/apps/io.ratash.desktop.png
-as_root install -m 0644 ratash.service /etc/systemd/system/ratash.service
+as_root install -Dm 0755 "$payload/ratash" /usr/local/bin/ratash
+as_root install -m 0755 "$payload/ratash-mihomo" /usr/local/lib/ratash/ratash-mihomo
+as_root install -m 0755 "$payload/desktop/Ratash" /usr/local/lib/ratash/desktop/Ratash
+as_root cp -R "$payload/geodata" "$payload/licenses" "$payload/skills" /usr/local/share/ratash/
+as_root install -Dm 0644 "$payload/ratash.desktop" /usr/local/share/applications/io.ratash.desktop.desktop
+as_root install -Dm 0644 "$payload/io.ratash.desktop.png" /usr/local/share/icons/hicolor/256x256/apps/io.ratash.desktop.png
+as_root install -m 0644 "$payload/ratash.service" /etc/systemd/system/ratash.service
 as_root systemctl daemon-reload
 as_root systemctl enable --now ratash.service
 echo 'Open Ratash from your applications menu to connect.'

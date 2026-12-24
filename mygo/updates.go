@@ -299,7 +299,7 @@ func (a installer) discard() {
 	}
 }
 
-func (a installer) install(resume bool) error {
+func (a installer) install() error {
 	if !canUpdate() || !a.verified() {
 		return verificationFailed
 	}
@@ -321,11 +321,7 @@ func (a installer) install(resume bool) error {
 		cmd = exec.Command(`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, "-NoProfile", "-NonInteractive", "-Command", string(script))
 	}
 	cmd.Dir = filepath.Dir(a.path)
-	restart := "no"
-	if resume {
-		restart = "yes"
-	}
-	cmd.Env = append(os.Environ(), "RATASH_UPDATE_PID="+strconv.Itoa(os.Getpid()), "RATASH_UPDATE_NAME="+filepath.Base(a.path), "RATASH_UPDATE_SHA="+a.SHA256, "RATASH_UPDATE_RESUME="+restart)
+	cmd.Env = append(os.Environ(), "RATASH_UPDATE_PID="+strconv.Itoa(os.Getpid()), "RATASH_UPDATE_NAME="+filepath.Base(a.path), "RATASH_UPDATE_SHA="+a.SHA256, "RATASH_UPDATE_ROOT="+stateDir())
 	background(cmd)
 	if cmd.Start() != nil {
 		return errors.New("Could not launch the update installer.")
@@ -396,11 +392,11 @@ func (d *desktop) restartUpdate() {
 		mygo.App.Relaunch()
 		return
 	}
-	pkg, resume := d.upgrade.pkg, d.status.online() || d.reconnecting()
+	pkg := d.upgrade.pkg
 	d.upgrade.phase = "installing"
 	d.syncTray()
 	go func() {
-		err := pkg.install(resume)
+		err := pkg.install()
 		if err != nil {
 			pkg.discard()
 		}
