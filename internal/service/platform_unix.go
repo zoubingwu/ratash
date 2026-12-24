@@ -158,6 +158,7 @@ func connect(ctx context.Context) (net.Conn, error) {
 	return c, nil
 }
 
+func trialEnvironment() ([]string, error) { return cleanEnvironment(), nil }
 func cleanEnvironment() []string {
 	return []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "HOME=/var/empty", "LANG=en_US.UTF-8"}
 }

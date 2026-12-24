@@ -209,8 +209,22 @@ func isService(pid uint32) bool {
 	return e == nil && st.State == svc.Running && st.ProcessId == pid
 }
 
+func windowsEnvironment() []string {
+	return []string{"SystemRoot=" + os.Getenv("SystemRoot"), "TEMP=" + os.TempDir(), "TMP=" + os.TempDir()}
+}
+
+// The trial runs as the Supervisor user, who must create server pipe instances.
+// The managed Core runs as SYSTEM and grants the installed owner client access.
+func trialEnvironment() ([]string, error) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return nil, err
+	}
+	return append(windowsEnvironment(), "LISTEN_NAMEDPIPE_SDDL=D:P(A;;GA;;;"+user.User.Sid.String()+")"), nil
+}
+
 func cleanEnvironment() []string {
-	env := []string{"SystemRoot=" + os.Getenv("SystemRoot"), "TEMP=" + os.TempDir(), "TMP=" + os.TempDir()}
+	env := windowsEnvironment()
 	if sid := ownerSID(); sid != "" {
 		env = append(env, "LISTEN_NAMEDPIPE_SDDL="+descriptor(sid))
 	}

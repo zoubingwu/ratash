@@ -18,21 +18,21 @@ type identity struct {
 	Start   uint64
 }
 
-func coreCommand(executable, dir string, validate bool) *exec.Cmd {
+func coreCommand(executable, dir string, validate bool, env []string) *exec.Cmd {
 	args := []string{"-d", dir, "-f", filepath.Join(dir, "config.yaml")}
 	if validate {
 		args = append(args, "-t")
 	}
 	cmd := exec.Command(executable, args...)
 	cmd.Dir = dir
-	cmd.Env = cleanEnvironment()
+	cmd.Env = env
 	configureCommand(cmd)
 	return cmd
 }
 func validateCommand(ctx context.Context, executable, dir string) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cmd := coreCommand(executable, dir, true)
+	cmd := coreCommand(executable, dir, true, cleanEnvironment())
 	if ctx.Err() != nil || cmd.Start() != nil {
 		return ErrValidation
 	}
@@ -77,7 +77,7 @@ func guardian(ctx context.Context, args []string) error {
 	if e = containGuardian(); e != nil {
 		return e
 	}
-	return guard(ctx, coreCommand(executable, dir, false), os.Stdin, os.Stdout, os.Stderr)
+	return guard(ctx, coreCommand(executable, dir, false, cleanEnvironment()), os.Stdin, os.Stdout, os.Stderr)
 }
 
 func guard(ctx context.Context, cmd *exec.Cmd, control io.Reader, stdout, stderr io.Writer) error {

@@ -148,6 +148,10 @@ func (s *Supervisor) checkRoutes(ctx context.Context, c *pendingChange) ([]mihom
 	rows, err := s.runtime.CheckRoutes(probe, c.config, c.next.Selections(), requiredGroup, c.checkHost)
 	hosts := mihomo.CheckHosts(c.checkHost)
 	if err != nil || probe.Err() != nil || len(rows) != len(hosts) {
+		switch err {
+		case mihomo.ErrControllerNotReady, mihomo.ErrProxyNotReady:
+			return nil, &failure{Code: "connectivity_failed", Message: "The " + err.Error() + ". No change was applied.", Details: object{"stage": "connectivity", "failure_category": "trial_readiness"}}
+		}
 		return nil, &failure{Code: "connectivity_failed", Message: "The temporary Core could not complete the network checks. No change was applied.", Details: object{"stage": "connectivity", "failure_category": "trial_incomplete", "checks": rows}}
 	}
 	ok := true
