@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -33,13 +34,14 @@ func Run(ctx context.Context, args []string) error {
 }
 
 type server struct {
-	uid     uint32
-	sid     string
-	cli     os.FileInfo
-	binary  asset
-	geo     geoWorker
-	owner   chan struct{}
-	control string
+	uid        uint32
+	sid        string
+	cli        os.FileInfo
+	binary     asset
+	geo        geoWorker
+	owner      chan struct{}
+	candidates chan *candidate
+	control    string
 }
 
 type generationState struct {
@@ -105,6 +107,9 @@ func (s *server) serve(parent context.Context, ready func()) error {
 
 	s.geo = geoWorker{installedGeo, make(chan geoRequest, 4)}
 	s.owner = make(chan struct{}, 1)
+	if runtime.GOOS == "darwin" {
+		s.candidates = make(chan *candidate)
+	}
 	ctx, cancel := context.WithCancel(parent)
 	var wg sync.WaitGroup
 	wg.Go(func() { s.geo.run(ctx) })
@@ -159,6 +164,10 @@ func (s *server) handle(ctx context.Context, c net.Conn) {
 		sendReply(c, response{Changed: changed}, err)
 		return
 	}
+	if hello.Operation == "attach" && s.candidates != nil {
+		s.offer(ctx, c, peer, hello.Ticket)
+		return
+	}
 	if hello.Operation != "open" {
 		return
 	}
@@ -184,7 +193,9 @@ func (s *server) handle(ctx context.Context, c net.Conn) {
 	}
 	defer os.RemoveAll(dir)
 	ep := config.Endpoint{Path: controller(s.control), Secret: rand.Text() + rand.Text()}
-	if sendReply(c, response{Endpoint: &ep, Binary: s.binary.SHA}, nil) != nil {
+	// Older V2 clients reject unknown fields. On open, the existing Changed
+	// bit advertises that the connection supports changing owners.
+	if sendReply(c, response{Endpoint: &ep, Binary: s.binary.SHA, Changed: s.candidates != nil}, nil) != nil {
 		return
 	}
 	session := ownerSession{server: s, ep: ep}
@@ -242,6 +253,21 @@ func (s *ownerSession) readLoop(ctx context.Context, c net.Conn, root string, ch
 }
 
 func (s *ownerSession) run(parent context.Context, c net.Conn, dir string, peer identity) {
+	defer s.stop()
+	var current *candidate
+	for {
+		next := s.servePeer(parent, c, dir, peer)
+		if current != nil {
+			close(current.done)
+		}
+		if next == nil {
+			return
+		}
+		current, c, peer = next, next.conn, next.peer
+	}
+}
+
+func (s *ownerSession) servePeer(parent context.Context, c net.Conn, dir string, peer identity) (next *candidate) {
 	ctx, cancel := context.WithCancel(parent)
 	events := make(chan operation)
 	done := make(chan struct{})
@@ -249,7 +275,6 @@ func (s *ownerSession) run(parent context.Context, c net.Conn, dir string, peer 
 	defer func() {
 		cancel()
 		c.Close()
-		s.stop()
 		<-done
 	}()
 	liveness := time.NewTicker(5 * time.Second)
@@ -282,6 +307,13 @@ func (s *ownerSession) run(parent context.Context, c net.Conn, dir string, peer 
 				s.schedule()
 			}
 		case op := <-events:
+			if op.Operation == "handoff" {
+				next = s.transfer(ctx, peer, op)
+				if sendReply(c, response{Changed: next != nil}, nil) != nil || next != nil {
+					return
+				}
+				continue
+			}
 			err := s.execute(ctx, op)
 			logs, dropped := s.logs.drain(512 << 10)
 			if sendReply(c, response{Status: s.status(), Logs: logs, Dropped: dropped}, err) != nil {
