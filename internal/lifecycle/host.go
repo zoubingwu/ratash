@@ -69,7 +69,7 @@ func ensure(root string) error {
 		return e
 	}
 	info, e := os.Lstat(root)
-	if e != nil || !info.IsDir() || !validStateRoot(info) {
+	if e != nil || !info.IsDir() || !validStateRoot(root, info) {
 		return os.ErrPermission
 	}
 	return nil
