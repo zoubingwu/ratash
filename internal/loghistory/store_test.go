@@ -138,7 +138,7 @@ func TestRedact(t *testing.T) {
 		"Authorization: Basic private", "Bearer private", "user:private@example.org", "GET /path?x=private",
 		`{"password":"private"}`, "api_token: private", "subscription_url=private", `msg="{\"token\":\"private\"}"`, `https:\/\/host.example\/private`,
 	} {
-		if got := redact(line); strings.Contains(got, "private") {
+		if got := Redact(line); strings.Contains(got, "private") {
 			t.Errorf("secret retained in %q", got)
 		}
 	}

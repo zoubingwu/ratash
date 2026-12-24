@@ -188,7 +188,7 @@ func TestSupervisorTransactionsAndDesktopStream(t *testing.T) {
 		t.Fatal("non-empty Supervisor")
 	}
 	first := request("profile_add", object{"subscription_url": src.URL + "/One.yaml?key=private"}, "")["profile"].(object)
-	if strings.Contains(first["subscription_url"].(string), "private") || first["active"] != true {
+	if first["subscription_url"] != src.URL || strings.Contains(first["name"].(string), "One") || first["active"] != true {
 		t.Fatal("incorrect Profile summary")
 	}
 	second := request("profile_add", object{"subscription_url": src.URL + "/Two.yaml"}, "")["profile"].(object)
@@ -412,5 +412,14 @@ func TestReconnectCommittedProfile(t *testing.T) {
 	app.reconcile(retry.next, &retry)
 	if app.Identity().Instance == 0 || !slices.Equal(f.history(), []uint64{9, 10}) {
 		t.Fatal("did not replace lost runtime", f.history())
+	}
+}
+
+func TestLiveLogPrivacy(t *testing.T) {
+	var logs logBuffer
+	logs.append(logRecord{Level: "debug", Message: "GET https://example.test/private?key=private"})
+	rows := logs.tail(nil)["records"].([]logRecord)
+	if len(rows) != 1 || rows[0].Message != "GET https://example.test/[redacted]" {
+		t.Fatal("live logs must redact before delivery")
 	}
 }

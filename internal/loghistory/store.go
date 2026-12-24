@@ -326,7 +326,7 @@ func (s *Store) write(day string, rows []Record) error {
 	for _, r := range rows {
 		b.WriteString(time.UnixMilli(r.Time).Format(stamp))
 		b.WriteString(" [" + strings.ToUpper(r.Level) + "] [" + r.Source + "] ")
-		b.WriteString(redact(r.Message))
+		b.WriteString(Redact(r.Message))
 		b.WriteByte('\n')
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)

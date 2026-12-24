@@ -336,6 +336,7 @@ func (s *Store) validate(st *State) error {
 		if !validProfile(p.ID) || ids[p.ID] || !ValidURL(p.URL) || p.Revision == 0 || p.Name == "" || strings.IndexFunc(p.Name, unicode.IsControl) >= 0 || !validSelections(p.Selections) {
 			return ErrCorrupt
 		}
+		p.Name = Name(p.URL, p.ID, p.Name)
 		ids[p.ID] = true
 		if _, err := s.Snapshot(p); err != nil {
 			return ErrCorrupt
