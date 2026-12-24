@@ -47,16 +47,18 @@ int ratash_speed(const uint8_t *icon, int size, const uint8_t *up, const uint8_t
 - (instancetype)initWithItem:(NSMenuItem *)item {
     self = [super initWithFrame:NSMakeRect(0, 0, 264, 46)];
     if (!self) return nil;
+    // Align both labels with the menu text and keep the dot in the checkmark gutter.
+    const CGFloat labelX = 22;
     NSTextField *title = [NSTextField labelWithString:item.title];
-    title.font = [NSFont boldSystemFontOfSize:14];
-    title.frame = NSMakeRect(14, 22, 180, 19);
+    title.font = [NSFont menuFontOfSize:0];
+    title.frame = NSMakeRect(labelX, 22, 180, 19);
     [self addSubview:title];
     NSTextField *status = [NSTextField labelWithString:item.toolTip ?: @""];
     status.font = [NSFont systemFontOfSize:12];
     status.textColor = NSColor.secondaryLabelColor;
-    status.frame = NSMakeRect(26, 5, 170, 16);
+    status.frame = NSMakeRect(labelX, 5, 170, 16);
     [self addSubview:status];
-    NSView *dot = [[NSView alloc] initWithFrame:NSMakeRect(16, 9, 8, 8)];
+    NSView *dot = [[NSView alloc] initWithFrame:NSMakeRect(labelX - 11, 9, 8, 8)];
     dot.wantsLayer = YES;
     dot.layer.cornerRadius = 4;
     dot.layer.backgroundColor = ([item.toolTip isEqual:@"Connected"] ? NSColor.systemGreenColor : NSColor.systemGrayColor).CGColor;
