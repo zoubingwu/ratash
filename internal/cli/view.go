@@ -162,6 +162,7 @@ func status(m object) bool {
 // project consumes the private response, so neither text nor JSON can expose
 // connection records, subscription credentials or internal pagination state.
 func project(kind string, m object) bool {
+	checkFields(m)
 	switch kind {
 	case "lifecycle":
 		fields(m, "action", "changed", "status")
@@ -204,7 +205,7 @@ func project(kind string, m object) bool {
 		}
 		return array(m["profiles"]) != nil
 	case "profile_mutation":
-		fields(m, "action", "profile", "runtime_apply")
+		fields(m, "action", "profile", "runtime_apply", "checks")
 		return str(m["action"]) != "" && profile(obj(m["profile"])) && (m["runtime_apply"] == nil || runtimeApply(obj(m["runtime_apply"])))
 	case "proxies", "groups":
 		fields(m, "runtime_generation", "group", "groups", "nodes")
@@ -232,7 +233,7 @@ func project(kind string, m object) bool {
 		}
 		return group(obj(m["group"])) && array(m["nodes"]) != nil && array(m["groups"]) != nil
 	case "proxy_selection":
-		fields(m, "group_id", "group", "previous_node", "selected_node", "persisted", "recovery")
+		fields(m, "group_id", "group", "previous_node", "selected_node", "persisted", "recovery", "checks")
 		return m["selected_node"] != nil && identity(m["selected_node"]) && identity(m["previous_node"]) && recovery(obj(m["recovery"]))
 	case "probe":
 		fields(m, "runtime_generation", "probe_generation", "requested", "completed", "failed", "timed_out", "sample")
@@ -268,10 +269,9 @@ func project(kind string, m object) bool {
 		}
 		return true
 	case "configuration", "configuration_mutation":
-		fields(m, "runtime_generation", "local_path", "sections", "base", "action", "runtime_apply")
+		fields(m, "runtime_generation", "local_path", "sections", "base", "action", "runtime_apply", "checks")
 		return identity(m["base"]) && settings(m) && (kind == "configuration" || runtimeApply(obj(m["runtime_apply"])))
 	case "preflight":
-		checkFields(m)
 		fields(m, "sections", "checks", "group", "group_id", "previous_node", "selected_node", "profile", "start_core", "operation", "changed", "restart_core", "preflight_id", "expires_at_unix_ms", "runtime_generation", "action", "changed_rule", "previous_rule", "previous_position", "resulting_position", "possible_shadow")
 		_, ok := m["changed"].(bool)
 		if m["operation"] == "config_import" {
@@ -282,7 +282,7 @@ func project(kind string, m object) bool {
 		}
 		return ok && str(m["operation"]) != "" && (str(m["changed_rule"]) != "" || profile(obj(m["profile"])))
 	case "rule_mutation":
-		fields(m, "action", "changed_rule", "previous_rule", "resulting_position", "runtime_apply")
+		fields(m, "action", "changed_rule", "previous_rule", "resulting_position", "runtime_apply", "checks")
 		return str(m["action"]) != "" && str(m["changed_rule"]) != "" && runtimeApply(obj(m["runtime_apply"]))
 	}
 	return false
@@ -290,7 +290,7 @@ func project(kind string, m object) bool {
 
 func checkFields(m object) {
 	for _, v := range array(m["checks"]) {
-		fields(obj(v), "host", "passed", "http_status", "elapsed_ms", "reason")
+		fields(obj(v), "host", "passed", "required", "http_status", "elapsed_ms", "failure_stage", "reason")
 	}
 }
 

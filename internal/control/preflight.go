@@ -101,8 +101,10 @@ func (s *Supervisor) applyChange(ctx context.Context, id string) (object, *failu
 	if err := s.runtime.Validate(ctx, c.config, s.workspace()); err != nil {
 		return nil, configError(err)
 	}
+	var checks []mihomo.Check
 	if !c.metadataOnly {
-		if _, f := s.checkRoutes(ctx, c); f != nil {
+		var f *failure
+		if checks, f = s.checkRoutes(ctx, c); f != nil {
 			return nil, f
 		}
 	}
@@ -122,13 +124,18 @@ func (s *Supervisor) applyChange(ctx context.Context, id string) (object, *failu
 		if !valid {
 			return nil, fail("preflight_invalid", "The Proxy Group changed. Preview the Node again.")
 		}
-		return s.selectNode(ctx, *c.selection, c.base)
+		result, f := s.selectNode(ctx, *c.selection, c.base)
+		if f == nil {
+			result["data"].(object)["checks"] = checks
+		}
+		return result, f
 	}
 	applied, f := s.transact(ctx, c.next, c.config)
 	if f != nil {
 		return nil, f
 	}
 	c.result["runtime_apply"] = applied
+	c.result["checks"] = checks
 	if c.result["action"] == "configured" {
 		return output("configuration_mutation", c.result), nil
 	}
@@ -147,19 +154,42 @@ func (s *Supervisor) checkRoutes(ctx context.Context, c *pendingChange) ([]mihom
 	}
 	rows, err := s.runtime.CheckRoutes(probe, c.config, c.next.Selections(), requiredGroup, c.checkHost)
 	hosts := mihomo.CheckHosts(c.checkHost)
-	if err != nil || probe.Err() != nil || len(rows) != len(hosts) {
-		switch err {
-		case mihomo.ErrControllerNotReady, mihomo.ErrProxyNotReady:
-			return nil, &failure{Code: "connectivity_failed", Message: "The " + err.Error() + ". No change was applied.", Details: object{"stage": "connectivity", "failure_category": "trial_readiness"}}
-		}
-		return nil, &failure{Code: "connectivity_failed", Message: "The temporary Core could not complete the network checks. No change was applied.", Details: object{"stage": "connectivity", "failure_category": "trial_incomplete", "checks": rows}}
+	for i := range rows {
+		rows[i].Required = rows[i].Host == c.checkHost
 	}
-	ok := true
+	failed := func(category, reason string) ([]mihomo.Check, *failure) {
+		return nil, &failure{Code: "connectivity_failed", Message: reason + ". No change was applied.",
+			Details: object{"stage": "connectivity", "failure_category": category, "checks": rows}}
+	}
+	if probe.Err() != nil {
+		return failed("trial_incomplete", "The network checks timed out or were canceled")
+	}
+	switch err {
+	case mihomo.ErrTrialEgress:
+		return failed("trial_egress", "The "+err.Error())
+	case mihomo.ErrTrialSettings:
+		return failed("trial_settings", "The "+err.Error())
+	case mihomo.ErrTrialStart:
+		return failed("trial_start", "The "+err.Error())
+	case mihomo.ErrTrialSelection:
+		return failed("trial_selection", "The "+err.Error())
+	case mihomo.ErrTrialProxy:
+		return failed("trial_proxy", "The "+err.Error())
+	case mihomo.ErrControllerNotReady, mihomo.ErrProxyNotReady:
+		return failed("trial_readiness", "The "+err.Error())
+	}
+	if err != nil || len(rows) != len(hosts) {
+		return failed("trial_incomplete", "The temporary Core could not complete the network checks")
+	}
+	// A complete trial is mandatory. Public services are diagnostics unless
+	// the caller explicitly required that host, including a built-in host.
 	for i, row := range rows {
-		ok = ok && row.Host == hosts[i] && row.Passed
-	}
-	if !ok {
-		return nil, &failure{Code: "connectivity_failed", Message: "The candidate did not pass the network checks. No change was applied.", Details: object{"stage": "connectivity", "checks": rows}}
+		if row.Host != hosts[i] {
+			return failed("trial_incomplete", "The temporary Core returned unexpected check hosts")
+		}
+		if row.Required && !row.Passed {
+			return failed("required_host_failed", "The required HTTPS check failed for "+row.Host)
+		}
 	}
 	return rows, nil
 }

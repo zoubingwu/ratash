@@ -113,13 +113,13 @@ complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_s
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from refresh" -l json -d 'Emit a versioned JSON document or NDJSON stream'
 complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from select" -l dry-run -d 'Validate without issuing an apply ID'
 complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from select" -l expected-generation -d 'Reject a different Runtime Generation' -r
-complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from add" -l check-host -d 'Also require an HTTPS response from this host' -r
-complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from use" -l check-host -d 'Also require an HTTPS response from this host' -r
-complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from refresh" -l check-host -d 'Also require an HTTPS response from this host' -r
-complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from select" -l check-host -d 'Also require an HTTPS response from this host' -r
-complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from add" -l check-host -d 'Also require an HTTPS response from this host' -r
-complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from replace" -l check-host -d 'Also require an HTTPS response from this host' -r
-complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from remove" -l check-host -d 'Also require an HTTPS response from this host' -r
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from add" -l check-host -d 'Require a successful HTTPS check for this host on preview and apply' -r
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from use" -l check-host -d 'Require a successful HTTPS check for this host on preview and apply' -r
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from refresh" -l check-host -d 'Require a successful HTTPS check for this host on preview and apply' -r
+complete -c ratash -n "__fish_ratash_using_subcommand proxy; and __fish_seen_subcommand_from select" -l check-host -d 'Require a successful HTTPS check for this host on preview and apply' -r
+complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from add" -l check-host -d 'Require a successful HTTPS check for this host on preview and apply' -r
+complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from replace" -l check-host -d 'Require a successful HTTPS check for this host on preview and apply' -r
+complete -c ratash -n "__fish_ratash_using_subcommand rule; and __fish_seen_subcommand_from remove" -l check-host -d 'Require a successful HTTPS check for this host on preview and apply' -r
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from add" -l stdin -d 'Read a single Subscription URL from standard input instead of an argument'
 complete -c ratash -n "__fish_ratash_needs_command" -f -a "connections" -d 'Inspect active connections'
 complete -c ratash -n "__fish_ratash_using_subcommand connections; and not __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
@@ -192,6 +192,6 @@ complete -c ratash -n "__fish_ratash_using_subcommand config; and __fish_seen_su
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from remove" -l dry-run -d 'Validate without issuing an apply ID'
 complete -c ratash -n "__fish_ratash_using_subcommand config; and __fish_seen_subcommand_from import" -l expected-generation -d 'Reject a different Runtime Generation' -r
 complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from remove" -l expected-generation -d 'Reject a different Runtime Generation' -r
-complete -c ratash -n "__fish_ratash_using_subcommand config; and __fish_seen_subcommand_from import" -l check-host -d 'Also require an HTTPS response from this host' -r
-complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from remove" -l check-host -d 'Also require an HTTPS response from this host' -r
+complete -c ratash -n "__fish_ratash_using_subcommand config; and __fish_seen_subcommand_from import" -l check-host -d 'Require a successful HTTPS check for this host on preview and apply' -r
+complete -c ratash -n "__fish_ratash_using_subcommand profile; and __fish_seen_subcommand_from remove" -l check-host -d 'Require a successful HTTPS check for this host on preview and apply' -r
 complete -c ratash -n "__fish_ratash_using_subcommand config; and __fish_seen_subcommand_from import" -l stdin -d 'Read local YAML from standard input'

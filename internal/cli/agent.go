@@ -8,7 +8,7 @@ import (
 	"github.com/zoubingwu/ratash/internal/mihomo"
 )
 
-const previewHelp = "Preview only. Routing changes test OpenAI, GitHub and Google over HTTPS.\nReview the result before running ratash apply <PREFLIGHT_ID>."
+const previewHelp = "Preview only. Built-in HTTPS checks are advisory. Use --check-host to require a host.\nReview the result before running ratash apply <PREFLIGHT_ID>."
 
 const agentUsage = "ratash help agent [routing|troubleshooting] [--json]"
 
@@ -48,13 +48,14 @@ func (in invocation) agentHelp(args []string) (invocation, string) {
 		guidance = append(guidance,
 			"Use config show for the base, settings and local_path. Edit a private copy and preview the complete local YAML with config import --stdin --expected-generation. Keep credentials out of output.",
 			"Copy exact Rule Strings and opaque IDs from current lists. Pass --expected-generation from that same snapshot.",
-			"Previewing routing changes and applying them each require HTTPS checks through a temporary Core without TUN to "+strings.Join(hosts, ", ")+". Use --check-host for one more host.",
+			"Preview and apply test "+strings.Join(hosts, ", ")+" through a temporary Core bound to the default uplink with TUN off. Built-in HTTPS checks are advisory. Use --check-host to require a host, including a built-in host.",
+			"Inspect checks[].passed, required, failure_stage, reason and http_status on preview and apply. An ID does not guarantee connectivity. Review failed checks before applying a repair.",
 			"Review changed, checks, start_core and restart_core. --dry-run still probes but issues no ID. Only apply the authorized preview. Core restarts may interrupt traffic.",
 			"Only the latest preflight_id is usable, once within five minutes. Recheck status and a new connection after apply.")
 	}
 	guidance = append(guidance,
 		"route explain uses active connections. Static candidates alone cannot confirm routing.",
-		"On connectivity_failed inspect error.details.checks. On conflicts or preflight_invalid reread the resource and preview again.",
+		"On connectivity_failed inspect error.details.failure_category and checks. On conflicts or preflight_invalid reread the resource and preview again.",
 		"After a timeout, inspect status and the resource before retrying. Never replay an unknown outcome. Stop if recovery.status is failed or TUN did not recover.")
 	if !in.json {
 		fmt.Fprintf(&b, "Ratash Agent Help\nUsage: %s\n\n%s\n\n", agentUsage, strings.Join(guidance, "\n"))

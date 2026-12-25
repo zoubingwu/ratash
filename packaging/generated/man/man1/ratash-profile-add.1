@@ -13,7 +13,7 @@ Preview an HTTP(S) subscription from \-\-stdin or a URL
 Read a single Subscription URL from standard input instead of an argument
 .TP
 \fB\-\-check\-host\fR \fI<HOST>\fR
-Also require an HTTPS response from this host
+Require a successful HTTPS check for this host on preview and apply
 .TP
 \fB\-\-dry\-run\fR
 Validate without issuing an apply ID
@@ -30,5 +30,5 @@ Print help
 [\fISUBSCRIPTION_URL\fR]
 HTTP(S) subscription URL
 .SH PREFLIGHT
-Preview only. Routing changes test OpenAI, GitHub and Google over HTTPS.
+Preview only. Built\-in HTTPS checks are advisory. Use \-\-check\-host to require a host.
 Review the result before running ratash apply <PREFLIGHT_ID>.

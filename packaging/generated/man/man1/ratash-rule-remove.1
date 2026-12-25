@@ -10,7 +10,7 @@ Preview removing one exact, complete Rule String
 .SH OPTIONS
 .TP
 \fB\-\-check\-host\fR \fI<HOST>\fR
-Also require an HTTPS response from this host
+Require a successful HTTPS check for this host on preview and apply
 .TP
 \fB\-\-dry\-run\fR
 Validate without issuing an apply ID
@@ -27,5 +27,5 @@ Print help
 <\fIRULE\fR>
 Exact, complete Rule String to remove
 .SH PREFLIGHT
-Preview only. Routing changes test OpenAI, GitHub and Google over HTTPS.
+Preview only. Built\-in HTTPS checks are advisory. Use \-\-check\-host to require a host.
 Review the result before running ratash apply <PREFLIGHT_ID>.

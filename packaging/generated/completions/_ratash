@@ -75,7 +75,7 @@ _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
 '--dry-run[Validate without issuing an apply ID]' \
 '--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
-'--check-host=[Also require an HTTPS response from this host]:HOST:_default' \
+'--check-host=[Require a successful HTTPS check for this host on preview and apply]:HOST:_default' \
 '--stdin[Read the complete local YAML layer from standard input]' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -111,7 +111,7 @@ _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
 '--dry-run[Validate without issuing an apply ID]' \
 '--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
-'--check-host=[Also require an HTTPS response from this host]:HOST:_default' \
+'--check-host=[Require a successful HTTPS check for this host on preview and apply]:HOST:_default' \
 '--stdin[Read a single Subscription URL from standard input instead of an argument]' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -133,7 +133,7 @@ _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
 '--dry-run[Validate without issuing an apply ID]' \
 '--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
-'--check-host=[Also require an HTTPS response from this host]:HOST:_default' \
+'--check-host=[Require a successful HTTPS check for this host on preview and apply]:HOST:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':profile -- Opaque Profile ID or unique case-sensitive display name:_default' \
@@ -144,7 +144,7 @@ _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
 '--dry-run[Validate without issuing an apply ID]' \
 '--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
-'--check-host=[Also require an HTTPS response from this host]:HOST:_default' \
+'--check-host=[Require a successful HTTPS check for this host on preview and apply]:HOST:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':profile -- Opaque Profile ID or unique case-sensitive display name:_default' \
@@ -155,7 +155,7 @@ _arguments "${_arguments_options[@]}" : \
 '--dry-run[Validate without issuing an apply ID]' \
 '--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
-'--check-host=[Also require an HTTPS response from this host]:HOST:_default' \
+'--check-host=[Require a successful HTTPS check for this host on preview and apply]:HOST:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 && ret=0
@@ -195,7 +195,7 @@ _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
 '--dry-run[Validate without issuing an apply ID]' \
 '--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
-'--check-host=[Also require an HTTPS response from this host]:HOST:_default' \
+'--check-host=[Require a successful HTTPS check for this host on preview and apply]:HOST:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':group -- Opaque Proxy Group ID or unique case-sensitive display name:_default' \
@@ -296,7 +296,7 @@ _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
 '--dry-run[Validate without issuing an apply ID]' \
 '--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
-'--check-host=[Also require an HTTPS response from this host]:HOST:_default' \
+'--check-host=[Require a successful HTTPS check for this host on preview and apply]:HOST:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':rule -- Complete, case-sensitive Mihomo Rule String to insert:_default' \
@@ -307,7 +307,7 @@ _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
 '--dry-run[Validate without issuing an apply ID]' \
 '--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
-'--check-host=[Also require an HTTPS response from this host]:HOST:_default' \
+'--check-host=[Require a successful HTTPS check for this host on preview and apply]:HOST:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':old_rule -- Exact, complete Rule String to replace:_default' \
@@ -319,7 +319,7 @@ _arguments "${_arguments_options[@]}" : \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
 '--dry-run[Validate without issuing an apply ID]' \
 '--expected-generation=[Reject a different Runtime Generation]:GENERATION:_default' \
-'--check-host=[Also require an HTTPS response from this host]:HOST:_default' \
+'--check-host=[Require a successful HTTPS check for this host on preview and apply]:HOST:_default' \
 '-h[Print help]' \
 '--help[Print help]' \
 ':rule -- Exact, complete Rule String to remove:_default' \
