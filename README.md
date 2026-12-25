@@ -7,14 +7,20 @@ Ratash is a fast, lightweight native [Mihomo](https://github.com/MetaCubeX/mihom
 
 Compare node latency in the app or switch nodes from the menu bar or system tray. The CLI shares the app’s profiles and rules, so you or an AI agent can inspect logs, trace a request, and preview a routing change before applying it.
 
+## Download Ratash v0.4.7
+
+| macOS 14+ | Linux · Preview | Windows · Preview |
+| --- | --- | --- |
+| [Apple silicon (.pkg)](https://github.com/zoubingwu/ratash/releases/download/v0.4.7/ratash-0.4.7-aarch64-apple-darwin.pkg) | [x64 (.tar.gz)](https://github.com/zoubingwu/ratash/releases/download/v0.4.7/ratash-0.4.7-x86_64-unknown-linux-gnu.tar.gz) · [ARM64 (.tar.gz)](https://github.com/zoubingwu/ratash/releases/download/v0.4.7/ratash-0.4.7-aarch64-unknown-linux-gnu.tar.gz) | [x64 (.zip)](https://github.com/zoubingwu/ratash/releases/download/v0.4.7/ratash-0.4.7-x86_64-pc-windows-msvc.zip) |
+
+[Installation instructions](#install) · [Latest release](https://github.com/zoubingwu/ratash/releases/latest)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/proxies-dark.png">
   <img src="docs/images/proxies-light.png" alt="Ratash on macOS showing latency for 32 sample nodes with Tokyo 01 selected">
 </picture>
 
 ## Install
-
-Download the installer for your platform from the [latest release](https://github.com/zoubingwu/ratash/releases/latest). Files starting with `ratash-desktop-` are for automatic updates.
 
 ### Install on macOS
 
