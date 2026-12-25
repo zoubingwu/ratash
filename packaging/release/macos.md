@@ -30,7 +30,7 @@ Keep five additional environments restricted to `main` with no secrets. Set each
 
 ## Desktop updates
 
-Each release includes four complete installers. The build number is `major * 1000000 + minor * 1000 + patch`. Minor and patch must stay below 1000.
+Each release includes four complete installers. Publish each verified installer under both its versioned name for the signed update manifest and its stable name for README links under `releases/latest/download/`. Keep both copies byte-identical. The build number is `major * 1000000 + minor * 1000 + patch`. Minor and patch must stay below 1000.
 
 Keep `latest.json` version-only for the shell installer and earlier desktops. Each tag supplies `desktop.json` with the version, the native identifier `mygo-v1`, and the installer names, sizes and SHA-256 digests. Desktops through 0.3.0 need one full installation to enable MyGo updates. The detached `desktop.json.sig` covers a fixed Ratash prefix followed by the exact manifest bytes. A signing key rotation requires clients to receive the new trust key before switching signers. Keep the previous package root key offline.
 
