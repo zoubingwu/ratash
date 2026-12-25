@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/zoubingwu/ratash/internal/doctor"
 )
 
 func control(r rune) bool {
@@ -257,7 +259,11 @@ func human(w io.Writer, kind string, m object) error {
 		}
 	case "doctor":
 		p.status(m)
-		p.line("TUN effective: %s", yes(obj(m["tun"])["effective"]))
+		p.line("TUN reported effective: %s", yes(obj(m["tun"])["effective"]))
+		if report, ok := m["network"].(doctor.Report); ok {
+			p.network(report)
+		}
+		p.line("Healthy: %s", yes(m["healthy"]))
 		p.line("Issues: %s", joined(m["issues"]))
 		p.recovery(obj(obj(m["runtime_apply"])["recovery"]))
 	case "status":
@@ -399,5 +405,44 @@ func (p printer) settings(m object) {
 		for _, row := range array(s["rows"]) {
 			p.line("  %s: %s", text(obj(row)["label"]), text(obj(row)["value"]))
 		}
+	}
+}
+
+func (p printer) network(r doctor.Report) {
+	p.line("Sampled routing: %s", r.Routing)
+	if s := r.Core; s != nil {
+		p.line("Ratash TUN: %s | IPv6: %s | TUN IPv6: %s | DNS IPv6: %s", safe(s.Device), yes(s.IPv6), yes(s.TUNIPv6), yes(s.DNSIPv6))
+	}
+	if r.Host != "" {
+		p.line("Host: %s", safe(r.Host))
+	}
+	if r.DNSError != "" {
+		p.line("System DNS: %s", r.DNSError)
+	}
+	outcome := func(resp *doctor.Response) string {
+		if resp.Error != "" {
+			return resp.Error
+		}
+		return fmt.Sprintf("HTTP %d", resp.Status)
+	}
+	for _, path := range r.Paths {
+		detail := ""
+		if path.HTTPS != nil {
+			detail = " | HTTPS: " + outcome(path.HTTPS)
+		}
+		if path.FakeIP {
+			detail += " | Fake-IP"
+		}
+		device := path.Interface
+		if device == "" {
+			device = "unknown"
+		}
+		p.line("%s %s via %s (%s)%s", path.Kind, path.Address, safe(device), path.Capture, detail)
+	}
+	if r.Proxy != nil {
+		p.line("Proxy %s 127.0.0.1:%d | HTTPS: %s", safe(r.Core.Proxy), r.Core.Port, outcome(r.Proxy))
+	}
+	for _, note := range r.Findings {
+		p.line("%s", note)
 	}
 }

@@ -39,7 +39,7 @@ var commands = []command{
 	{"route explain", "Show observed routes and possible static rules for one host", "route_explain", "route", []argument{{"host", "Destination host without scheme, path or port"}}},
 	{"connections", "Inspect active connections", "", "", nil},
 	{"connections list", "List a bounded snapshot of active connections", "get_status", "connections", nil},
-	{"doctor", "Check local runtime health without connecting or sending traffic", "get_status", "doctor", nil},
+	{"doctor", "Check local health and routing, optionally probe one host", "doctor_snapshot", "doctor", nil},
 	{"status", "Print one status snapshot", "get_status", "status", nil},
 	{"config", "Inspect or preview layered configuration", "", "", nil},
 	{"config show", "Show current settings and the local YAML path", "config_show", "configuration", nil},

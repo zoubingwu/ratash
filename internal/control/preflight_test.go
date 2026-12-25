@@ -305,7 +305,12 @@ func TestDoctorWithIdleLogStream(t *testing.T) {
 	f.apply("profile", "add", f.url)
 	for deadline := time.Now().Add(2 * time.Second); ; {
 		result := f.call(0, "doctor")
-		if result["healthy"] == true {
+		network, _ := result["network"].(object)
+		core, _ := network["core"].(object)
+		if result["healthy"] == true && core != nil {
+			if core["proxy"] != "http" || core["port"] != float64(7890) || core["fake_ip_range"] != "198.18.0.1/16" || core["authentication"] != nil || network["proxy"] != nil {
+				t.Fatal(network)
+			}
 			return
 		}
 		if time.Now().After(deadline) {

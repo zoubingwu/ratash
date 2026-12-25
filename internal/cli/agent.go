@@ -38,6 +38,7 @@ func (in invocation) agentHelp(args []string) (invocation, string) {
 	hosts := mihomo.CheckHosts("")
 	guidance := []string{
 		"For current issues start with status or doctor. Only start, stop, restart or remove a Profile with explicit authorization.",
+		"Plain doctor is local. Only use doctor --host <domain> for an authorized active DNS and HTTPS check. Inspect network.paths, proxy and findings. Split routes alone do not establish failure.",
 		"Use --json. Read data from stdout, error.code, retryable and details from stderr. logs --follow emits NDJSON events and gap=true on lost records.",
 		"For past incidents check logs status, then logs stats --since 24h. Narrow logs --since and --until to peak minutes and filter by host or Node. Use fixed times and next_offset with --offset until truncated is false.",
 		"Report the available range, minimum level, gap_reasons and ranking_limited. Counts describe log messages and can overlap. Missing evidence cannot establish success. Only configure or clear logs with explicit authorization.",

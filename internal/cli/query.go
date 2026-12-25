@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/zoubingwu/ratash/internal/mihomo"
 )
 
 type query struct {
@@ -30,6 +32,8 @@ func (c command) queryOptions() []argument {
 		return c.logOptions()
 	case "log_config":
 		return []argument{{"    --enabled <BOOL>", "Enable or disable persistence (true or false)"}, {"    --days <DAYS>", "Retain 1 to 90 local calendar days including today"}, {"    --max-mb <MIB>", "Limit history to 1 to 10240 MiB"}, {"    --minimum <LEVEL>", "Persist debug, info, warn or error and higher"}}
+	case "doctor":
+		return []argument{{"    --host <HOST>", "Send DNS and HTTPS probes for a domain, including a loopback proxy check when available"}}
 	case "connections":
 		return []argument{{"    --host <HOST>", "Match a destination host exactly"}, {"    --limit <COUNT>", "Limit the number of records"}}
 	}
@@ -104,6 +108,12 @@ func (in *invocation) queryFlag(flag, value string, inline bool, args []string, 
 		case "--host":
 			if in.host != "" {
 				return true, in.repeated(flag)
+			}
+			if in.output == "doctor" {
+				if !mihomo.ValidCheckHost(value) {
+					return true, in.usageError("provide a fully qualified DNS host without a URL, credentials or port")
+				}
+				value = strings.ToLower(value)
 			}
 			in.host = value
 		case "--limit":

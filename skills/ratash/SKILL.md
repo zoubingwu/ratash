@@ -33,6 +33,7 @@ Only use `logs config` or `logs clear` with explicit authorization. These writes
 ## Diagnose a current issue
 
 - Run `ratash doctor --json` and inspect `healthy` and `issues`. Use `ratash status --json` for the Active Profile, Core, TUN and Runtime Generation. If the Supervisor is unavailable, report that. Starting it may reconnect TUN.
+- Plain doctor does not test external connectivity. When authorized to send DNS and HTTPS requests, run `ratash doctor --host github.com --json` with the affected domain. Inspect `network.paths`, `network.proxy`, `network.warnings` and `network.findings`. On macOS, route lookups show the expected interface for each destination. Resolver candidates and split routes alone do not establish failure. A missing proxy comparison or unknown route leaves attribution open. A 401 or 403 proves HTTPS responded, without proving application access.
 - For a site, use the bare host while the request is active. Substitute the requested host in these examples.
 
 ```sh

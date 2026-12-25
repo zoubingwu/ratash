@@ -46,11 +46,15 @@ func (in *invocation) execute(ctx context.Context, call callFunc) (object, *fail
 			op = "preflight_" + op
 		}
 		result, f := request(ctx, call, op, in.payload)
+		if op == "doctor_snapshot" && f != nil && f.Code == "protocol_mismatch" {
+			// Older Supervisors can only supply runtime health.
+			result, f = request(ctx, call, "get_status", object{})
+		}
 		if f != nil {
 			return nil, f
 		}
 		if result["output"] == "status" && in.output == "doctor" {
-			return diagnose(obj(result["data"]))
+			return diagnose(ctx, call, obj(result["data"]), in.host)
 		}
 		if result["output"] == "status" && in.output == "connections" {
 			return in.connections(obj(result["data"]))

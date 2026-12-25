@@ -533,7 +533,7 @@ _ratash() {
             return 0
             ;;
         ratash__subcmd__doctor)
-            opts="--json -h --help"
+            opts="--host --json -h --help"
             COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
             return 0
             ;;
