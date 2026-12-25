@@ -85,6 +85,19 @@ func MatchesState(st *state.State, snapshot func(*state.Profile) ([]byte, error)
 		return false
 	}
 	ep := Endpoint{Path: value(actual, controllerField()), Secret: value(actual, "secret")}
+	c, err := Committed(st, snapshot, ep)
+	return err == nil && c.Mode == st.Mode && slices.Equal(c.Rules, st.Rules)
+}
+
+// Committed accepts an exact previous compilation for startup and live
+// handoff. A new Runtime Generation always uses Compose's current defaults.
+func Committed(st *state.State, snapshot func(*state.Profile) ([]byte, error), ep Endpoint) (*Config, error) {
 	c, err := Compose(st, snapshot, ep)
-	return err == nil && c.Mode == st.Mode && bytes.Equal(c.YAML, st.Config) && slices.Equal(c.Rules, st.Rules)
+	if err == nil && !bytes.Equal(c.YAML, st.Config) {
+		c, err = compose(st, snapshot, ep, true)
+	}
+	if err != nil || !bytes.Equal(c.YAML, st.Config) {
+		return nil, ErrInvalid
+	}
+	return c, nil
 }

@@ -82,3 +82,45 @@ rules:
 		t.Fatalf("accepted missing subscription: %v", err)
 	}
 }
+
+func TestIPv6DefaultsAndCommittedUpgrade(t *testing.T) {
+	ep := Endpoint{filepath.Join(t.TempDir(), "controller.sock"), "fixture-secret"}
+	st := &state.State{ActiveID: "base", Profiles: []state.Profile{{ID: "base"}}, Overrides: &state.RuleOverrides{}, LocalID: "local"}
+	for _, tc := range []struct {
+		base, local string
+		ipv6, dns   bool
+	}{
+		{"", "", true, true},
+		{"ipv6: false", "", false, false},
+		{"ipv6: false", "ipv6: true", true, true},
+		{"dns: {ipv6: false}", "", true, false},
+		{"ipv6: false", "dns: {ipv6: true}", false, true},
+		{"dns: {ipv6: true}", "ipv6: false\ndns: {ipv6: false}", false, false},
+	} {
+		st.Local = []byte(tc.local)
+		raw := []byte("rules: [\"MATCH,DIRECT\"]\n" + tc.base)
+		snapshot := func(*state.Profile) ([]byte, error) { return raw, nil }
+		c, err := Compose(st, snapshot, ep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _ := parse(c.YAML)
+		if m["ipv6"] != tc.ipv6 || m["dns"].(doc)["ipv6"] != tc.dns {
+			t.Fatalf("wrong IPv6 settings for %+v", tc)
+		}
+		if _, err := Verify(c.YAML, ep); err != nil {
+			t.Fatal(err)
+		}
+		if tc.base == "ipv6: false" && tc.local == "" {
+			st.Rules, st.Mode = c.Rules, c.Mode
+			st.Config = bytes.Replace(c.YAML, []byte("    ipv6: false"), []byte("    ipv6: true"), 1)
+			if bytes.Equal(st.Config, c.YAML) || !MatchesState(st, snapshot, raw) {
+				t.Fatal("previous implicit DNS default rejected")
+			}
+			st.Config = bytes.Replace(st.Config, []byte("auto-route: true"), []byte("auto-route: false"), 1)
+			if MatchesState(st, snapshot, raw) {
+				t.Fatal("accepted a modified TUN policy")
+			}
+		}
+	}
+}

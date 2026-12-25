@@ -70,10 +70,17 @@ While a request is active, check the matched rule and proxy chain. Replace `gith
 
 ```sh
 ratash doctor
+ratash doctor --host github.com --json
 ratash route explain github.com
 ratash logs --filter github.com --tail 10
 ratash proxy groups --json
 ```
+
+Plain `doctor` checks local health without contacting external sites. On macOS it compares the running Core’s TUN interface with routes to sample addresses, Fake-IP ranges and candidate DNS servers. A split route can be intentional. Check `network.routing`, `network.warnings` and `network.findings` even when `healthy` is true.
+
+Use `--host` with a bare domain to test system DNS and HTTPS. Ratash sends a credential-free HEAD request to `/` for up to two addresses per family and compares an existing local mixed, HTTP or SOCKS listener when available. These requests can expose your IP to the site. A response such as 401 or 403 confirms transport connectivity. It does not confirm application access. If system requests fail outside Ratash and the proxy works, check competing VPN routes and DNS for that host.
+
+An omitted `dns.ipv6` follows the merged `ipv6` setting. Explicit DNS settings take precedence. When either setting disables IPv6, doctor shows any system IPv6 answers without probing those addresses.
 
 **CLI edits now return a preview.** This covers local configuration, rules, node selection and subscription changes. Review the change and any warning about starting or restarting the Core. Only `ratash apply <preflight_id>` commits it. The latest ID works once within five minutes. Use `--dry-run` to check without generating an ID.
 

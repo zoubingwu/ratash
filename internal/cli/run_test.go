@@ -20,6 +20,9 @@ func TestRulePlacementAndPrivateInput(t *testing.T) {
 		{"rule", "add", "MATCH,DIRECT", "--json"},
 		{"rule", "add", "--prepend", "--append", "MATCH,DIRECT", "--json"},
 		{"profile", "add", "ftp://example.test/fake?token=private", "--json"},
+		{"doctor", "--host", "https://private@example.test", "--json"},
+		{"doctor", "--host=127.0.0.1", "--json"},
+		{"doctor", "--host=host.test:443", "--json"},
 	} {
 		code := Run(t.Context(), args, nil, &out, &errOut, nil, nil)
 		var result envelope

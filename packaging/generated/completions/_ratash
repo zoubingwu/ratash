@@ -455,6 +455,7 @@ esac
 ;;
 (doctor)
 _arguments "${_arguments_options[@]}" : \
+'--host=[Send DNS and HTTPS probes for a domain, including a loopback proxy check when available]:HOST:_default' \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
 '-h[Print help]' \
 '--help[Print help]' \
@@ -482,7 +483,7 @@ _ratash_commands() {
 'apply:Commit one reviewed change using its single-use preflight ID' \
 'connections:Inspect active connections' \
 'route:Inspect routing evidence' \
-'doctor:Check local runtime health without connecting or sending traffic' \
+'doctor:Check local health and routing, optionally probe one host' \
     )
     _describe -t commands 'ratash commands' commands "$@"
 }

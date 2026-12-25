@@ -73,9 +73,9 @@ func candidates(kind string, ids []string, name func(string) string) object {
 var params = map[string]string{
 	"tray_snapshot": "", "routing_mode": "mode expected_generation",
 	"config_show": "", "config_import": "local_yaml expected_generation",
-	"route_explain": "host",
-	"apply_change":  "preflight_id",
-	"get_status":    "", "subscribe_status": "?after_sequence", "subscribe_summary": "", "subscribe_proxies": "", "follow_logs": "?after_sequence", "log_tail": "?after_sequence",
+	"route_explain": "host", "doctor_snapshot": "",
+	"apply_change": "preflight_id",
+	"get_status":   "", "subscribe_status": "?after_sequence", "subscribe_summary": "", "subscribe_proxies": "", "follow_logs": "?after_sequence", "log_tail": "?after_sequence",
 	"profile_list": "", "profile_list_page": "offset", "profile_add": "subscription_url", "profile_use": "profile", "profile_remove": "profile", "profile_refresh": "profile",
 	"rule_list": "", "rule_list_page": "offset", "rule_add": "rule placement ?expected_generation", "rule_replace": "old_rule new_rule ?expected_generation", "rule_remove": "rule ?expected_generation",
 	"proxy_groups_page": "offset", "proxy_list": "group", "proxy_list_page": "group groups_offset nodes_offset", "proxy_select": "group node ?expected_generation",
@@ -280,6 +280,8 @@ func (s *Supervisor) execute(ctx context.Context, in input) (object, *failure) {
 		return s.configuration()
 	case "route_explain":
 		return s.explain(in.host)
+	case "doctor_snapshot":
+		return output("status", s.doctorSnapshot(ctx)), nil
 	case "get_status":
 		return output("status", s.Status()), nil
 	case "profile_list", "profile_list_page":

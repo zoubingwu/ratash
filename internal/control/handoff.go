@@ -1,7 +1,6 @@
 package control
 
 import (
-	"bytes"
 	"context"
 	"path/filepath"
 	"time"
@@ -57,8 +56,8 @@ func InspectRuntime(ctx context.Context, root string, ep config.Endpoint, genera
 	if err != nil || st.Active() == nil || st.Generation != generation || st.ConfigID != digest {
 		return nil, state.ErrCorrupt
 	}
-	cfg, err := config.Compose(st, store.Snapshot, ep)
-	if err != nil || !bytes.Equal(cfg.YAML, st.Config) {
+	cfg, err := config.Committed(st, store.Snapshot, ep)
+	if err != nil {
 		return nil, state.ErrCorrupt
 	}
 	core := mihomo.New(ep.Path, ep.Secret)

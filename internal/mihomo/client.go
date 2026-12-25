@@ -224,3 +224,28 @@ func DecodeConnections(frame []byte) (Connections, error) {
 	}
 	return result, nil
 }
+
+// Inbounds is the allowlisted subset of /configs needed by doctor. Listener
+// ports and the allocated TUN name can differ from the requested settings.
+type Inbounds struct {
+	IPv6  bool   `json:"ipv6"`
+	HTTP  uint16 `json:"port"`
+	Mixed uint16 `json:"mixed-port"`
+	SOCKS uint16 `json:"socks-port"`
+	TUN   struct {
+		Enable *bool    `json:"enable"`
+		Device string   `json:"device"`
+		Inet6  []string `json:"inet6-address"`
+	} `json:"tun"`
+}
+
+func (c *Client) Inbounds(ctx context.Context) (Inbounds, error) {
+	var in Inbounds
+	if err := c.request(ctx, "/configs", nil, &in); err != nil {
+		return Inbounds{}, err
+	}
+	if in.TUN.Enable == nil || len(in.TUN.Device) > 128 {
+		return Inbounds{}, errInvalid
+	}
+	return in, nil
+}

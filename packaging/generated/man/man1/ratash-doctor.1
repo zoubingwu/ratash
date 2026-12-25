@@ -2,12 +2,15 @@
 .el .ds Aq '
 .TH RATASH-DOCTOR 1 2026-08-01 "Ratash 0.4.6" "Ratash User Commands"
 .SH NAME
-ratash\-doctor \- Check local runtime health without connecting or sending traffic
+ratash\-doctor \- Check local health and routing, optionally probe one host
 .SH SYNOPSIS
-\fBratash doctor\fR [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR]
+\fBratash doctor\fR [\fB\-\-host\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR]
 .SH DESCRIPTION
-Check local runtime health without connecting or sending traffic
+Check local health and routing, optionally probe one host
 .SH OPTIONS
+.TP
+\fB\-\-host\fR \fI<HOST>\fR
+Send DNS and HTTPS probes for a domain, including a loopback proxy check when available
 .TP
 \fB\-\-json\fR
 Emit a versioned JSON document or NDJSON stream
