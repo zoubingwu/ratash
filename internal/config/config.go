@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/netip"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -24,13 +25,15 @@ import (
 type doc = map[string]any
 type Endpoint struct{ Path, Secret string }
 type Config struct {
-	Mode    string
-	YAML    []byte
-	Rules   []string
-	Order   []string
-	Files   []string
-	Targets map[string]bool
-	Needs   Needs
+	Mode         string
+	DNSIPv6      bool
+	Fake4, Fake6 netip.Prefix
+	YAML         []byte
+	Rules        []string
+	Order        []string
+	Files        []string
+	Targets      map[string]bool
+	Needs        Needs
 }
 type Needs struct{ Country, Site, ASN, GeoIP bool }
 
@@ -514,6 +517,11 @@ func compile(raw []byte, rules []string, edits []state.RuleEdit, ep Endpoint, la
 		}
 	}
 	c.Mode = value(m, "mode")
+	c.DNSIPv6 = dns["ipv6"] == true
+	if value(dns, "enhanced-mode") == "fake-ip" {
+		c.Fake4, _ = netip.ParsePrefix(value(dns, "fake-ip-range"))
+		c.Fake6, _ = netip.ParsePrefix(value(dns, "fake-ip-range6"))
+	}
 	c.Needs = geoNeeds(m)
 	c.YAML, e = yaml.Marshal(m)
 	if e != nil || len(c.YAML) > 64<<20 {

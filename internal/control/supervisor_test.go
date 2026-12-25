@@ -116,6 +116,8 @@ func fixture(t *testing.T) (*fixtureRuntime, string) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		switch path {
+		case "/configs":
+			io.WriteString(w, `{"tun":{"enable":true},"mixed-port":7890,"ipv6":true,"authentication":["private"]}`)
 		case "/proxies", "/version", "/providers/proxies":
 			if path == "/providers/proxies" {
 				path = "/providers"

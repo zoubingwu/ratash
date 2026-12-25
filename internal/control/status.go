@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/zoubingwu/ratash/internal/doctor"
 	"github.com/zoubingwu/ratash/internal/mihomo"
 )
 
@@ -121,6 +122,43 @@ func (s *Supervisor) Status() object {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.status(true, time.Now())
+}
+
+// Keep controller I/O off the regular status path and outside both locks.
+// A busy or replaced Core supplies no listener ownership evidence.
+func (s *Supervisor) doctorSnapshot(ctx context.Context) object {
+	if !s.tx.TryLock() {
+		return s.Status()
+	}
+	core, cfg := s.core, s.applied
+	id := s.Identity()
+	s.tx.Unlock()
+	if id.Instance == 0 || cfg == nil {
+		return s.Status()
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	in, err := core.Inbounds(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := s.status(false, time.Now())
+	if err != nil || s.instance != id.Instance || s.st.Generation != id.Generation || s.pid != id.PID {
+		return m
+	}
+	settings := doctor.Settings{
+		TUN: *in.TUN.Enable, Device: in.TUN.Device, IPv6: in.IPv6, TUNIPv6: len(in.TUN.Inet6) > 0,
+		DNSIPv6: cfg.DNSIPv6, Fake4: cfg.Fake4, Fake6: cfg.Fake6,
+	}
+	switch {
+	case in.Mixed >= 1024:
+		settings.Proxy, settings.Port = "http", in.Mixed
+	case in.HTTP >= 1024:
+		settings.Proxy, settings.Port = "http", in.HTTP
+	case in.SOCKS >= 1024:
+		settings.Proxy, settings.Port = "socks5", in.SOCKS
+	}
+	m["network"] = settings
+	return m
 }
 
 func Stopped() object {
