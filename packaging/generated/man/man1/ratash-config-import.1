@@ -13,7 +13,7 @@ Preview a local YAML replacement from standard input
 Read the complete local YAML layer from standard input
 .TP
 \fB\-\-check\-host\fR \fI<HOST>\fR
-Also require an HTTPS response from this host
+Require a successful HTTPS check for this host on preview and apply
 .TP
 \fB\-\-dry\-run\fR
 Validate without issuing an apply ID
@@ -27,5 +27,5 @@ Emit a versioned JSON document or NDJSON stream
 \fB\-h\fR, \fB\-\-help\fR
 Print help
 .SH PREFLIGHT
-Preview only. Routing changes test OpenAI, GitHub and Google over HTTPS.
+Preview only. Built\-in HTTPS checks are advisory. Use \-\-check\-host to require a host.
 Review the result before running ratash apply <PREFLIGHT_ID>.

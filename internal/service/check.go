@@ -54,26 +54,32 @@ func (c *Client) CheckRoutes(ctx context.Context, cfg *config.Config, selections
 }
 
 func trial(ctx context.Context, executable, dir string, cfg *config.Config, selections []state.Selection, requiredGroup, extra string) ([]mihomo.Check, error) {
+	// Disabling TUN also disables Mihomo's outbound interface monitor.
+	// Never let an unbound trial dial back through the Managed Core.
+	uplink := trialInterface(ctx)
+	if uplink == "" {
+		return nil, mihomo.ErrTrialEgress
+	}
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, mihomo.ErrProxyNotReady
 	}
 	addr := l.Addr().(*net.TCPAddr)
 	defer l.Close()
 	key := rand.Text()
 	endpoint := config.Endpoint{Path: controller(dir), Secret: rand.Text()}
-	raw, err := trialConfig(cfg.YAML, endpoint, addr.Port, key)
+	raw, err := trialConfig(cfg.YAML, endpoint, addr.Port, key, uplink)
 	if err != nil || writeNew(dir, "config.yaml", raw) != nil {
 		return nil, ErrValidation
 	}
 	env, err := trialEnvironment()
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, mihomo.ErrTrialStart
 	}
 	cmd := coreCommand(executable, dir, false, env)
 	l.Close()
 	if ctx.Err() != nil || cmd.Start() != nil {
-		return nil, ErrUnavailable
+		return nil, mihomo.ErrTrialStart
 	}
 	done := make(chan struct{})
 	go func() { cmd.Wait(); close(done) }()
@@ -95,7 +101,7 @@ func trial(ctx context.Context, executable, dir string, cfg *config.Config, sele
 		select {
 		case <-time.After(75 * time.Millisecond):
 		case <-done:
-			return nil, ErrUnavailable
+			return nil, mihomo.ErrTrialStart
 		case <-ready.Done():
 			if ok {
 				return nil, ErrUnavailable
@@ -106,11 +112,14 @@ func trial(ctx context.Context, executable, dir string, cfg *config.Config, sele
 			return nil, mihomo.ErrProxyNotReady
 		}
 	}
+	if err := api.VerifyTrial(ctx, uplink, cfg.Mode, addr.Port); err != nil {
+		return nil, err
+	}
 	restored := requiredGroup == ""
 	if len(selections) > 0 {
 		view, err := api.Catalog(ctx, cfg.Order, 0, nil)
 		if err != nil {
-			return nil, ErrUnavailable
+			return nil, mihomo.ErrTrialSelection
 		}
 		for _, sel := range selections {
 			group, node := view.Saved(sel.Group, sel.ID)
@@ -120,7 +129,7 @@ func trial(ctx context.Context, executable, dir string, cfg *config.Config, sele
 				continue
 			}
 			if api.Select(ctx, group.Name, node.Name) != nil {
-				return nil, ErrUnavailable
+				return nil, mihomo.ErrTrialSelection
 			}
 			if group.ID == requiredGroup {
 				restored = true
@@ -129,19 +138,25 @@ func trial(ctx context.Context, executable, dir string, cfg *config.Config, sele
 	}
 	// An explicit Node change must test the requested Node itself.
 	if !restored {
-		return nil, ErrUnavailable
+		return nil, mihomo.ErrTrialSelection
 	}
 	proxy := &url.URL{Scheme: "http", Host: addr.String(), User: url.UserPassword("ratash", key)}
-	rows := mihomo.CheckRoutes(ctx, proxy, extra)
+	rows, err := mihomo.CheckRoutes(ctx, proxy, extra)
+	if err != nil {
+		return rows, err
+	}
 	if api.Ready(ctx) != nil {
-		return rows, ErrUnavailable
+		return rows, mihomo.ErrControllerNotReady
+	}
+	if !mihomo.ProxyReady(ctx, addr.String()) {
+		return rows, mihomo.ErrProxyNotReady
 	}
 	return rows, nil
 }
 
-func trialConfig(raw []byte, ep config.Endpoint, port int, key string) ([]byte, error) {
+func trialConfig(raw []byte, ep config.Endpoint, port int, key, uplink string) ([]byte, error) {
 	var doc map[string]any
-	if yaml.Unmarshal(raw, &doc) != nil || doc == nil {
+	if uplink == "" || yaml.Unmarshal(raw, &doc) != nil || doc == nil {
 		return nil, ErrValidation
 	}
 	delete(doc, "external-controller-unix")
@@ -153,6 +168,7 @@ func trialConfig(raw []byte, ep config.Endpoint, port int, key string) ([]byte, 
 	doc[field] = ep.Path
 	doc["secret"] = ep.Secret
 	doc["tun"] = map[string]bool{"enable": false}
+	doc["interface-name"] = uplink
 	doc["allow-lan"] = false
 	doc["bind-address"] = "127.0.0.1"
 	delete(doc, "mixed-port")

@@ -31,7 +31,7 @@ type fixtureRuntime struct {
 	instance    uint64
 	generations []uint64
 	reject      atomic.Bool
-	offline     atomic.Bool
+	failedHost  atomic.Value
 	quietLogs   atomic.Bool
 	mu          sync.Mutex
 	selects     atomic.Int32
@@ -365,8 +365,13 @@ func TestV1UpgradeRebindsTheController(t *testing.T) {
 
 func (f *fixtureRuntime) CheckRoutes(_ context.Context, _ *config.Config, _ []state.Selection, _ string, extra string) ([]mihomo.Check, error) {
 	var checks []mihomo.Check
+	failed := f.failedHost.Load()
 	for _, host := range mihomo.CheckHosts(extra) {
-		checks = append(checks, mihomo.Check{Host: host, Passed: !f.offline.Load()})
+		check := mihomo.Check{Host: host, Passed: failed != "*" && failed != host}
+		if !check.Passed {
+			check.Reason = "timeout"
+		}
+		checks = append(checks, check)
 	}
 	return checks, nil
 }

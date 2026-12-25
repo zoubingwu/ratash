@@ -228,6 +228,10 @@ func human(w io.Writer, kind string, m object) error {
 	if m["matched"] != nil {
 		p.line("Matches: %s of %s | Offset: %s | Truncated: %s", text(m["matched"]), text(m["total"]), text(m["offset"]), yes(m["truncated"]))
 	}
+	if kind == "preflight" {
+		p.line("Preview only. No change applied.")
+	}
+	p.checks(m)
 	switch kind {
 	case "log_history", "log_status", "log_stats", "log_clear", "log_config":
 		p.history(kind, m)
@@ -320,8 +324,6 @@ func human(w io.Writer, kind string, m object) error {
 			p.apply(obj(m["runtime_apply"]))
 		}
 	case "preflight":
-		p.line("Preview only. No change applied.")
-		p.checks(m)
 		if m["selected_node"] != nil {
 			p.line("Group %s: %s -> %s", text(m["group"]), label(m["previous_node"]), label(m["selected_node"]))
 		} else if m["sections"] != nil {
@@ -392,9 +394,23 @@ func humanError(w io.Writer, f *failure) error {
 }
 
 func (p printer) checks(m object) {
+	var warnings int
 	for _, item := range array(m["checks"]) {
 		check := obj(item)
-		p.line("%s passed=%s http=%s elapsed=%sms reason=%s", text(check["host"]), yes(check["passed"]), text(check["http_status"]), text(check["elapsed_ms"]), text(check["reason"]))
+		label := text(check["host"])
+		if check["required"] == true {
+			label += " (required)"
+		} else if check["required"] == false && check["passed"] == false {
+			warnings++
+		}
+		reason := text(check["reason"])
+		if stage := check["failure_stage"]; stage != nil {
+			reason += " stage=" + text(stage)
+		}
+		p.line("%s passed=%s http=%s elapsed=%sms reason=%s", label, yes(check["passed"]), text(check["http_status"]), text(check["elapsed_ms"]), reason)
+	}
+	if warnings > 0 && m["failure_category"] == nil {
+		p.line("Warning: advisory HTTPS checks failed for %d of %d hosts. Review the affected routes.", warnings, len(array(m["checks"])))
 	}
 }
 

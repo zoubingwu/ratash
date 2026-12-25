@@ -85,7 +85,7 @@ Review the candidate settings and checks as described below. Re-read `config sho
 
 ## Preview one authorized change
 
-A routing preview sends real HTTPS requests through a temporary Core to api.openai.com, github.com, www.gstatic.com, generativelanguage.googleapis.com, api.anthropic.com and www.youtube.com. Use `--check-host` for an additional service whose HTTPS root returns 2xx. Redirects fail the check. Even `--dry-run` sends requests but gives no apply ID. A refresh with unchanged runtime configuration skips the route checks and restart. Use `ratash help agent routing` or the command's `--help` to check syntax.
+A routing preview sends real HTTPS requests through a temporary Core bound to the default uplink with TUN off. The checks for api.openai.com, github.com, www.gstatic.com, generativelanguage.googleapis.com, api.anthropic.com and www.youtube.com are advisory. Use `--check-host` to require a host on both preview and apply. A built-in host keeps its service-specific check. An additional host must return 2xx at its HTTPS root without a redirect. Even `--dry-run` sends requests but gives no apply ID. A refresh with unchanged runtime configuration skips the route checks and restart. Use `ratash help agent routing` or the command's `--help` to check syntax.
 
 - For rules, read the current list and copy the complete, case-sensitive Rule String and anchor. Use exactly one placement for add. Place specific rules before broader matches. If the preview returns `possible_shadow`, inspect the overlapping rule and confirm that fallthrough is intended. Pass the list's `runtime_generation` as `$generation`.
 - For a Node, choose a selectable group and a selectable member by ID. Skip ambiguous members. Use the generation from that Node list.
@@ -99,12 +99,12 @@ ratash proxy select "$group" "$node" --expected-generation "$generation" --json
 ratash profile refresh "$profile" --json
 ```
 
-Review the exact change, `checks`, `start_core` and `restart_core`. Stop on failure, no change or a missing ID. Applying can interrupt the current session. Proceed only if the user authorized the specific switch and its impact. Run `ratash apply "$preflight_id" --json` separately. Only the latest ID is valid, once within five minutes. Applying repeats the checks. Verify Core health, `tun.effective`, the changed resource and a fresh connection afterward.
+Review the exact change, `checks`, `start_core` and `restart_core`. Inspect each check's `required`, `passed`, `http_status`, `failure_stage` and `reason`. An ID can be issued even if all advisory checks fail so that a broken configuration can be repaired. Explain relevant failures before proceeding. Stop on a failed preflight, no change or a missing ID. Applying can interrupt the current session. Proceed only if the user authorized the specific switch and its impact. Run `ratash apply "$preflight_id" --json` separately. Only the latest ID is valid, once within five minutes. Inspect the fresh checks returned by apply. Verify Core health, `tun.effective`, the changed resource and a fresh connection afterward.
 
 Lifecycle commands take effect immediately. Only run them when explicitly requested.
 
 ## Handle failures
 
-- For `connectivity_failed`, report failed hosts and reasons from `error.details.checks`. Keep the current configuration.
+- For `connectivity_failed`, inspect `error.details.failure_category` and report any failed hosts and reasons from `error.details.checks`. A closed connection alone does not identify the cause. Keep the current configuration.
 - For a stale preview or a rule conflict, reread the resource, resolve the conflict and preview again. Never guess a new target.
 - After a timeout or transport failure, reread status and the resource. Never replay an unknown outcome. Stop on failed recovery or ineffective TUN. Retry at most once for a confirmed missing, authorized change after a transient failure.

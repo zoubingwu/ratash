@@ -69,7 +69,7 @@ func (c command) options(long bool) []argument {
 	}
 	opts = append(opts, c.queryOptions()...)
 	if c.output == "preflight" {
-		opts = append(opts, argument{"    --check-host <HOST>", "Also require an HTTPS response from this host"}, argument{"    --dry-run", "Validate without issuing an apply ID"}, argument{"    --expected-generation <GENERATION>", "Reject a different Runtime Generation"})
+		opts = append(opts, argument{"    --check-host <HOST>", "Require a successful HTTPS check for this host on preview and apply"}, argument{"    --dry-run", "Validate without issuing an apply ID"}, argument{"    --expected-generation <GENERATION>", "Reject a different Runtime Generation"})
 	}
 	if c.operation != "" {
 		opts = append(opts, argument{"    --json", "Emit a versioned JSON document or NDJSON stream"})

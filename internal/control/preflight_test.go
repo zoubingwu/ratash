@@ -187,7 +187,7 @@ func TestSelectionPreflight(t *testing.T) {
 	}
 }
 
-func TestCandidateNetworkFailurePreservesRuntime(t *testing.T) {
+func TestRequiredHostFailurePreservesRuntime(t *testing.T) {
 	f := cliSession(t)
 	f.apply("profile", "add", f.url)
 	old := f.app.current()
@@ -196,16 +196,47 @@ func TestCandidateNetworkFailurePreservesRuntime(t *testing.T) {
 	if len(preview["checks"].([]any)) != 7 {
 		t.Fatal(preview)
 	}
-	f.offline.Store(true)
+	f.failedHost.Store("service.example.com")
 	f.call(5, "apply", preview["preflight_id"].(string))
 	f.call(4, "apply", preview["preflight_id"].(string))
 	rejected := f.call(5, args...)
 	if rejected["code"] != "connectivity_failed" || len(rejected["details"].(object)["checks"].([]any)) != 7 || f.app.current() != old || len(f.history()) != 1 {
 		t.Fatal(rejected)
 	}
-	f.call(5, "proxy", "select", "Manual", "core-a", "--expected-generation", "1")
+	f.failedHost.Store("github.com")
+	duplicate := f.call(5, "proxy", "select", "Manual", "core-a", "--expected-generation", "1", "--check-host", "GitHub.com")
+	details := duplicate["details"].(object)
+	checks := details["checks"].([]any)
+	if details["failure_category"] != "required_host_failed" || len(checks) != 6 || checks[1].(object)["required"] != true {
+		t.Fatal(duplicate)
+	}
 	if f.selects.Load() != 0 {
 		t.Fatal("changed live selection")
+	}
+}
+
+func TestAdvisoryFailuresAllowRepair(t *testing.T) {
+	f := cliSession(t)
+	f.apply("profile", "add", f.url)
+	f.failedHost.Store("github.com")
+	preview := f.call(0, "rule", "add", "--prepend", "DOMAIN,store.example.com,DIRECT", "--check-host", "service.example.com")
+	checks := preview["checks"].([]any)
+	if checks[1].(object)["required"] != false || checks[1].(object)["reason"] != "timeout" || checks[6].(object)["required"] != true {
+		t.Fatal(preview)
+	}
+	f.failedHost.Store("*")
+	f.call(5, "apply", preview["preflight_id"].(string))
+	repair := f.call(0, "rule", "add", "--prepend", "DOMAIN,store.example.com,DIRECT")
+	for _, check := range repair["checks"].([]any) {
+		if check.(object)["passed"] != false || check.(object)["required"] != false {
+			t.Fatal(repair)
+		}
+	}
+	f.failedHost.Store("github.com")
+	applied := f.call(0, "apply", repair["preflight_id"].(string))
+	checks = applied["checks"].([]any)
+	if checks[0].(object)["passed"] != true || checks[1].(object)["reason"] != "timeout" || len(f.history()) != 2 {
+		t.Fatal(applied)
 	}
 }
 
