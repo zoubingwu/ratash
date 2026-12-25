@@ -260,6 +260,10 @@ func (ns namespace) routing(m doc, id string) ([]string, error) {
 }
 
 func Compose(st *state.State, snapshot func(*state.Profile) ([]byte, error), ep Endpoint) (*Config, error) {
+	return compose(st, snapshot, ep, false)
+}
+
+func compose(st *state.State, snapshot func(*state.Profile) ([]byte, error), ep Endpoint, legacyDNS bool) (*Config, error) {
 	var base doc
 	var source namespace
 	cat := catalog{providers: doc{}, remaining: 64 << 20}
@@ -325,6 +329,18 @@ func Compose(st *state.State, snapshot func(*state.Profile) ([]byte, error), ep 
 	}
 	delete(local, "rules")
 	merge(base, local)
+	// An explicit DNS policy is independent. Otherwise inherit the merged
+	// outbound policy before applying the dual-stack defaults.
+	if !legacyDNS && base["ipv6"] == false {
+		dns, _ := base["dns"].(doc)
+		if _, present := base["dns"]; !present {
+			dns = doc{}
+			base["dns"] = dns
+		}
+		if _, explicit := dns["ipv6"]; dns != nil && !explicit {
+			dns["ipv6"] = false
+		}
+	}
 	if len(cat.proxies) > 0 {
 		base["proxies"] = cat.proxies
 	}
