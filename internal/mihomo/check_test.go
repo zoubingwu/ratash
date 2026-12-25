@@ -23,13 +23,33 @@ func TestChecksOnlyUseCandidate(t *testing.T) {
 	defer server.Close()
 	proxy, _ := url.Parse(server.URL)
 	proxy.User = url.UserPassword("ratash", "test")
-	rows := CheckRoutes(t.Context(), proxy, "example.com")
-	if len(rows) != 7 || requests.Load() != 7 {
+	rows, err := CheckRoutes(t.Context(), proxy, "example.com")
+	if err != ErrTrialProxy || len(rows) != 7 || requests.Load() != 7 {
 		t.Fatal(rows)
 	}
 	for _, r := range rows {
-		if r.Passed || r.Reason != "request_failed" {
+		if r.Passed || r.FailureStage != "proxy_connect" || r.Reason != "proxy_connect_failed" {
 			t.Fatal(r)
+		}
+	}
+}
+
+func TestClosedTunnelIsAnOutboundFailure(t *testing.T) {
+	// A REJECT rule can close the tunnel after Mihomo accepts CONNECT.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Connection", "close")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	proxy, _ := url.Parse(server.URL)
+	proxy.User = url.UserPassword("ratash", "test")
+	rows, err := CheckRoutes(t.Context(), proxy, "")
+	if err != nil || len(rows) != 6 {
+		t.Fatal(rows, err)
+	}
+	for _, row := range rows {
+		if row.Passed || row.FailureStage != "tls_handshake" || row.Reason == "" || row.Status != 0 {
+			t.Fatal(row)
 		}
 	}
 }
@@ -75,7 +95,7 @@ func TestServiceResponses(t *testing.T) {
 		}
 		row := checkHost(t.Context(), client, tc.host)
 		server.Close()
-		if row.Passed != tc.pass || row.Status != tc.status || !tc.pass && row.Reason != "unexpected_status" {
+		if row.Passed != tc.pass || row.Status != tc.status || !tc.pass && (row.Reason != "unexpected_status" || row.FailureStage != "https_response") {
 			t.Fatal(row)
 		}
 	}

@@ -16,7 +16,11 @@ func TestTrialKeepsRulesAndIsolatesListeners(t *testing.T) {
 		t.Fatal(err)
 	}
 	live := append(bytes.Clone(cfg.YAML), []byte("mixed-port: 7890\nsocks-port: 1080\n")...)
-	raw, err := trialConfig(live, config.Endpoint{Path: controller(t.TempDir()), Secret: "other"}, 12345, "test")
+	endpoint := config.Endpoint{Path: controller(t.TempDir()), Secret: "other"}
+	if _, err := trialConfig(live, endpoint, 12345, "test", ""); err == nil {
+		t.Fatal("accepted an unbound trial")
+	}
+	raw, err := trialConfig(live, endpoint, 12345, "test", "test uplink")
 	if err != nil || bytes.Contains(raw, []byte(ep.Secret)) || bytes.Contains(raw, []byte("listen:")) || bytes.Contains(raw, []byte("-port:")) {
 		t.Fatal("live settings in trial")
 	}
@@ -24,9 +28,10 @@ func TestTrialKeepsRulesAndIsolatesListeners(t *testing.T) {
 		TUN                   struct{ Enable bool }
 		Port                  int
 		Rules, Authentication []string
-		LAN                   bool `yaml:"allow-lan"`
+		LAN                   bool   `yaml:"allow-lan"`
+		Interface             string `yaml:"interface-name"`
 	}
-	if yaml.Unmarshal(raw, &trial) != nil || trial.TUN.Enable || trial.LAN || trial.Port != 12345 || len(trial.Authentication) != 1 || len(trial.Rules) != 1 || trial.Rules[0] != "MATCH,DIRECT" {
+	if yaml.Unmarshal(raw, &trial) != nil || trial.Interface != "test uplink" || trial.TUN.Enable || trial.LAN || trial.Port != 12345 || len(trial.Authentication) != 1 || len(trial.Rules) != 1 || trial.Rules[0] != "MATCH,DIRECT" {
 		t.Fatal("invalid trial")
 	}
 	if _, err := config.Verify(cfg.YAML, ep); err != nil {
