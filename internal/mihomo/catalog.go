@@ -131,7 +131,10 @@ type proxy struct {
 
 type proxies struct{ Proxies map[string]proxy }
 type providers struct {
-	Providers map[string]struct{ Proxies []proxy }
+	Providers map[string]struct {
+		VehicleType string
+		Proxies     []proxy
+	}
 }
 
 func project(raw proxies, prov providers, order []string, generation uint64, previous *Catalog) (*Catalog, error) {
@@ -169,7 +172,12 @@ func project(raw proxies, prov providers, order []string, generation uint64, pre
 		v.Nodes[id] = Node{ID: &id, Name: name, Kind: "node", Source: &src, Candidates: []string{}, Type: &p.Type, Availability: availability(p.Alive)}
 	}
 	for _, name := range slices.Sorted(maps.Keys(prov.Providers)) {
-		for _, p := range prov.Providers[name].Proxies {
+		provider := prov.Providers[name]
+		// Mihomo's Compatible providers reference existing Core proxies and groups.
+		if provider.VehicleType == "Compatible" {
+			continue
+		}
+		for _, p := range provider.Proxies {
 			if p.Type == "" || p.Name == "" {
 				return nil, errInvalid
 			}

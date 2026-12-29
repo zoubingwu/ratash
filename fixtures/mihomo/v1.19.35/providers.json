@@ -1,5 +1,13 @@
 {
   "providers": {
+    "default": {
+      "vehicleType": "Compatible",
+      "proxies": [{"name": "core-a", "type": "Shadowsocks", "alive": true}]
+    },
+    "Manual": {
+      "vehicleType": "Compatible",
+      "proxies": [{"name": "core-a", "type": "Shadowsocks", "alive": true}]
+    },
     "alpha": {
       "name": "alpha",
       "proxies": [

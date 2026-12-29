@@ -193,7 +193,28 @@ func TestSupervisorTransactionsAndDesktopStream(t *testing.T) {
 	if first["subscription_url"] != src.URL || strings.Contains(first["name"].(string), "One") || first["active"] != true {
 		t.Fatal("incorrect Profile summary")
 	}
+	checkProbes := func(generation int) {
+		t.Helper()
+		coreID := mihomo.NodeID("core", "core-a")
+		var ids []string
+		for _, row := range request("latency_list", nil, "")["samples"].([]any) {
+			if sample := row.(object); sample["node_name"] == "core-a" {
+				ids = append(ids, sample["node_id"].(string))
+			}
+		}
+		if !slices.Equal(ids, []string{coreID}) {
+			t.Fatalf("unexpected probe targets for core-a: %v", ids)
+		}
+		if request("latency_show", object{"node": "core-a"}, "")["sample"].(object)["node_id"] != coreID {
+			t.Fatal("latency lookup lost the Core identity")
+		}
+		request("run_delay_probe", object{"expected_generation": generation, "node": "core-a"}, "")
+		request("latency_show", object{"node": "shared"}, "node_ambiguous")
+		request("run_delay_probe", object{"expected_generation": generation, "node": "shared"}, "node_ambiguous")
+	}
+	checkProbes(1)
 	second := request("profile_add", object{"subscription_url": src.URL + "/Two.yaml"}, "")["profile"].(object)
+	checkProbes(2)
 	if second["active"] != false || len(f.history()) != 2 {
 		t.Fatal("second Profile did not contribute to the runtime")
 	}
