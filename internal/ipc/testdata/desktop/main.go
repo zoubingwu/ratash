@@ -38,11 +38,19 @@ func main() {
 	err = ipc.Serve(ctx, listener, func(ctx context.Context, op string, params object, reply func(object) error) {
 		now := time.Now().UnixMilli()
 		switch op {
-		case "subscribe_proxies", "subscribe_status", "subscribe_summary":
+		case "subscribe_proxies", "subscribe_status", "subscribe_connections", "subscribe_summary":
 			send := func(i int, kind string, body object) error {
 				return reply(object{"stream": "status", "item": object{"sequence": i, "timestamp_unix_ms": now, "kind": kind, kind: body}})
 			}
-			if send(1, "snapshot", object{"supervisor": object{"lifecycle": "ready", "started_at_unix_ms": now}, "core": object{"lifecycle": "unconfigured"}, "tun": object{"reason": "no_active_profile"}}) != nil {
+			snapshot := object{"supervisor": object{"lifecycle": "ready", "started_at_unix_ms": now},
+				"core": object{"lifecycle": "unconfigured"}, "tun": object{"reason": "no_active_profile"}}
+			if op == "subscribe_connections" {
+				rows := make([]mihomo.Connection, 301)
+				last := "last.example.test"
+				rows[300].Host = &last
+				snapshot["connections"], snapshot["connection_count"] = rows, len(rows)
+			}
+			if send(1, "snapshot", snapshot) != nil {
 				return
 			}
 			select {

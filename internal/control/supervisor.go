@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/zoubingwu/ratash/internal/config"
+	"github.com/zoubingwu/ratash/internal/conninfo"
 	"github.com/zoubingwu/ratash/internal/loghistory"
 	"github.com/zoubingwu/ratash/internal/mihomo"
 	"github.com/zoubingwu/ratash/internal/state"
@@ -97,6 +98,7 @@ type Supervisor struct {
 	probeGeneration uint64
 	subscribers     map[*subscription]bool
 	telemetry       telemetry
+	tailnet         conninfo.Directory
 	logs            logBuffer
 }
 

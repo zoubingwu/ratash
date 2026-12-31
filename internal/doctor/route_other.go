@@ -9,5 +9,5 @@ import (
 
 const routesAvailable = false
 
-func route(context.Context, netip.Addr) string       { return "" }
-func resolvers(context.Context, string) []netip.Addr { return nil }
+func route(context.Context, netip.Addr) string              { return "" }
+func resolvers(context.Context, string) ([]netip.Addr, DNS) { return nil, DNS{} }

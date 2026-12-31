@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -38,18 +39,21 @@ func (d *desktop) warning(c *ui.Context, msg string, dismiss func()) {
 
 func (d *desktop) connectionPage(c *ui.Context) {
 	p := d.palette
-	d.header(c, "Connections", "", func() { d.search(c, "Search destination, rule, chain", 246) })
+	d.header(c, "Connections", "", func() { d.search(c, "Search connections", 246) })
 	if d.status.Streams.Connections != "healthy" {
 		d.warning(c, "Connection data is not live.", nil)
 	}
 	if len(d.matches) > 0 {
 		d.panel(c, 56, func(i int) {
 			f := d.flows[i]
-			name := fallback(f.destination, fallback(f.address, "Unknown"))
+			name := fallback(f.title, fallback(f.address, "Unknown"))
 			d.listRow(c, 56).Role(ui.RoleButton).Focusable().Label(name).OnClick(func() { d.sheet = &sheet{op: "connection", title: "Connection snapshot", width: 490, flow: f} }).Children(func() {
 				ui.Column(c).Grow(1).Gap(4).PaddingRight(12).MinWidth(0).Children(func() {
 					line(c, name, 14, 560, p.ink)
 					info := f.network
+					if f.ipOnly && f.port != "" {
+						info += " " + f.port
+					}
 					if f.rule != "" {
 						info += "  ·  " + f.rule
 					}
@@ -78,8 +82,9 @@ func (d *desktop) connectionPage(c *ui.Context) {
 	} else if d.status.Count == 0 {
 		d.empty(c, "connections", "No active connections", "", nil)
 	}
-	if d.status.Count > 256 {
-		line(c, "Showing a snapshot of up to 256 connections.", 12, 400, p.muted).Padding(16)
+	if d.status.Count > len(d.flows) {
+		msg := fmt.Sprintf("Showing %d of %d connections.", len(d.flows), d.status.Count)
+		line(c, msg, 12, 400, p.muted).Padding(16)
 	}
 }
 
@@ -183,10 +188,29 @@ func (d *desktop) detail(c *ui.Context, s *sheet) {
 	} else {
 		f := s.flow
 		label = "Copy destination"
+		if f.ipOnly {
+			label = "Copy IP"
+		}
 		value = func() string { return f.destination }
 		ui.Scroll(c).MaxHeight(320).Gap(15).Children(func() {
-			d.field(c, "Destination", f.destination, p.ink)
+			if !f.ipOnly {
+				d.field(c, "Destination", f.destination, p.ink)
+			} else if f.tailscaleName != "" {
+				d.field(c, "Destination", f.tailscaleName, p.ink)
+			}
 			d.field(c, "Address", f.address, p.ink)
+			if f.source != "" {
+				d.field(c, "Name source", f.source, p.ink)
+			}
+			if !f.ipOnly && f.tailscaleName != "" {
+				d.field(c, "Tailscale", f.tailscaleName, p.ink)
+			}
+			if f.process != "" {
+				d.field(c, "Process", f.process, p.ink)
+			}
+			if f.sniffedHost != "" {
+				d.field(c, "Sniffed host", f.sniffedHost, p.ink)
+			}
 			d.field(c, "Network", f.network, p.ink)
 			d.field(c, "Matched rule", fallback(f.rule, "—"), p.ink)
 			d.field(c, "Proxy chain", fallback(f.chain, "—"), p.ink)
@@ -194,7 +218,7 @@ func (d *desktop) detail(c *ui.Context, s *sheet) {
 		})
 	}
 	row(c, 8).Justify(ui.End).Children(func() {
-		d.copy(c, label, false, value)
+		d.copy(c, label, s.op == "connection" && s.flow.destination == "", value)
 		d.button(c, "Done", "", "", primary).OnClick(func() { d.sheet = nil })
 	})
 }

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,7 +19,9 @@ import (
 	"time"
 
 	"github.com/zoubingwu/ratash/internal/cli"
+	"github.com/zoubingwu/ratash/internal/conninfo"
 	"github.com/zoubingwu/ratash/internal/ipc"
+	"github.com/zoubingwu/ratash/internal/mihomo"
 )
 
 type cliFixture struct {
@@ -318,6 +321,107 @@ func TestRouteEvidence(t *testing.T) {
 	stale := f.call(0, "route", "explain", "example.com")
 	if stale["stream_health"] != "stale" || stale["evidence"] != "unknown" {
 		t.Fatal(stale)
+	}
+	if result := f.call(0, "doctor"); result["connection_names"] != nil {
+		t.Fatal("stale connection counts", result)
+	}
+}
+
+func TestConnectionNameEvidence(t *testing.T) {
+	f := cliSession(t)
+	f.apply("profile", "add", f.url)
+	observedRoute(t, f)
+	result := f.call(0, "doctor")
+	names, _ := result["connection_names"].(object)
+	if names["sampled"] != float64(5) || names["named"] != float64(4) || names["ip_only"] != float64(1) ||
+		names["sniffed"] != float64(2) || names["fake_ip"] != float64(1) || result["connections"] != nil {
+		t.Fatal(result)
+	}
+	rows := f.call(0, "connections", "list")["connections"].([]any)
+	sources := []string{"fake_ip", "sniffed", "ip_only", "sniffed", "unknown"}
+	if len(rows) != len(sources) {
+		t.Fatal(rows)
+	}
+	for i, want := range sources {
+		if rows[i].(object)["host_source"] != want {
+			t.Fatal(rows)
+		}
+	}
+	for _, host := range []string{"mapped.example.test", "DIFFERENT.example.test."} {
+		matches := f.call(0, "connections", "list", "--host", host)["connections"].([]any)
+		route := f.call(0, "route", "explain", host)
+		if len(matches) != 1 || matches[0].(object)["host"] != "mapped.example.test" ||
+			matches[0].(object)["sniffed_host"] != "different.example.test" || route["evidence"] != "observed" {
+			t.Fatal(matches, route)
+		}
+	}
+}
+
+func TestConnectionDisplayHints(t *testing.T) {
+	const frame = `{"connections":[
+		{"metadata":{"destinationIP":"fd7a:115c:a1e0::9","destinationPort":"22","sourceIP":"fdfe:dcba:9876::1","sourcePort":"49999"},"rule":"Match","chains":["DIRECT"]},
+		{"metadata":{"destinationIP":"100.100.100.100","destinationPort":"53"}},
+		{"metadata":{"host":"[2001:db8::1]","sniffHost":"hello.example.test","process":"C:\\private\\browser.exe","processPath":"private"}},
+		{"metadata":{"host":"origin.example.test","destinationIP":"fd7a:115c:a1e0::9","dnsMode":"hosts"}},
+		{"metadata":{"destinationIP":"100.64.0.99"}}
+	]}`
+	flows, err := mihomo.DecodeConnections([]byte(frame))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Supervisor{telemetry: telemetry{flows: flows, flowsAt: time.Now().UnixMilli(), streams: map[string]string{"connections": "healthy"}}}
+	lookups := 0
+	lookup := func(context.Context) conninfo.Names {
+		lookups++
+		return conninfo.Names{netip.MustParseAddr("fd7a:115c:a1e0::9"): "nas.team.ts.net"}
+	}
+	m := s.snapshot(mihomo.MaxConnections)
+	labelConnections(t.Context(), m, lookup)
+	b, err := json.Marshal(m["connections"])
+	var rows []object
+	if err != nil || json.Unmarshal(b, &rows) != nil || len(rows) != 5 || bytes.Contains(b, []byte("private")) ||
+		bytes.Contains(b, []byte("49999")) || bytes.Contains(b, []byte("fdfe:")) {
+		t.Fatal("lost a connection or exposed private metadata")
+	}
+	if rows[0]["tailscale_name"] != "nas.team.ts.net" || rows[0]["host"] != nil || rows[0]["host_source"] != "ip_only" ||
+		rows[0]["destination_ip"] != "fd7a:115c:a1e0::9" || rows[0]["rule"] != "Match" ||
+		rows[1]["tailscale_name"] != "Tailscale DNS" || rows[2]["process"] != "browser.exe" ||
+		rows[2]["host"] != "hello.example.test" || rows[2]["destination_ip"] != "2001:db8::1" ||
+		rows[3]["host"] != "origin.example.test" || rows[3]["host_source"] != "hosts" || rows[4]["tailscale_name"] != nil {
+		t.Fatal(rows)
+	}
+	s.telemetry.flowsAt = 1
+	stale := s.snapshot(mihomo.MaxConnections)
+	labelConnections(t.Context(), stale, lookup)
+	if lookups != 1 || stale["connections"].([]mihomo.Connection)[0].Host != nil {
+		t.Fatal("looked up stale data or changed Core evidence")
+	}
+}
+
+func TestConnectionsBeyondLegacySnapshot(t *testing.T) {
+	f := cliSession(t)
+	f.apply("profile", "add", f.url)
+	observedRoute(t, f)
+	// The last connection must be searchable even after the old sample is full.
+	frame := `{"connections":[` + strings.Repeat(`{"metadata":{"destinationIP":"2001:db8::1"}},`, 300) +
+		`{"metadata":{"sniffHost":"last.example.test"}}]}`
+	flows, err := mihomo.DecodeConnections([]byte(frame))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.app.mu.Lock()
+	f.app.telemetry.flows = flows
+	f.app.mu.Unlock()
+	if got := len(f.app.Status()["connections"].([]mihomo.Connection)); got != 256 {
+		t.Fatalf("legacy status has %d rows", got)
+	}
+	list := f.call(0, "connections", "list")
+	if len(list["connections"].([]any)) != 301 || list["truncated"] != false {
+		t.Fatal("incomplete connection snapshot")
+	}
+	matches := f.call(0, "connections", "list", "--host", "last.example.test")
+	if len(matches["connections"].([]any)) != 1 || f.call(0, "route", "explain", "last.example.test")["evidence"] != "observed" {
+		t.Fatal(matches)
 	}
 }
 

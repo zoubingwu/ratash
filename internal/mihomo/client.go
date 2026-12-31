@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -158,23 +162,54 @@ func (c *Client) Subscribe(ctx context.Context, kind string, opened func(), rece
 }
 
 type Connection struct {
-	ID      string   `json:"id"`
-	Network string   `json:"network"`
-	Host    *string  `json:"host"`
-	IP      *string  `json:"destination_ip"`
-	Port    *string  `json:"destination_port"`
-	Chains  []string `json:"chains"`
-	Rule    string   `json:"rule"`
-	Payload *string  `json:"rule_payload"`
-	Up      uint64   `json:"upload_bytes"`
-	Down    uint64   `json:"download_bytes"`
+	ID          string         `json:"id"`
+	Network     string         `json:"network"`
+	Host        *string        `json:"host"`
+	HostSource  string         `json:"host_source"`
+	SniffedHost string         `json:"sniffed_host,omitempty"`
+	Process     string         `json:"process,omitempty"`
+	Source      netip.AddrPort `json:"-"`
+	IP          *string        `json:"destination_ip"`
+	Port        *string        `json:"destination_port"`
+	Chains      []string       `json:"chains"`
+	Rule        string         `json:"rule"`
+	Payload     *string        `json:"rule_payload"`
+	Up          uint64         `json:"upload_bytes"`
+	Down        uint64         `json:"download_bytes"`
 }
+
+// A normal v1.19.35 connection uses over 512 bytes even with empty names.
+// This fits all such rows in a 16 MiB frame and bounds malformed tiny rows.
+const MaxConnections = 1 << 15
 
 type Connections struct {
 	Count                      int
 	UploadTotal, DownloadTotal uint64
 	Memory                     *uint64
 	Rows                       []Connection
+}
+
+// MatchesHost compares names or equivalent IP literals without resolving them.
+func MatchesHost(query string, candidates ...string) bool {
+	canonical := func(s string) string {
+		if strings.Contains(s, ":") {
+			if ip, err := netip.ParseAddr(strings.Trim(s, "[]")); err == nil {
+				return ip.Unmap().String()
+			}
+		}
+		return s
+	}
+	query = canonical(query)
+	for _, name := range candidates {
+		if sameHost(query, canonical(name)) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameHost(a, b string) bool {
+	return a != "" && b != "" && strings.EqualFold(strings.TrimSuffix(a, "."), strings.TrimSuffix(b, "."))
 }
 
 func bounded(s string) string {
@@ -192,37 +227,138 @@ func optional(s string) *string {
 	return &s
 }
 
+type connectionMetadata struct {
+	Network, Host, SniffHost, DNSMode, DestinationIP, DestinationPort, Process string
+	SourceIP, SourcePort                                                       string
+}
+
+func (m connectionMetadata) source(hostSource string) netip.AddrPort {
+	if hostSource != "ip_only" || m.Process != "" || !strings.Contains(m.SourceIP, ":") {
+		return netip.AddrPort{}
+	}
+	addr, err := netip.ParseAddr(m.SourceIP)
+	port, e := strconv.ParseUint(m.SourcePort, 10, 16)
+	if err != nil || e != nil || port == 0 {
+		return netip.AddrPort{}
+	}
+	return netip.AddrPortFrom(addr, uint16(port))
+}
+
+// With override-destination, Mihomo copies sniffHost into host and resets
+// dnsMode. Otherwise the name used for rules can differ from the destination.
+func (m *connectionMetadata) name() (*string, string, string) {
+	name := m.Host
+	if name == "" {
+		name = m.SniffHost
+	}
+	if name == "" {
+		if m.DestinationIP != "" {
+			return nil, "ip_only", ""
+		}
+		return nil, "unknown", ""
+	}
+	// Keep the literal even when it only appears in Host. Prefer a real
+	// sniffed name if the destination already accounts for the literal.
+	if ip, err := netip.ParseAddr(strings.Trim(name, "[]")); err == nil {
+		if m.DestinationIP == "" {
+			m.DestinationIP = ip.String()
+		}
+		if m.SniffHost == "" || sameHost(name, m.SniffHost) {
+			return optional(name), "ip_only", ""
+		}
+		dest, _ := netip.ParseAddr(m.DestinationIP)
+		if ip.Unmap() == dest.Unmap() && net.ParseIP(strings.Trim(m.SniffHost, "[]")) == nil {
+			return optional(m.SniffHost), "sniffed", ""
+		}
+		return optional(name), "unknown", bounded(m.SniffHost)
+	}
+	host := optional(name)
+	source := "unknown"
+	switch {
+	case sameHost(name, m.SniffHost):
+		return host, "sniffed", ""
+	case m.DNSMode == "fake-ip":
+		source = "fake_ip"
+	case m.DNSMode == "redir-host":
+		source = "dns_mapping"
+	case m.DNSMode == "hosts":
+		source = "hosts"
+	}
+	return host, source, bounded(m.SniffHost)
+}
+
 func DecodeConnections(frame []byte) (Connections, error) {
 	var snap struct {
 		UploadTotal, DownloadTotal uint64
 		Memory                     *uint64
-		Connections                []json.RawMessage
+		Connections                connectionRows
 	}
+	// The pinned Core emits one metadata object per row. Use it only
+	// as a capacity hint, since empty or malformed rows can lack one.
+	snap.Connections.rows = make([]Connection, 0, min(MaxConnections, bytes.Count(frame, []byte(`"metadata"`))))
 	if json.Unmarshal(frame, &snap) != nil {
 		return Connections{}, errInvalid
 	}
-	result := Connections{Count: len(snap.Connections), UploadTotal: snap.UploadTotal, DownloadTotal: snap.DownloadTotal, Memory: snap.Memory, Rows: make([]Connection, 0, min(256, len(snap.Connections)))}
-	for _, raw := range snap.Connections[:cap(result.Rows)] {
-		var r struct {
-			ID, Rule, RulePayload string
-			Upload, Download      uint64
-			Chains                []string
-			Metadata              struct{ Network, Host, SniffHost, DestinationIP, DestinationPort string }
+	return Connections{
+		Count: snap.Connections.count, Rows: snap.Connections.rows,
+		UploadTotal: snap.UploadTotal, DownloadTotal: snap.DownloadTotal, Memory: snap.Memory,
+	}, nil
+}
+
+type connectionRows struct {
+	count int
+	rows  []Connection
+}
+
+type connectionRecord struct {
+	ID, Rule, RulePayload string
+	Upload, Download      uint64
+	Chains                []string
+	Metadata              connectionMetadata
+}
+
+// Project each row immediately instead of copying the entire Core frame
+// into individual RawMessages. Keep counting after the projection limit.
+func (c *connectionRows) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	c.count, c.rows = 0, c.rows[:0]
+	start, err := dec.ReadToken()
+	if err != nil || start.Kind() == 'n' {
+		return err
+	}
+	if start.Kind() != '[' {
+		return errInvalid
+	}
+	var r connectionRecord
+	for dec.PeekKind() != ']' {
+		c.count++
+		if c.count > MaxConnections {
+			if err := dec.SkipValue(); err != nil {
+				return err
+			}
+			continue
 		}
-		if json.Unmarshal(raw, &r) != nil {
-			return Connections{}, errInvalid
+		clear(r.Chains)
+		r = connectionRecord{Chains: r.Chains[:0]}
+		if err := jsonv2.UnmarshalDecode(dec, &r); err != nil {
+			return err
 		}
 		m := r.Metadata
-		if m.Host == "" {
-			m.Host = m.SniffHost
-		}
+		host, source, sniffed := m.name()
 		chain := make([]string, min(16, len(r.Chains)))
 		for i := range chain {
 			chain[i] = bounded(r.Chains[i])
 		}
-		result.Rows = append(result.Rows, Connection{bounded(r.ID), bounded(m.Network), optional(m.Host), optional(m.DestinationIP), optional(m.DestinationPort), chain, bounded(r.Rule), optional(r.RulePayload), r.Upload, r.Download})
+		c.rows = append(c.rows, Connection{
+			ID: bounded(r.ID), Network: bounded(m.Network), Host: host,
+			HostSource: source, SniffedHost: sniffed, Source: m.source(source),
+			Process: bounded(m.Process[strings.LastIndexAny(m.Process, `/\`)+1:]),
+			IP:      optional(m.DestinationIP), Port: optional(m.DestinationPort),
+			Chains: chain, Rule: bounded(r.Rule), Payload: optional(r.RulePayload),
+			Up: r.Upload, Down: r.Download,
+		})
 	}
-	return result, nil
+	_, err = dec.ReadToken()
+	return err
 }
 
 // Inbounds is the allowlisted subset of /configs needed by doctor. Listener

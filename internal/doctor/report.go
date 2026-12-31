@@ -5,8 +5,11 @@ import (
 	"context"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/zoubingwu/ratash/internal/conninfo"
 )
 
 // Settings contains only the running Core's diagnostic inputs. An absent
@@ -37,16 +40,57 @@ type Response struct {
 	Error  string `json:"error,omitempty"`
 }
 
+// Resolver settings describe candidates. Only a host lookup supplies answers.
+type DNS struct {
+	ResolverScope     string `json:"resolver_scope,omitempty"`
+	TailscaleVPN      string `json:"tailscale_vpn,omitempty"`
+	TailscaleResolver string `json:"tailscale_resolver,omitempty"`
+	FakeIP            string `json:"fake_ip"`
+}
+
 type Report struct {
 	Core     *Settings `json:"core,omitempty"`
 	Host     string    `json:"host,omitempty"`
 	Routing  string    `json:"routing"`
+	DNS      DNS       `json:"dns"`
 	DNSError string    `json:"dns_error,omitempty"`
 	Paths    []Path    `json:"paths,omitempty"`
 	Proxy    *Response `json:"proxy,omitempty"`
 	Findings []string  `json:"findings"`
 	Warnings []string  `json:"warnings,omitempty"`
 	Issues   []string  `json:"-"`
+}
+
+func (r *Report) fakeIPResult() string {
+	s := r.Core
+	switch {
+	case r.Host == "":
+		return "not_tested"
+	case s == nil || r.DNSError != "":
+		return "unknown"
+	case !s.Fake4.IsValid() && !s.Fake6.IsValid():
+		return "not_configured"
+	}
+	var answers, fake int
+	for _, p := range r.Paths {
+		if p.Kind != "answer" {
+			continue
+		}
+		answers++
+		if p.FakeIP {
+			fake++
+		}
+	}
+	switch {
+	case answers == 0:
+		return "unknown"
+	case fake == 0:
+		return "not_observed"
+	case fake == answers:
+		return "observed"
+	default:
+		return "mixed"
+	}
 }
 
 func (r *Report) issue(code, detail string) {
@@ -65,6 +109,7 @@ func (r *Report) warn(code, detail string) {
 
 func (r *Report) assess() {
 	s := r.Core
+	r.DNS.FakeIP = r.fakeIPResult()
 	if s == nil {
 		r.warn("core_settings_unknown", "Core network settings unavailable. TUN ownership and proxy comparison are unknown.")
 	} else if !s.TUN {
@@ -78,6 +123,9 @@ func (r *Report) assess() {
 		}
 		if p.Kind == "resolver" && p.Capture == "outside" {
 			r.warn("dns_outside_tun", "A candidate DNS resolver routes outside Ratash. Split DNS or a cached answer can be intentional.")
+		}
+		if p.Kind == "resolver" && p.Capture == "tun" && conninfo.IsTailscaleResolver(p.Address) {
+			r.warn("tailscale_dns_inside_tun", "The Tailscale resolver routes through Ratash. Check for DNS interception before forwarding tailnet queries to it.")
 		}
 		// A host verdict must never depend on an unrelated sample route.
 		if p.Kind == "answer" || r.Host == "" && p.Kind == "sample" {
@@ -121,6 +169,13 @@ func (r *Report) assess() {
 		r.Findings = append(r.Findings, "No external connectivity tested. Use doctor --host <domain> to compare HTTPS paths.")
 		return
 	}
+	if r.DNS.FakeIP == "not_observed" || r.DNS.FakeIP == "mixed" {
+		r.Findings = append(r.Findings, "Real IP answers can come from a DNS filter, cache or another resolver. Check host_source in ratash connections list --json to see whether sniffing recovered a name.")
+	}
+	hasFake := r.DNS.FakeIP == "observed" || r.DNS.FakeIP == "mixed"
+	if hasFake && r.DNS.TailscaleVPN == "connected" && strings.HasSuffix(r.Host, ".ts.net") {
+		r.warn("tailscale_fake_ip", "This ts.net name returned a Fake-IP. If it belongs to your tailnet, check both the Tailscale DNS policy and the Fake-IP exclusion for its exact tailnet suffix.")
+	}
 	if skipped > 0 {
 		r.warn("unexpected_ipv6", "System DNS returned IPv6 despite the Core IPv6 policy. IPv6 routes are shown without sending IPv6 probes.")
 	}
@@ -162,7 +217,7 @@ func Inspect(ctx context.Context, s *Settings, host string) Report {
 type system struct {
 	resolve   func(context.Context, string) ([]netip.Addr, string)
 	route     func(context.Context, netip.Addr) string
-	resolvers func(context.Context, string) []netip.Addr
+	resolvers func(context.Context, string) ([]netip.Addr, DNS)
 	probe     func(context.Context, string, netip.Addr, *Settings) *Response
 	routes    bool
 }
@@ -190,7 +245,9 @@ func inspect(ctx context.Context, s *Settings, host string, sys system) Report {
 		}
 	}
 	if sys.routes {
-		for _, ip := range sys.resolvers(ctx, host) {
+		servers, dns := sys.resolvers(ctx, host)
+		r.DNS = dns
+		for _, ip := range servers {
 			add("resolver", ip)
 		}
 		if s != nil && s.TUN && host == "" {
@@ -221,7 +278,7 @@ func inspect(ctx context.Context, s *Settings, host string, sys system) Report {
 				switch {
 				case p.Interface == s.Device:
 					p.Capture = "tun"
-				case p.Address.Is6() && (!s.IPv6 || !s.TUNIPv6):
+				case p.Kind != "resolver" && p.Address.Is6() && (!s.IPv6 || !s.TUNIPv6):
 					p.Capture = "ipv6_inactive"
 				default:
 					p.Capture = "outside"

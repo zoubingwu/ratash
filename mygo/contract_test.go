@@ -115,6 +115,12 @@ func checkProxyStream(t *testing.T, ctx context.Context, cl *client, publish fun
 		if err := p.read(&buf, &f); err != nil || f.header != p.header || f.Item.Kind != "snapshot" {
 			t.Fatalf("%s snapshot: %v", feed, err)
 		}
+		var sub subscription
+		s, err := sub.merge(f)
+		if err != nil || feed == summaryFeed && len(s.Connections) != 0 ||
+			feed == fullFeed && (len(s.Connections) != 301 || s.Connections[300].destination != "last.example.test") {
+			t.Fatalf("%s connections: %d, %v", feed, len(s.Connections), err)
+		}
 		legacy = append(legacy, p)
 	}
 	read, stop := context.WithCancel(ctx)

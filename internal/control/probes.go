@@ -266,7 +266,7 @@ func (s *Supervisor) latencyLocked(in input) (object, *failure) {
 			s.changed(p)
 		}
 		wake(q.wake)
-		return output("status", s.status(true, now)), nil
+		return output("status", s.status(legacyConnectionLimit, now)), nil
 	}
 	if one != nil {
 		return output("latency", object{"sample": s.sample(one)}), nil

@@ -4,9 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"net/netip"
 	"reflect"
+	"slices"
+	"strconv"
 	"time"
 
+	"github.com/zoubingwu/ratash/internal/conninfo"
 	"github.com/zoubingwu/ratash/internal/doctor"
 	"github.com/zoubingwu/ratash/internal/mihomo"
 )
@@ -23,6 +27,42 @@ type telemetry struct {
 	flows   mihomo.Connections
 	flowsAt int64
 	streams map[string]string
+}
+
+func (t *telemetry) connectionHealth(now time.Time) string {
+	health := t.streams["connections"]
+	if health == "" {
+		return "disconnected"
+	}
+	if health == "healthy" && now.UnixMilli()-t.flowsAt > 10000 {
+		return "stale"
+	}
+	return health
+}
+
+// Keep destination names and addresses out of doctor snapshots.
+func (t *telemetry) connectionNames() object {
+	var named, ipOnly, sniffed, fake int
+	for _, row := range t.flows.Rows {
+		switch row.HostSource {
+		case "ip_only":
+			ipOnly++
+			continue
+		case "sniffed":
+			sniffed++
+		case "fake_ip":
+			fake++
+		}
+		if row.Host != nil {
+			named++
+		}
+	}
+	n := len(t.flows.Rows)
+	return object{
+		"sampled": n, "total": t.flows.Count, "truncated": n < t.flows.Count,
+		"named": named, "ip_only": ipOnly, "unknown": n - named - ipOnly,
+		"sniffed": sniffed, "fake_ip": fake, "observed_at_unix_ms": t.flowsAt,
+	}
 }
 
 func (s *Supervisor) stream(ctx context.Context, kind, state string) {
@@ -118,32 +158,111 @@ func restartStatus(pending bool, attempts int, ms int64) object {
 	return object{"pending": pending, "attempts": attempts, "backoff_ms": optional(ms), "diagnostic": diagnostic}
 }
 
+// Earlier V1 clients reject status frames containing more than 256 rows.
+const legacyConnectionLimit = 256
+
 func (s *Supervisor) Status() object {
+	return s.snapshot(legacyConnectionLimit)
+}
+
+func (s *Supervisor) snapshot(connectionLimit int) object {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.status(true, time.Now())
+	return s.status(connectionLimit, time.Now())
+}
+
+// Enrich only requested lists, outside the Supervisor lock. Peer names are
+// display hints and must never replace the Core's routing evidence.
+func labelConnections(ctx context.Context, m object, lookup func(context.Context) conninfo.Names) {
+	if m["stream_health"].(map[string]string)["connections"] != "healthy" {
+		return
+	}
+	type labeled struct {
+		*mihomo.Connection
+		Process       string `json:"process,omitempty"`
+		TailscaleName string `json:"tailscale_name,omitempty"`
+	}
+	rows := m["connections"].([]mihomo.Connection)
+	var names conninfo.Names
+	var owners conninfo.Owners
+	var display []labeled
+	for i, row := range rows {
+		if row.IP == nil {
+			continue
+		}
+		ip, err := netip.ParseAddr(*row.IP)
+		if err != nil {
+			continue
+		}
+		ip = ip.Unmap()
+		if lookup != nil && conninfo.TailscaleAddress(ip) {
+			names = lookup(ctx)
+			lookup = nil
+		}
+		var port string
+		if row.Port != nil {
+			port = *row.Port
+		}
+		name := names.Label(ip, port)
+		var process string
+		if name == "" && row.HostSource == "ip_only" && ip.Is6() && row.Source.IsValid() && row.Process == "" {
+			if n, err := strconv.ParseUint(port, 10, 16); err == nil && n != 0 {
+				process = owners.Name(ctx, row.Network, row.Source, netip.AddrPortFrom(ip, uint16(n)))
+			}
+		}
+		if name == "" && process == "" {
+			continue
+		}
+		if display == nil {
+			// Share immutable Core rows even when just one needs a label.
+			display = make([]labeled, len(rows))
+			for j := range rows {
+				display[j].Connection = &rows[j]
+				display[j].Process = rows[j].Process
+			}
+			m["connections"] = display
+		}
+		display[i].TailscaleName = name
+		if process != "" {
+			display[i].Process = process
+		}
+	}
+}
+
+func (s *Supervisor) doctorSnapshot(ctx context.Context) object {
+	id, settings := s.doctorSettings(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	m := s.status(0, now)
+	if settings != nil && s.instance == id.Instance && s.st.Generation == id.Generation && s.pid == id.PID {
+		m["network"] = settings
+	}
+	health := s.telemetry.connectionHealth(now)
+	m["stream_health"].(map[string]string)["connections"] = health
+	if health == "healthy" && m["core"].(object)["lifecycle"] == "ready" {
+		m["connection_names"] = s.telemetry.connectionNames()
+	}
+	return m
 }
 
 // Keep controller I/O off the regular status path and outside both locks.
 // A busy or replaced Core supplies no listener ownership evidence.
-func (s *Supervisor) doctorSnapshot(ctx context.Context) object {
+func (s *Supervisor) doctorSettings(ctx context.Context) (InstanceIdentity, *doctor.Settings) {
 	if !s.tx.TryLock() {
-		return s.Status()
+		return InstanceIdentity{}, nil
 	}
 	core, cfg := s.core, s.applied
 	id := s.Identity()
 	s.tx.Unlock()
 	if id.Instance == 0 || cfg == nil {
-		return s.Status()
+		return id, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	in, err := core.Inbounds(ctx)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	m := s.status(false, time.Now())
-	if err != nil || s.instance != id.Instance || s.st.Generation != id.Generation || s.pid != id.PID {
-		return m
+	if err != nil {
+		return id, nil
 	}
 	settings := doctor.Settings{
 		TUN: *in.TUN.Enable, Device: in.TUN.Device, IPv6: in.IPv6, TUNIPv6: len(in.TUN.Inet6) > 0,
@@ -157,8 +276,7 @@ func (s *Supervisor) doctorSnapshot(ctx context.Context) object {
 	case in.SOCKS >= 1024:
 		settings.Proxy, settings.Port = "socks5", in.SOCKS
 	}
-	m["network"] = settings
-	return m
+	return id, &settings
 }
 
 func Stopped() object {
@@ -167,7 +285,7 @@ func Stopped() object {
 }
 
 func (s *Supervisor) offline() object {
-	m := s.status(false, s.started)
+	m := s.status(0, s.started)
 	m["supervisor"] = object{"lifecycle": "stopped", "uptime_seconds": 0, "started_at_unix_ms": s.started.UnixMilli(), "health_reasons": []string{}}
 	m["core"].(object)["lifecycle"] = "stopped"
 	m["memory_bytes"] = nil
@@ -176,7 +294,7 @@ func (s *Supervisor) offline() object {
 	return m
 }
 
-func (s *Supervisor) status(full bool, now time.Time) object {
+func (s *Supervisor) status(connectionLimit int, now time.Time) object {
 	var active, group, selected, latency, reason any
 	var generation uint64
 	var pending bool
@@ -233,6 +351,9 @@ func (s *Supervisor) status(full bool, now time.Time) object {
 	t := &s.telemetry
 	streams := map[string]string{"connections": "disconnected", "traffic": "disconnected", "logs": "disconnected"}
 	maps.Copy(streams, t.streams)
+	if connectionLimit == mihomo.MaxConnections {
+		streams["connections"] = t.connectionHealth(now)
+	}
 	sample := t.history[(t.index+len(t.history)-1)%len(t.history)]
 	freshness := "unavailable"
 	if sample.At > 0 {
@@ -241,12 +362,13 @@ func (s *Supervisor) status(full bool, now time.Time) object {
 			freshness = "stale"
 		}
 	}
-	var rows []mihomo.Connection
-	if full {
-		rows = t.flows.Rows
-	}
-	if rows == nil {
-		rows = []mihomo.Connection{}
+	rows := []mihomo.Connection{}
+	if n := min(connectionLimit, len(t.flows.Rows)); n > 0 {
+		rows = t.flows.Rows[:n:n]
+		if n < len(t.flows.Rows) {
+			// A legacy subscriber retains its sample until the next delta.
+			rows = slices.Clone(rows)
+		}
 	}
 	return object{
 		"supervisor":     object{"lifecycle": lifecycle, "started_at_unix_ms": s.started.UnixMilli(), "uptime_seconds": int64(now.Sub(s.started) / time.Second), "health_reasons": reasons},
@@ -280,8 +402,14 @@ func (s *Supervisor) notify() {
 // volatile reading per Node between sends, regardless of the producer rate.
 func (s *Supervisor) subscribe(ctx context.Context, in input, reply func(object) error) {
 	sub := &subscription{signal: make(chan struct{}, 1)}
-	if in.op == "subscribe_proxies" {
+	var connectionLimit int
+	switch in.op {
+	case "subscribe_proxies":
 		sub.changes = map[string]mihomo.Reading{}
+	case "subscribe_status":
+		connectionLimit = legacyConnectionLimit
+	case "subscribe_connections":
+		connectionLimit = mihomo.MaxConnections
 	}
 	s.mu.Lock()
 	s.subscribers[sub] = true
@@ -297,7 +425,7 @@ func (s *Supervisor) subscribe(ctx context.Context, in input, reply func(object)
 	for {
 		now := time.Now()
 		s.mu.Lock()
-		current := s.status(in.op == "subscribe_status", now)
+		current := s.status(connectionLimit, now)
 		var update object
 		if sub.changed && s.view != nil && prior != nil {
 			rows := make([]reading, 0, len(sub.changes))
@@ -309,6 +437,9 @@ func (s *Supervisor) subscribe(ctx context.Context, in input, reply func(object)
 			update = object{"snapshot_id": s.view.Snapshot, "probe_generation": s.probeGeneration, "nodes": rows}
 		}
 		s.mu.Unlock()
+		if in.op == "subscribe_connections" {
+			labelConnections(ctx, current, s.tailnet.Snapshot)
+		}
 		seq++
 		item := object{"sequence": seq, "timestamp_unix_ms": now.UnixMilli()}
 		if prior == nil {

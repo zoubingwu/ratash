@@ -124,11 +124,21 @@ func TestStatusDeltaAndRecovery(t *testing.T) {
 	f.Item.Kind, f.Item.Sequence = "event", 2
 	f.Item.Event = json.RawMessage(`{"selected_node":null,"connections":[{"host":null,"destination_ip":"192.0.2.2"}]}`)
 	next, err := stream.merge(f)
-	if err != nil || next.key() != first.key() || next.Node.Value.ID != "" || next.Connections[0].project().destination != "192.0.2.2" {
+	if err != nil || next.key() != first.key() || next.Node.Value.ID != "" || next.Connections[0].destination != "192.0.2.2" {
 		t.Fatal("failed to distinguish omitted and null fields", err)
 	}
 	if _, err := stream.merge(f); err == nil {
 		t.Fatal("replayed a sequence")
+	}
+	f.Item.Sequence, f.Item.Event = 3, json.RawMessage(`{}`)
+	same, err := stream.merge(f)
+	if err != nil || len(same.Connections) != 1 || &same.Connections[0] != &next.Connections[0] || first.Connections[0].destination != "before" {
+		t.Fatal("omitted list rebuilt or overwrote a displayed connection")
+	}
+	f.Item.Sequence, f.Item.Event = 4, json.RawMessage(`{"connections":[]}`)
+	empty, err := stream.merge(f)
+	if err != nil || cap(empty.Connections) != 0 {
+		t.Fatal("empty list retained the previous connections")
 	}
 	d := testDesktop()
 	d.receive(update{status: first})
@@ -141,6 +151,45 @@ func TestStatusDeltaAndRecovery(t *testing.T) {
 	d.receive(update{status: next})
 	if d.message == "" || d.onConnect != nil {
 		t.Fatal("accepted a draft for the wrong generation")
+	}
+}
+
+func TestIPv6ConnectionDetails(t *testing.T) {
+	d := testDesktop()
+	d.status.Core.Lifecycle, d.status.Tun.Effective, d.status.Streams.Connections = "ready", true, "healthy"
+	d.tab = connections
+	peer := flow{IP: "fd7a:115c:a1e0::9", HostSource: "ip_only", TailscaleName: "nas.team.ts.net", Process: "ssh", Network: "tcp", Port: "22", Rule: "Match"}
+	d.flows = []connection{peer.project(), flow{IP: "2001:db8::9", Process: "Safari"}.project()}
+	d.status.Count = len(d.flows)
+	d.filter(true)
+	view := ui.NewTester(d.view, 796, 550)
+	if !view.HasText("TCP 22  ·  Match") || !view.HasText("Safari  ·  2001:db8::9") {
+		t.Fatal(view.Texts())
+	}
+	for _, query := range []string{"nas.team", "SSH", peer.IP} {
+		if err := view.Click("Search connections"); err != nil {
+			t.Fatal(err)
+		}
+		view.Type(query)
+		if len(d.matches) != 1 || !view.HasText(peer.TailscaleName) {
+			t.Fatalf("failed to match %s", query)
+		}
+		if query != peer.IP {
+			if err := view.Click("Clear search"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := view.Click(peer.TailscaleName); err != nil {
+		t.Fatal(err)
+	}
+	view.Advance(time.Second)
+	if d.sheet.flow.destination != peer.IP || !view.HasText("[fd7a:115c:a1e0::9]:22") || !view.HasText("Copy IP") {
+		t.Fatal(view.Texts())
+	}
+	d.minimize()
+	if d.flows != nil || d.matches != nil || d.sheet.flow.destination != peer.IP {
+		t.Fatal("minimize should retain only the open connection detail")
 	}
 }
 

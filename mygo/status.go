@@ -1,10 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -31,12 +36,36 @@ type sample struct {
 	State string
 }
 
-type flows []flow
+type flows []connection
 
-// Replace the rows, including nullable fields, when a new list arrives.
-func (f *flows) UnmarshalJSON(b []byte) error {
-	clear(*f)
-	return json.Unmarshal(b, (*[]flow)(f))
+// Keep one immutable list shared by the subscription and the view. An
+// omitted connections field reuses it. A replacement never edits old rows.
+func (f *flows) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	start, err := dec.ReadToken()
+	if err != nil || start.Kind() == 'n' {
+		*f = nil
+		return err
+	}
+	if start.Kind() != '[' {
+		return errReply
+	}
+	hint := bytes.Count(dec.UnreadBuffer(), []byte(`"destination_ip"`))
+	rows := make(flows, 0, min(maxConnections, hint))
+	var r flow
+	for dec.PeekKind() != ']' {
+		if len(rows) >= maxConnections {
+			return errReply
+		}
+		clear(r.Chains)
+		r = flow{Chains: r.Chains[:0]}
+		if err := jsonv2.UnmarshalDecode(dec, &r); err != nil {
+			return err
+		}
+		rows = append(rows, r.project())
+	}
+	_, err = dec.ReadToken()
+	*f = rows
+	return err
 }
 
 type status struct {
@@ -92,33 +121,61 @@ type scope struct {
 }
 
 type flow struct {
-	ID, Network, Host, Rule string
-	IP                      string `json:"destination_ip"`
-	Port                    string `json:"destination_port"`
-	Chains                  []string
-	Payload                 string `json:"rule_payload"`
-	Upload                  uint64 `json:"upload_bytes"`
-	Download                uint64 `json:"download_bytes"`
+	Network, Host, Rule string
+	HostSource          string `json:"host_source"`
+	SniffedHost         string `json:"sniffed_host"`
+	TailscaleName       string `json:"tailscale_name"`
+	Process             string
+	IP                  string `json:"destination_ip"`
+	Port                string `json:"destination_port"`
+	Chains              []string
+	Payload             string `json:"rule_payload"`
+	Upload              uint64 `json:"upload_bytes"`
+	Download            uint64 `json:"download_bytes"`
 }
 
 type connection struct {
-	destination, address, network, rule, chain string
-	upload, download                           uint64
+	destination, source, address, network, rule, chain string
+	sniffedHost, tailscaleName, process, title, port   string
+	ipOnly                                             bool
+	upload, download                                   uint64
+}
+
+var nameSources = map[string]string{
+	"fake_ip": "Fake-IP", "dns_mapping": "DNS mapping", "hosts": "Hosts",
+	"sniffed": "Sniffed", "ip_only": "IP only", "unknown": "Unknown",
 }
 
 func (f flow) project() connection {
-	c := connection{f.Host, f.IP, strings.ToUpper(f.Network), f.Rule, "", f.Upload, f.Download}
-	if c.destination == "" {
+	c := connection{
+		destination: f.Host, source: nameSources[f.HostSource], sniffedHost: f.SniffedHost,
+		tailscaleName: f.TailscaleName, process: f.Process,
+		address: f.IP, port: f.Port, network: strings.ToUpper(f.Network),
+		ipOnly: f.Host == "" || f.HostSource == "ip_only",
+		rule:   f.Rule, upload: f.Upload, download: f.Download,
+	}
+	if strings.Contains(f.IP, ":") {
+		if ip, err := netip.ParseAddr(f.IP); err == nil {
+			c.address = ip.Unmap().String()
+		}
+	}
+	if c.destination == "" || c.ipOnly && f.IP != "" {
 		c.destination = f.IP
 	}
+	c.title = c.destination
+	if c.ipOnly {
+		c.title = fallback(c.tailscaleName, fallback(c.address, c.destination))
+		if c.tailscaleName != "" {
+			c.source = "Tailscale"
+		} else if c.process != "" && c.title != "" {
+			c.title = c.process + "  ·  " + c.title
+		}
+	}
 	if f.Port != "" {
-		switch {
-		case f.IP == "":
+		if c.address == "" {
 			c.address = "Port " + f.Port
-		case strings.Contains(f.IP, ":"):
-			c.address = "[" + f.IP + "]:" + f.Port
-		default:
-			c.address += ":" + f.Port
+		} else {
+			c.address = net.JoinHostPort(c.address, f.Port)
 		}
 	}
 	if f.Payload != "" {
@@ -170,12 +227,13 @@ func (w *subscription) merge(f streamFrame) (status, error) {
 	}
 	// A proxy update is a one-shot event, never part of the next merge.
 	w.current.Changes = nil
-	if json.Unmarshal(data, &w.current) != nil || w.current.Supervisor.Lifecycle == "" || w.current.Core.Lifecycle == "" || len(w.current.Connections) > 256 || !w.current.Changes.valid() {
+	if json.Unmarshal(data, &w.current) != nil || w.current.Supervisor.Lifecycle == "" ||
+		w.current.Core.Lifecycle == "" || !w.current.Changes.valid() {
 		return status{}, errReply
 	}
 	w.seq = item.Sequence
 	w.current.at = item.Timestamp
-	// JSON reuses slice backing arrays on the next delta.
+	// Health is decoded in place on the next delta.
 	s := w.current
 	w.current.Changes = nil
 	s.Supervisor.Health = slices.Clone(s.Supervisor.Health)
@@ -193,15 +251,17 @@ type update struct {
 }
 
 const (
-	summaryFeed = "subscribe_summary"
-	fullFeed    = "subscribe_status"
-	proxyFeed   = "subscribe_proxies"
+	maxConnections = 1 << 15 // Matches the Supervisor's bounded Core frame projection.
+	summaryFeed    = "subscribe_summary"
+	fullFeed       = "subscribe_connections"
+	legacyFullFeed = "subscribe_status"
+	proxyFeed      = "subscribe_proxies"
 )
 
-var errLegacyFeed = errors.New("The Supervisor does not support proxy updates.")
+var errLegacyFeed = errors.New("The Supervisor does not support this subscription.")
 
 func (cl *client) stream(ctx context.Context, op string, emit func(update) bool, delay *time.Duration) error {
-	full := op == fullFeed
+	full := op == fullFeed || op == legacyFullFeed
 	const limit = 5 * time.Second
 	p, err := cl.open(ctx, op, nil, limit)
 	if err != nil {
@@ -216,10 +276,14 @@ func (cl *client) stream(ctx context.Context, op string, emit func(update) bool,
 		if err := p.read(&buf, &frame); err != nil {
 			return err
 		}
-		// A V1 server predating subscribe_proxies rejects the unknown
-		// operation before decoding the request ID. Never downgrade on a
-		// broken stream, timeout, sequence gap or capacity error.
-		if op == proxyFeed && w.current.at == 0 && frame.Version == 1 && frame.ID == 0 &&
+		// A long-lived subscription can outlast a large connection burst.
+		if full && cap(buf) > max(256<<10, 4*(len(frame.Item.Snapshot)+len(frame.Item.Event))) {
+			buf = nil
+		}
+		// Older V1 servers reject an unknown operation either before or
+		// after decoding the request ID. Only fall back before a baseline.
+		if (op == proxyFeed || op == fullFeed) && w.current.at == 0 && frame.Version == 1 &&
+			(frame.ID == 0 || frame.ID == p.ID) && frame.Stream == "" &&
 			frame.Error != nil && frame.Error.Code == "protocol_mismatch" {
 			return errLegacyFeed
 		}
@@ -248,11 +312,8 @@ func (cl *client) stream(ctx context.Context, op string, emit func(update) bool,
 			continue
 		}
 		var rows []connection
-		if full && len(s.Connections) != 0 {
-			rows = make([]connection, len(s.Connections))
-			for i, f := range s.Connections {
-				rows[i] = f.project()
-			}
+		if full {
+			rows = s.Connections
 		}
 		s.Connections = nil
 		changes := s.Changes
@@ -273,7 +334,11 @@ func (cl *client) watch(ctx context.Context, op string, emit func(update) bool) 
 	for ctx.Err() == nil {
 		err := cl.stream(ctx, op, emit, &delay)
 		if err == errLegacyFeed && ctx.Err() == nil {
-			err = cl.stream(ctx, summaryFeed, emit, &delay)
+			fallback := summaryFeed
+			if op == fullFeed {
+				fallback = legacyFullFeed
+			}
+			err = cl.stream(ctx, fallback, emit, &delay)
 		}
 		if ctx.Err() != nil {
 			return

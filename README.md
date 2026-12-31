@@ -77,12 +77,23 @@ While a request is active, check the matched rule and proxy chain. Replace `gith
 ```sh
 ratash doctor
 ratash doctor --host github.com --json
+ratash connections list --host github.com --json
 ratash route explain github.com
 ratash logs --filter github.com --tail 10
 ratash proxy groups --json
 ```
 
 Plain `doctor` checks local health without contacting external sites. On macOS it compares the running Core’s TUN interface with routes to sample addresses, Fake-IP ranges and candidate DNS servers. A split route can be intentional. Check `network.routing`, `network.warnings` and `network.findings` even when `healthy` is true.
+
+Connections and `connections list` show the active connections reported by the running Core. Traffic that bypasses the Core, including direct VPN routes, stays outside this list. Older Supervisors can return only the first 256. Check `truncated` in the CLI to see whether the list is complete.
+
+Ratash uses the local Tailscale client to label known devices and connections to the Tailscale DNS resolver automatically. This works with MagicDNS on or off and leaves DNS and routing settings unchanged. Search by device name or IP, then open a row for the full address, port, matched rule and proxy chain. On macOS, an IPv6 connection without a name can also show the app when its socket matches.
+
+If connections show only IP addresses, check `connection_names` in `doctor`. Open a connection or look at `host_source` in `connections list` to see how Ratash identified its destination. When the sniffed name differs, you can search for either name.
+
+On macOS, `network.dns` reports the Tailscale VPN state and whether its resolver is a default or split DNS candidate. With `--host`, `network.dns.fake_ip` shows whether the sampled answers fall in the Core’s Fake-IP ranges. A real IP can come from a local router, DNS filter or cache. Ratash can still recognize a name through sniffing when the application sends one.
+
+If `tailscale_fake_ip` appears for a device on your tailnet, check that the Tailscale resolver is reachable outside Ratash. For queries handled by the Core, scope both `dns.nameserver-policy` and the Fake-IP exclusion to your exact tailnet suffix. An exclusion alone can send private names to your default DNS server.
 
 Use `--host` with a bare domain to test system DNS and HTTPS. Ratash sends a credential-free HEAD request to `/` for up to two addresses per family and compares an existing local mixed, HTTP or SOCKS listener when available. These requests can expose your IP to the site. A response such as 401 or 403 confirms transport connectivity. It does not confirm application access. If system requests fail outside Ratash and the proxy works, check competing VPN routes and DNS for that host.
 

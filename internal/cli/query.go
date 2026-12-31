@@ -35,7 +35,7 @@ func (c command) queryOptions() []argument {
 	case "doctor":
 		return []argument{{"    --host <HOST>", "Send DNS and HTTPS probes for a domain, including a loopback proxy check when available"}}
 	case "connections":
-		return []argument{{"    --host <HOST>", "Match a destination host exactly"}, {"    --limit <COUNT>", "Limit the number of records"}}
+		return []argument{{"    --host <HOST>", "Match a destination IP, host, sniffed name or Tailscale name exactly"}, {"    --limit <COUNT>", "Limit the number of records"}}
 	}
 	return nil
 }
@@ -138,7 +138,7 @@ func (in *invocation) queryFlag(flag, value string, inline bool, args []string, 
 func (q query) connections(m object) (object, *failure) {
 	records := array(m["connections"])
 	total := count(m["connection_count"])
-	if records == nil || len(records) > 256 || total < len(records) {
+	if records == nil || len(records) > mihomo.MaxConnections || total < len(records) {
 		return nil, protocol("The Supervisor did not provide a connection snapshot")
 	}
 	rows := make([]any, 0, len(records))
@@ -147,10 +147,12 @@ func (q query) connections(m object) (object, *failure) {
 		if row == nil {
 			return nil, protocol("Invalid connection record")
 		}
-		if q.host != "" && !strings.EqualFold(strings.TrimSuffix(str(row["host"]), "."), strings.TrimSuffix(q.host, ".")) {
+		if q.host != "" && !mihomo.MatchesHost(q.host, str(row["host"]), str(row["sniffed_host"]),
+			str(row["tailscale_name"]), str(row["destination_ip"])) {
 			continue
 		}
-		fields(row, "id", "host", "network", "destination_ip", "destination_port", "rule", "rule_payload", "chains", "upload_bytes", "download_bytes")
+		fields(row, "id", "host", "host_source", "sniffed_host", "process", "tailscale_name", "network", "destination_ip", "destination_port",
+			"rule", "rule_payload", "chains", "upload_bytes", "download_bytes")
 		rows = append(rows, row)
 	}
 	truncated := total > len(records)
