@@ -202,13 +202,24 @@ func TestConnectionScope(t *testing.T) {
 	var out, errs bytes.Buffer
 	call := func(context.Context, string, object) (object, error) {
 		return reply("status", object{
-			"connection_count": 3, "stream_health": object{"connections": "healthy"},
-			"connections": []any{object{"host": "other.test"}, object{"host": "example.com", "rule": "DOMAIN", "private": "secret"}},
+			"connection_count": 4, "stream_health": object{"connections": "healthy"},
+			"connections": []any{
+				object{"host": "other.test"},
+				object{"host_source": "ip_only", "destination_ip": "fd7a:115c:a1e0::9", "destination_port": "22", "tailscale_name": "nas.team.ts.net"},
+				object{"host": "example.com", "rule": "DOMAIN", "private": "secret"},
+			},
 		}), nil
 	}
 	code := Run(t.Context(), []string{"connections", "list", "--host", "EXAMPLE.com.", "--json"}, nil, &out, &errs, call, nil)
 	if code != 0 || !strings.Contains(out.String(), `"truncated":true`) || !strings.Contains(out.String(), `"rule":"DOMAIN"`) || strings.Contains(out.String(), "other.test") || strings.Contains(out.String(), "secret") {
 		t.Fatal(code, out.String(), errs.String())
+	}
+	for _, host := range []string{"NAS.team.ts.net.", "[fd7a:115c:a1e0:0:0:0:0:9]"} {
+		out.Reset()
+		code := Run(t.Context(), []string{"connections", "list", "--host", host}, nil, &out, &errs, call, nil)
+		if code != 0 || !strings.Contains(out.String(), "nas.team.ts.net ([fd7a:115c:a1e0::9]:22)") || strings.Contains(out.String(), "example.com") {
+			t.Fatal(code, out.String(), errs.String())
+		}
 	}
 }
 

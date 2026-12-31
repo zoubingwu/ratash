@@ -223,6 +223,9 @@ func (p printer) rules(m object) {
 
 func connectionDestination(row object) string {
 	host, addr := str(row["host"]), str(row["destination_ip"])
+	if peer := str(row["tailscale_name"]); peer != "" && str(row["host_source"]) == "ip_only" {
+		host = peer
+	}
 	if addr == "" || host == addr {
 		addr, host = host, ""
 	}
@@ -244,6 +247,7 @@ func connectionRule(row object) string {
 
 func nameSource(row object) string {
 	source := str(row["host_source"])
+	peer := str(row["tailscale_name"])
 	switch source {
 	case "":
 		return ""
@@ -251,12 +255,21 @@ func nameSource(row object) string {
 		source = "Fake-IP"
 	case "ip_only":
 		source = "IP only"
+		if peer != "" {
+			source, peer = "Tailscale", ""
+		}
 	case "dns_mapping":
 		source = "DNS mapping"
 	}
 	detail := " | Name source: " + safe(source)
 	if sniffed := str(row["sniffed_host"]); sniffed != "" {
 		detail += " | Sniffed: " + safe(sniffed)
+	}
+	if peer != "" {
+		detail += " | Tailscale: " + safe(peer)
+	}
+	if process := str(row["process"]); process != "" {
+		detail += " | Process: " + safe(process)
 	}
 	return detail
 }

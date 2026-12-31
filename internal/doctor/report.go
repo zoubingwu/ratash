@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/zoubingwu/ratash/internal/conninfo"
 )
 
 // Settings contains only the running Core's diagnostic inputs. An absent
@@ -44,10 +46,6 @@ type DNS struct {
 	TailscaleVPN      string `json:"tailscale_vpn,omitempty"`
 	TailscaleResolver string `json:"tailscale_resolver,omitempty"`
 	FakeIP            string `json:"fake_ip"`
-}
-
-func isTailscaleDNS(ip netip.Addr) bool {
-	return ip == netip.MustParseAddr("100.100.100.100") || ip == netip.MustParseAddr("fd7a:115c:a1e0::53")
 }
 
 type Report struct {
@@ -126,7 +124,7 @@ func (r *Report) assess() {
 		if p.Kind == "resolver" && p.Capture == "outside" {
 			r.warn("dns_outside_tun", "A candidate DNS resolver routes outside Ratash. Split DNS or a cached answer can be intentional.")
 		}
-		if p.Kind == "resolver" && p.Capture == "tun" && isTailscaleDNS(p.Address) {
+		if p.Kind == "resolver" && p.Capture == "tun" && conninfo.IsTailscaleResolver(p.Address) {
 			r.warn("tailscale_dns_inside_tun", "The Tailscale resolver routes through Ratash. Check for DNS interception before forwarding tailnet queries to it.")
 		}
 		// A host verdict must never depend on an unrelated sample route.

@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"net/netip"
 	"reflect"
+	"strconv"
 	"time"
 
+	"github.com/zoubingwu/ratash/internal/conninfo"
 	"github.com/zoubingwu/ratash/internal/doctor"
 	"github.com/zoubingwu/ratash/internal/mihomo"
 )
@@ -167,6 +170,61 @@ func (s *Supervisor) snapshot(connectionLimit int) object {
 	return s.status(connectionLimit, time.Now())
 }
 
+// Enrich only requested lists, outside the Supervisor lock. Peer names are
+// display hints and must never replace the Core's routing evidence.
+func labelConnections(ctx context.Context, m object, lookup func(context.Context) conninfo.Names) {
+	if m["stream_health"].(map[string]string)["connections"] != "healthy" {
+		return
+	}
+	type labeled struct {
+		mihomo.Connection
+		TailscaleName string `json:"tailscale_name,omitempty"`
+	}
+	rows := m["connections"].([]mihomo.Connection)
+	var names conninfo.Names
+	var owners conninfo.Owners
+	var display []labeled
+	for i, row := range rows {
+		if row.IP == nil {
+			continue
+		}
+		ip, err := netip.ParseAddr(*row.IP)
+		if err != nil {
+			continue
+		}
+		ip = ip.Unmap()
+		if lookup != nil && conninfo.TailscaleAddress(ip) {
+			names = lookup(ctx)
+			lookup = nil
+		}
+		var port string
+		if row.Port != nil {
+			port = *row.Port
+		}
+		name := names.Label(ip, port)
+		var process string
+		if name == "" && row.HostSource == "ip_only" && ip.Is6() && row.Source.IsValid() && row.Process == "" {
+			if n, err := strconv.ParseUint(port, 10, 16); err == nil && n != 0 {
+				process = owners.Name(ctx, row.Network, row.Source, netip.AddrPortFrom(ip, uint16(n)))
+			}
+		}
+		if name == "" && process == "" {
+			continue
+		}
+		if display == nil {
+			display = make([]labeled, len(rows))
+			for j := range rows {
+				display[j].Connection = rows[j]
+			}
+			m["connections"] = display
+		}
+		display[i].TailscaleName = name
+		if process != "" {
+			display[i].Process = process
+		}
+	}
+}
+
 func (s *Supervisor) doctorSnapshot(ctx context.Context) object {
 	id, settings := s.doctorSettings(ctx)
 	s.mu.Lock()
@@ -289,6 +347,9 @@ func (s *Supervisor) status(connectionLimit int, now time.Time) object {
 	t := &s.telemetry
 	streams := map[string]string{"connections": "disconnected", "traffic": "disconnected", "logs": "disconnected"}
 	maps.Copy(streams, t.streams)
+	if connectionLimit == mihomo.MaxConnections {
+		streams["connections"] = t.connectionHealth(now)
+	}
 	sample := t.history[(t.index+len(t.history)-1)%len(t.history)]
 	freshness := "unavailable"
 	if sample.At > 0 {
@@ -368,6 +429,9 @@ func (s *Supervisor) subscribe(ctx context.Context, in input, reply func(object)
 			update = object{"snapshot_id": s.view.Snapshot, "probe_generation": s.probeGeneration, "nodes": rows}
 		}
 		s.mu.Unlock()
+		if in.op == "subscribe_connections" {
+			labelConnections(ctx, current, s.tailnet.Snapshot)
+		}
 		seq++
 		item := object{"sequence": seq, "timestamp_unix_ms": now.UnixMilli()}
 		if prior == nil {

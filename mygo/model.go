@@ -623,8 +623,8 @@ func (d *desktop) filter(reset bool) {
 		}
 	case connections:
 		for i, c := range d.flows {
-			if match(c.destination) || match(c.sniffedHost) || match(c.address) ||
-				match(c.network) || match(c.rule) || match(c.chain) {
+			if match(c.destination) || match(c.sniffedHost) || match(c.address) || match(c.tailscaleName) ||
+				match(c.process) || match(c.network) || match(c.rule) || match(c.chain) {
 				d.matches = append(d.matches, i)
 			}
 		}

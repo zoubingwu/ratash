@@ -35,7 +35,7 @@ func (c command) queryOptions() []argument {
 	case "doctor":
 		return []argument{{"    --host <HOST>", "Send DNS and HTTPS probes for a domain, including a loopback proxy check when available"}}
 	case "connections":
-		return []argument{{"    --host <HOST>", "Match a destination or sniffed host exactly"}, {"    --limit <COUNT>", "Limit the number of records"}}
+		return []argument{{"    --host <HOST>", "Match a destination IP, host, sniffed name or Tailscale name exactly"}, {"    --limit <COUNT>", "Limit the number of records"}}
 	}
 	return nil
 }
@@ -147,10 +147,11 @@ func (q query) connections(m object) (object, *failure) {
 		if row == nil {
 			return nil, protocol("Invalid connection record")
 		}
-		if q.host != "" && !mihomo.MatchesHost(q.host, str(row["host"]), str(row["sniffed_host"])) {
+		if q.host != "" && !mihomo.MatchesHost(q.host, str(row["host"]), str(row["sniffed_host"]),
+			str(row["tailscale_name"]), str(row["destination_ip"])) {
 			continue
 		}
-		fields(row, "id", "host", "host_source", "sniffed_host", "network", "destination_ip", "destination_port",
+		fields(row, "id", "host", "host_source", "sniffed_host", "process", "tailscale_name", "network", "destination_ip", "destination_port",
 			"rule", "rule_payload", "chains", "upload_bytes", "download_bytes")
 		rows = append(rows, row)
 	}

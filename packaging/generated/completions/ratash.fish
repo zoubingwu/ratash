@@ -125,7 +125,7 @@ complete -c ratash -n "__fish_ratash_needs_command" -f -a "connections" -d 'Insp
 complete -c ratash -n "__fish_ratash_using_subcommand connections; and not __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
 complete -c ratash -n "__fish_ratash_using_subcommand connections; and not __fish_seen_subcommand_from list" -f -a "list" -d 'List a bounded snapshot of active connections'
 complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
-complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_seen_subcommand_from list" -l host -d 'Match a destination or sniffed host exactly' -r
+complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_seen_subcommand_from list" -l host -d 'Match a destination IP, host, sniffed name or Tailscale name exactly' -r
 complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_seen_subcommand_from list" -l limit -d 'Limit the number of records' -r
 complete -c ratash -n "__fish_ratash_using_subcommand connections; and __fish_seen_subcommand_from list" -l json -d 'Emit a versioned JSON document or NDJSON stream'
 complete -c ratash -n "__fish_ratash_using_subcommand logs; and not __fish_seen_subcommand_from stats status clear config" -l tail -d 'Return the latest 1 to 256 matching records (default 50)' -r

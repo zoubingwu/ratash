@@ -286,7 +286,9 @@ func (s *Supervisor) execute(ctx context.Context, in input) (object, *failure) {
 	case "get_status":
 		return output("status", s.Status()), nil
 	case "get_connections":
-		return output("status", s.snapshot(mihomo.MaxConnections)), nil
+		m := s.snapshot(mihomo.MaxConnections)
+		labelConnections(ctx, m, s.tailnet.Snapshot)
+		return output("status", m), nil
 	case "profile_list", "profile_list_page":
 		return s.profilePage(in), nil
 	case "rule_list", "rule_list_page":

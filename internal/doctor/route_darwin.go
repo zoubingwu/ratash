@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/zoubingwu/ratash/internal/conninfo"
 )
 
 const routesAvailable = true
@@ -94,7 +96,7 @@ func parseResolver(block string) resolver {
 			if len(r.ips) < 3 {
 				r.ips = append(r.ips, ip)
 			}
-			if isTailscaleDNS(ip) {
+			if conninfo.IsTailscaleResolver(ip) {
 				r.quad100 = true
 			}
 		}

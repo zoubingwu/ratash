@@ -85,7 +85,9 @@ ratash proxy groups --json
 
 Plain `doctor` checks local health without contacting external sites. On macOS it compares the running Core’s TUN interface with routes to sample addresses, Fake-IP ranges and candidate DNS servers. A split route can be intentional. Check `network.routing`, `network.warnings` and `network.findings` even when `healthy` is true.
 
-Connections and `connections list` show the active connections reported by the running Core. Older Supervisors can return only the first 256. Check `truncated` in the CLI to see whether the list is complete.
+Connections and `connections list` show the active connections reported by the running Core. Traffic that bypasses the Core, including direct VPN routes, stays outside this list. Older Supervisors can return only the first 256. Check `truncated` in the CLI to see whether the list is complete.
+
+Ratash uses the local Tailscale client to label known devices and connections to the Tailscale DNS resolver automatically. This works with MagicDNS on or off and leaves DNS and routing settings unchanged. Search by device name or IP, then open a row for the full address, port, matched rule and proxy chain. On macOS, an IPv6 connection without a name can also show the app when its socket matches.
 
 If connections show only IP addresses, check `connection_names` in `doctor`. Open a connection or look at `host_source` in `connections list` to see how Ratash identified its destination. When the sniffed name differs, you can search for either name.
 

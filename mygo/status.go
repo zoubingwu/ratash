@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -95,6 +97,8 @@ type flow struct {
 	ID, Network, Host, Rule string
 	HostSource              string `json:"host_source"`
 	SniffedHost             string `json:"sniffed_host"`
+	TailscaleName           string `json:"tailscale_name"`
+	Process                 string
 	IP                      string `json:"destination_ip"`
 	Port                    string `json:"destination_port"`
 	Chains                  []string
@@ -105,7 +109,8 @@ type flow struct {
 
 type connection struct {
 	destination, source, address, network, rule, chain string
-	sniffedHost                                        string
+	sniffedHost, tailscaleName, process, title, port   string
+	ipOnly                                             bool
 	upload, download                                   uint64
 }
 
@@ -117,20 +122,33 @@ var nameSources = map[string]string{
 func (f flow) project() connection {
 	c := connection{
 		destination: f.Host, source: nameSources[f.HostSource], sniffedHost: f.SniffedHost,
-		address: f.IP, network: strings.ToUpper(f.Network),
-		rule: f.Rule, upload: f.Upload, download: f.Download,
+		tailscaleName: f.TailscaleName, process: f.Process,
+		address: f.IP, port: f.Port, network: strings.ToUpper(f.Network),
+		ipOnly: f.Host == "" || f.HostSource == "ip_only",
+		rule:   f.Rule, upload: f.Upload, download: f.Download,
 	}
-	if c.destination == "" {
+	if strings.Contains(f.IP, ":") {
+		if ip, err := netip.ParseAddr(f.IP); err == nil {
+			c.address = ip.Unmap().String()
+		}
+	}
+	if c.destination == "" || c.ipOnly && f.IP != "" {
 		c.destination = f.IP
 	}
+	c.title = c.destination
+	if c.ipOnly {
+		c.title = fallback(c.tailscaleName, fallback(c.address, c.destination))
+		if c.tailscaleName != "" {
+			c.source = "Tailscale"
+		} else if c.process != "" && c.title != "" {
+			c.title = c.process + "  ·  " + c.title
+		}
+	}
 	if f.Port != "" {
-		switch {
-		case f.IP == "":
+		if c.address == "" {
 			c.address = "Port " + f.Port
-		case strings.Contains(f.IP, ":"):
-			c.address = "[" + f.IP + "]:" + f.Port
-		default:
-			c.address += ":" + f.Port
+		} else {
+			c.address = net.JoinHostPort(c.address, f.Port)
 		}
 	}
 	if f.Payload != "" {

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/zoubingwu/ratash/internal/cli"
+	"github.com/zoubingwu/ratash/internal/conninfo"
 	"github.com/zoubingwu/ratash/internal/ipc"
 	"github.com/zoubingwu/ratash/internal/mihomo"
 )
@@ -352,6 +354,47 @@ func TestConnectionNameEvidence(t *testing.T) {
 			matches[0].(object)["sniffed_host"] != "different.example.test" || route["evidence"] != "observed" {
 			t.Fatal(matches, route)
 		}
+	}
+}
+
+func TestConnectionDisplayHints(t *testing.T) {
+	const frame = `{"connections":[
+		{"metadata":{"destinationIP":"fd7a:115c:a1e0::9","destinationPort":"22","sourceIP":"fdfe:dcba:9876::1","sourcePort":"49999"},"rule":"Match","chains":["DIRECT"]},
+		{"metadata":{"destinationIP":"100.100.100.100","destinationPort":"53"}},
+		{"metadata":{"host":"[2001:db8::1]","sniffHost":"hello.example.test","process":"C:\\private\\browser.exe","processPath":"private"}},
+		{"metadata":{"host":"origin.example.test","destinationIP":"fd7a:115c:a1e0::9","dnsMode":"hosts"}},
+		{"metadata":{"destinationIP":"100.64.0.99"}}
+	]}`
+	flows, err := mihomo.DecodeConnections([]byte(frame))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Supervisor{telemetry: telemetry{flows: flows, flowsAt: time.Now().UnixMilli(), streams: map[string]string{"connections": "healthy"}}}
+	lookups := 0
+	lookup := func(context.Context) conninfo.Names {
+		lookups++
+		return conninfo.Names{netip.MustParseAddr("fd7a:115c:a1e0::9"): "nas.team.ts.net"}
+	}
+	m := s.snapshot(mihomo.MaxConnections)
+	labelConnections(t.Context(), m, lookup)
+	b, err := json.Marshal(m["connections"])
+	var rows []object
+	if err != nil || json.Unmarshal(b, &rows) != nil || len(rows) != 5 || bytes.Contains(b, []byte("private")) ||
+		bytes.Contains(b, []byte("49999")) || bytes.Contains(b, []byte("fdfe:")) {
+		t.Fatal("lost a connection or exposed private metadata")
+	}
+	if rows[0]["tailscale_name"] != "nas.team.ts.net" || rows[0]["host"] != nil || rows[0]["host_source"] != "ip_only" ||
+		rows[0]["destination_ip"] != "fd7a:115c:a1e0::9" || rows[0]["rule"] != "Match" ||
+		rows[1]["tailscale_name"] != "Tailscale DNS" || rows[2]["process"] != "browser.exe" ||
+		rows[2]["host"] != "hello.example.test" || rows[2]["destination_ip"] != "2001:db8::1" ||
+		rows[3]["host"] != "origin.example.test" || rows[3]["host_source"] != "hosts" || rows[4]["tailscale_name"] != nil {
+		t.Fatal(rows)
+	}
+	s.telemetry.flowsAt = 1
+	stale := s.snapshot(mihomo.MaxConnections)
+	labelConnections(t.Context(), stale, lookup)
+	if lookups != 1 || stale["connections"].([]mihomo.Connection)[0].Host != nil {
+		t.Fatal("looked up stale data or changed Core evidence")
 	}
 }
 

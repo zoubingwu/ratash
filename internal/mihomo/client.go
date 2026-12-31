@@ -9,7 +9,9 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -158,18 +160,20 @@ func (c *Client) Subscribe(ctx context.Context, kind string, opened func(), rece
 }
 
 type Connection struct {
-	ID          string   `json:"id"`
-	Network     string   `json:"network"`
-	Host        *string  `json:"host"`
-	HostSource  string   `json:"host_source"`
-	SniffedHost string   `json:"sniffed_host,omitempty"`
-	IP          *string  `json:"destination_ip"`
-	Port        *string  `json:"destination_port"`
-	Chains      []string `json:"chains"`
-	Rule        string   `json:"rule"`
-	Payload     *string  `json:"rule_payload"`
-	Up          uint64   `json:"upload_bytes"`
-	Down        uint64   `json:"download_bytes"`
+	ID          string         `json:"id"`
+	Network     string         `json:"network"`
+	Host        *string        `json:"host"`
+	HostSource  string         `json:"host_source"`
+	SniffedHost string         `json:"sniffed_host,omitempty"`
+	Process     string         `json:"process,omitempty"`
+	Source      netip.AddrPort `json:"-"`
+	IP          *string        `json:"destination_ip"`
+	Port        *string        `json:"destination_port"`
+	Chains      []string       `json:"chains"`
+	Rule        string         `json:"rule"`
+	Payload     *string        `json:"rule_payload"`
+	Up          uint64         `json:"upload_bytes"`
+	Down        uint64         `json:"download_bytes"`
 }
 
 // A normal v1.19.35 connection uses over 512 bytes even with empty names.
@@ -183,10 +187,23 @@ type Connections struct {
 	Rows                       []Connection
 }
 
-// MatchesHost includes the name used for domain rules when it differs from
-// the destination retained by the Core.
-func MatchesHost(query, host, sniffed string) bool {
-	return sameHost(query, host) || sameHost(query, sniffed)
+// MatchesHost compares names or equivalent IP literals without resolving them.
+func MatchesHost(query string, candidates ...string) bool {
+	canonical := func(s string) string {
+		if strings.Contains(s, ":") {
+			if ip, err := netip.ParseAddr(strings.Trim(s, "[]")); err == nil {
+				return ip.Unmap().String()
+			}
+		}
+		return s
+	}
+	query = canonical(query)
+	for _, name := range candidates {
+		if sameHost(query, canonical(name)) {
+			return true
+		}
+	}
+	return false
 }
 
 func sameHost(a, b string) bool {
@@ -209,12 +226,25 @@ func optional(s string) *string {
 }
 
 type connectionMetadata struct {
-	Network, Host, SniffHost, DNSMode, DestinationIP, DestinationPort string
+	Network, Host, SniffHost, DNSMode, DestinationIP, DestinationPort, Process string
+	SourceIP, SourcePort                                                       string
+}
+
+func (m connectionMetadata) source(hostSource string) netip.AddrPort {
+	if hostSource != "ip_only" || m.Process != "" || !strings.Contains(m.SourceIP, ":") {
+		return netip.AddrPort{}
+	}
+	addr, err := netip.ParseAddr(m.SourceIP)
+	port, e := strconv.ParseUint(m.SourcePort, 10, 16)
+	if err != nil || e != nil || port == 0 {
+		return netip.AddrPort{}
+	}
+	return netip.AddrPortFrom(addr, uint16(port))
 }
 
 // With override-destination, Mihomo copies sniffHost into host and resets
 // dnsMode. Otherwise the name used for rules can differ from the destination.
-func (m connectionMetadata) name() (*string, string, string) {
+func (m *connectionMetadata) name() (*string, string, string) {
 	name := m.Host
 	if name == "" {
 		name = m.SniffHost
@@ -225,13 +255,24 @@ func (m connectionMetadata) name() (*string, string, string) {
 		}
 		return nil, "unknown", ""
 	}
+	// Keep the literal even when it only appears in Host. Prefer a real
+	// sniffed name if the destination already accounts for the literal.
+	if ip, err := netip.ParseAddr(strings.Trim(name, "[]")); err == nil {
+		if m.DestinationIP == "" {
+			m.DestinationIP = ip.String()
+		}
+		if m.SniffHost == "" || sameHost(name, m.SniffHost) {
+			return optional(name), "ip_only", ""
+		}
+		dest, _ := netip.ParseAddr(m.DestinationIP)
+		if ip.Unmap() == dest.Unmap() && net.ParseIP(strings.Trim(m.SniffHost, "[]")) == nil {
+			return optional(m.SniffHost), "sniffed", ""
+		}
+		return optional(name), "unknown", bounded(m.SniffHost)
+	}
 	host := optional(name)
 	source := "unknown"
 	switch {
-	case net.ParseIP(strings.Trim(name, "[]")) != nil:
-		if m.SniffHost == "" || sameHost(name, m.SniffHost) {
-			return host, "ip_only", ""
-		}
 	case sameHost(name, m.SniffHost):
 		return host, "sniffed", ""
 	case m.DNSMode == "fake-ip":
@@ -275,8 +316,9 @@ func DecodeConnections(frame []byte) (Connections, error) {
 		}
 		result.Rows = append(result.Rows, Connection{
 			ID: bounded(r.ID), Network: bounded(m.Network), Host: host,
-			HostSource: source, SniffedHost: sniffed,
-			IP: optional(m.DestinationIP), Port: optional(m.DestinationPort),
+			HostSource: source, SniffedHost: sniffed, Source: m.source(source),
+			Process: bounded(m.Process[strings.LastIndexAny(m.Process, `/\`)+1:]),
+			IP:      optional(m.DestinationIP), Port: optional(m.DestinationPort),
 			Chains: chain, Rule: bounded(r.Rule), Payload: optional(r.RulePayload),
 			Up: r.Upload, Down: r.Download,
 		})

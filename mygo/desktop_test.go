@@ -144,6 +144,41 @@ func TestStatusDeltaAndRecovery(t *testing.T) {
 	}
 }
 
+func TestIPv6ConnectionDetails(t *testing.T) {
+	d := testDesktop()
+	d.status.Core.Lifecycle, d.status.Tun.Effective, d.status.Streams.Connections = "ready", true, "healthy"
+	d.tab = connections
+	peer := flow{IP: "fd7a:115c:a1e0::9", HostSource: "ip_only", TailscaleName: "nas.team.ts.net", Process: "ssh", Network: "tcp", Port: "22", Rule: "Match"}
+	d.flows = []connection{peer.project(), flow{IP: "2001:db8::9", Process: "Safari"}.project()}
+	d.status.Count = len(d.flows)
+	d.filter(true)
+	view := ui.NewTester(d.view, 796, 550)
+	if !view.HasText("TCP 22  ·  Match") || !view.HasText("Safari  ·  2001:db8::9") {
+		t.Fatal(view.Texts())
+	}
+	for _, query := range []string{"nas.team", "SSH", peer.IP} {
+		if err := view.Click("Search connections"); err != nil {
+			t.Fatal(err)
+		}
+		view.Type(query)
+		if len(d.matches) != 1 || !view.HasText(peer.TailscaleName) {
+			t.Fatalf("failed to match %s", query)
+		}
+		if query != peer.IP {
+			if err := view.Click("Clear search"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := view.Click(peer.TailscaleName); err != nil {
+		t.Fatal(err)
+	}
+	view.Advance(time.Second)
+	if d.sheet.flow.destination != peer.IP || !view.HasText("[fd7a:115c:a1e0::9]:22") || !view.HasText("Copy IP") {
+		t.Fatal(view.Texts())
+	}
+}
+
 type testMeter struct {
 	meterView
 	samples history
