@@ -154,10 +154,17 @@ func restartStatus(pending bool, attempts int, ms int64) object {
 	return object{"pending": pending, "attempts": attempts, "backoff_ms": optional(ms), "diagnostic": diagnostic}
 }
 
+// Earlier V1 clients reject status frames containing more than 256 rows.
+const legacyConnectionLimit = 256
+
 func (s *Supervisor) Status() object {
+	return s.snapshot(legacyConnectionLimit)
+}
+
+func (s *Supervisor) snapshot(connectionLimit int) object {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.status(true, time.Now())
+	return s.status(connectionLimit, time.Now())
 }
 
 func (s *Supervisor) doctorSnapshot(ctx context.Context) object {
@@ -165,7 +172,7 @@ func (s *Supervisor) doctorSnapshot(ctx context.Context) object {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
-	m := s.status(false, now)
+	m := s.status(0, now)
 	if settings != nil && s.instance == id.Instance && s.st.Generation == id.Generation && s.pid == id.PID {
 		m["network"] = settings
 	}
@@ -216,7 +223,7 @@ func Stopped() object {
 }
 
 func (s *Supervisor) offline() object {
-	m := s.status(false, s.started)
+	m := s.status(0, s.started)
 	m["supervisor"] = object{"lifecycle": "stopped", "uptime_seconds": 0, "started_at_unix_ms": s.started.UnixMilli(), "health_reasons": []string{}}
 	m["core"].(object)["lifecycle"] = "stopped"
 	m["memory_bytes"] = nil
@@ -225,7 +232,7 @@ func (s *Supervisor) offline() object {
 	return m
 }
 
-func (s *Supervisor) status(full bool, now time.Time) object {
+func (s *Supervisor) status(connectionLimit int, now time.Time) object {
 	var active, group, selected, latency, reason any
 	var generation uint64
 	var pending bool
@@ -290,12 +297,9 @@ func (s *Supervisor) status(full bool, now time.Time) object {
 			freshness = "stale"
 		}
 	}
-	var rows []mihomo.Connection
-	if full {
-		rows = t.flows.Rows
-	}
-	if rows == nil {
-		rows = []mihomo.Connection{}
+	rows := []mihomo.Connection{}
+	if n := min(connectionLimit, len(t.flows.Rows)); n > 0 {
+		rows = t.flows.Rows[:n:n]
 	}
 	return object{
 		"supervisor":     object{"lifecycle": lifecycle, "started_at_unix_ms": s.started.UnixMilli(), "uptime_seconds": int64(now.Sub(s.started) / time.Second), "health_reasons": reasons},
@@ -329,8 +333,14 @@ func (s *Supervisor) notify() {
 // volatile reading per Node between sends, regardless of the producer rate.
 func (s *Supervisor) subscribe(ctx context.Context, in input, reply func(object) error) {
 	sub := &subscription{signal: make(chan struct{}, 1)}
-	if in.op == "subscribe_proxies" {
+	var connectionLimit int
+	switch in.op {
+	case "subscribe_proxies":
 		sub.changes = map[string]mihomo.Reading{}
+	case "subscribe_status":
+		connectionLimit = legacyConnectionLimit
+	case "subscribe_connections":
+		connectionLimit = mihomo.MaxConnections
 	}
 	s.mu.Lock()
 	s.subscribers[sub] = true
@@ -346,7 +356,7 @@ func (s *Supervisor) subscribe(ctx context.Context, in input, reply func(object)
 	for {
 		now := time.Now()
 		s.mu.Lock()
-		current := s.status(in.op == "subscribe_status", now)
+		current := s.status(connectionLimit, now)
 		var update object
 		if sub.changed && s.view != nil && prior != nil {
 			rows := make([]reading, 0, len(sub.changes))

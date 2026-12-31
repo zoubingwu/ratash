@@ -19,6 +19,7 @@ import (
 
 	"github.com/zoubingwu/ratash/internal/cli"
 	"github.com/zoubingwu/ratash/internal/ipc"
+	"github.com/zoubingwu/ratash/internal/mihomo"
 )
 
 type cliFixture struct {
@@ -351,6 +352,33 @@ func TestConnectionNameEvidence(t *testing.T) {
 			matches[0].(object)["sniffed_host"] != "different.example.test" || route["evidence"] != "observed" {
 			t.Fatal(matches, route)
 		}
+	}
+}
+
+func TestConnectionsBeyondLegacySnapshot(t *testing.T) {
+	f := cliSession(t)
+	f.apply("profile", "add", f.url)
+	observedRoute(t, f)
+	// The last connection must be searchable even after the old sample is full.
+	frame := `{"connections":[` + strings.Repeat(`{"metadata":{"destinationIP":"2001:db8::1"}},`, 300) +
+		`{"metadata":{"sniffHost":"last.example.test"}}]}`
+	flows, err := mihomo.DecodeConnections([]byte(frame))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.app.mu.Lock()
+	f.app.telemetry.flows = flows
+	f.app.mu.Unlock()
+	if got := len(f.app.Status()["connections"].([]mihomo.Connection)); got != 256 {
+		t.Fatalf("legacy status has %d rows", got)
+	}
+	list := f.call(0, "connections", "list")
+	if len(list["connections"].([]any)) != 301 || list["truncated"] != false {
+		t.Fatal("incomplete connection snapshot")
+	}
+	matches := f.call(0, "connections", "list", "--host", "last.example.test")
+	if len(matches["connections"].([]any)) != 1 || f.call(0, "route", "explain", "last.example.test")["evidence"] != "observed" {
+		t.Fatal(matches)
 	}
 }
 

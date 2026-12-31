@@ -74,6 +74,7 @@ var params = map[string]string{
 	"tray_snapshot": "", "routing_mode": "mode expected_generation",
 	"config_show": "", "config_import": "local_yaml expected_generation",
 	"route_explain": "host", "doctor_snapshot": "",
+	"get_connections": "", "subscribe_connections": "",
 	"apply_change": "preflight_id",
 	"get_status":   "", "subscribe_status": "?after_sequence", "subscribe_summary": "", "subscribe_proxies": "", "follow_logs": "?after_sequence", "log_tail": "?after_sequence",
 	"profile_list": "", "profile_list_page": "offset", "profile_add": "subscription_url", "profile_use": "profile", "profile_remove": "profile", "profile_refresh": "profile",
@@ -257,7 +258,7 @@ func (s *Supervisor) Handle(ctx context.Context, op string, payload object, repl
 		return
 	}
 	switch op {
-	case "subscribe_status", "subscribe_summary", "subscribe_proxies":
+	case "subscribe_status", "subscribe_connections", "subscribe_summary", "subscribe_proxies":
 		s.subscribe(ctx, in, reply)
 		return
 	case "follow_logs":
@@ -284,6 +285,8 @@ func (s *Supervisor) execute(ctx context.Context, in input) (object, *failure) {
 		return output("status", s.doctorSnapshot(ctx)), nil
 	case "get_status":
 		return output("status", s.Status()), nil
+	case "get_connections":
+		return output("status", s.snapshot(mihomo.MaxConnections)), nil
 	case "profile_list", "profile_list_page":
 		return s.profilePage(in), nil
 	case "rule_list", "rule_list_page":

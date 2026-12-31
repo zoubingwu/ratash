@@ -46,8 +46,8 @@ func (in *invocation) execute(ctx context.Context, call callFunc) (object, *fail
 			op = "preflight_" + op
 		}
 		result, f := request(ctx, call, op, in.payload)
-		if op == "doctor_snapshot" && f != nil && f.Code == "protocol_mismatch" {
-			// Older Supervisors can only supply runtime health.
+		if (op == "doctor_snapshot" || op == "get_connections") && f != nil && f.Code == "protocol_mismatch" {
+			// Older Supervisors provide runtime health and a 256-row connection sample.
 			result, f = request(ctx, call, "get_status", object{})
 		}
 		if f != nil {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -78,8 +79,9 @@ func (d *desktop) connectionPage(c *ui.Context) {
 	} else if d.status.Count == 0 {
 		d.empty(c, "connections", "No active connections", "", nil)
 	}
-	if d.status.Count > 256 {
-		line(c, "Showing a snapshot of up to 256 connections.", 12, 400, p.muted).Padding(16)
+	if d.status.Count > len(d.flows) {
+		msg := fmt.Sprintf("Showing %d of %d connections.", len(d.flows), d.status.Count)
+		line(c, msg, 12, 400, p.muted).Padding(16)
 	}
 }
 

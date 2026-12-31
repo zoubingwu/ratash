@@ -138,7 +138,7 @@ func (in *invocation) queryFlag(flag, value string, inline bool, args []string, 
 func (q query) connections(m object) (object, *failure) {
 	records := array(m["connections"])
 	total := count(m["connection_count"])
-	if records == nil || len(records) > 256 || total < len(records) {
+	if records == nil || len(records) > mihomo.MaxConnections || total < len(records) {
 		return nil, protocol("The Supervisor did not provide a connection snapshot")
 	}
 	rows := make([]any, 0, len(records))

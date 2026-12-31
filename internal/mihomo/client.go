@@ -172,6 +172,10 @@ type Connection struct {
 	Down        uint64   `json:"download_bytes"`
 }
 
+// A normal v1.19.35 connection uses over 512 bytes even with empty names.
+// This fits all such rows in a 16 MiB frame and bounds malformed tiny rows.
+const MaxConnections = 1 << 15
+
 type Connections struct {
 	Count                      int
 	UploadTotal, DownloadTotal uint64
@@ -249,7 +253,10 @@ func DecodeConnections(frame []byte) (Connections, error) {
 	if json.Unmarshal(frame, &snap) != nil {
 		return Connections{}, errInvalid
 	}
-	result := Connections{Count: len(snap.Connections), UploadTotal: snap.UploadTotal, DownloadTotal: snap.DownloadTotal, Memory: snap.Memory, Rows: make([]Connection, 0, min(256, len(snap.Connections)))}
+	result := Connections{
+		Count: len(snap.Connections), UploadTotal: snap.UploadTotal, DownloadTotal: snap.DownloadTotal,
+		Memory: snap.Memory, Rows: make([]Connection, 0, min(MaxConnections, len(snap.Connections))),
+	}
 	for _, raw := range snap.Connections[:cap(result.Rows)] {
 		var r struct {
 			ID, Rule, RulePayload string

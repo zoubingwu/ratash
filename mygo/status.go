@@ -182,7 +182,8 @@ func (w *subscription) merge(f streamFrame) (status, error) {
 	}
 	// A proxy update is a one-shot event, never part of the next merge.
 	w.current.Changes = nil
-	if json.Unmarshal(data, &w.current) != nil || w.current.Supervisor.Lifecycle == "" || w.current.Core.Lifecycle == "" || len(w.current.Connections) > 256 || !w.current.Changes.valid() {
+	if json.Unmarshal(data, &w.current) != nil || w.current.Supervisor.Lifecycle == "" ||
+		w.current.Core.Lifecycle == "" || len(w.current.Connections) > maxConnections || !w.current.Changes.valid() {
 		return status{}, errReply
 	}
 	w.seq = item.Sequence
@@ -205,15 +206,17 @@ type update struct {
 }
 
 const (
-	summaryFeed = "subscribe_summary"
-	fullFeed    = "subscribe_status"
-	proxyFeed   = "subscribe_proxies"
+	maxConnections = 1 << 15 // Matches the Supervisor's bounded Core frame projection.
+	summaryFeed    = "subscribe_summary"
+	fullFeed       = "subscribe_connections"
+	legacyFullFeed = "subscribe_status"
+	proxyFeed      = "subscribe_proxies"
 )
 
-var errLegacyFeed = errors.New("The Supervisor does not support proxy updates.")
+var errLegacyFeed = errors.New("The Supervisor does not support this subscription.")
 
 func (cl *client) stream(ctx context.Context, op string, emit func(update) bool, delay *time.Duration) error {
-	full := op == fullFeed
+	full := op == fullFeed || op == legacyFullFeed
 	const limit = 5 * time.Second
 	p, err := cl.open(ctx, op, nil, limit)
 	if err != nil {
@@ -228,10 +231,10 @@ func (cl *client) stream(ctx context.Context, op string, emit func(update) bool,
 		if err := p.read(&buf, &frame); err != nil {
 			return err
 		}
-		// A V1 server predating subscribe_proxies rejects the unknown
-		// operation before decoding the request ID. Never downgrade on a
-		// broken stream, timeout, sequence gap or capacity error.
-		if op == proxyFeed && w.current.at == 0 && frame.Version == 1 && frame.ID == 0 &&
+		// Older V1 servers reject an unknown operation either before or
+		// after decoding the request ID. Only fall back before a baseline.
+		if (op == proxyFeed || op == fullFeed) && w.current.at == 0 && frame.Version == 1 &&
+			(frame.ID == 0 || frame.ID == p.ID) && frame.Stream == "" &&
 			frame.Error != nil && frame.Error.Code == "protocol_mismatch" {
 			return errLegacyFeed
 		}
@@ -285,7 +288,11 @@ func (cl *client) watch(ctx context.Context, op string, emit func(update) bool) 
 	for ctx.Err() == nil {
 		err := cl.stream(ctx, op, emit, &delay)
 		if err == errLegacyFeed && ctx.Err() == nil {
-			err = cl.stream(ctx, summaryFeed, emit, &delay)
+			fallback := summaryFeed
+			if op == fullFeed {
+				fallback = legacyFullFeed
+			}
+			err = cl.stream(ctx, fallback, emit, &delay)
 		}
 		if ctx.Err() != nil {
 			return

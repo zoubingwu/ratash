@@ -85,7 +85,9 @@ ratash proxy groups --json
 
 Plain `doctor` checks local health without contacting external sites. On macOS it compares the running Core’s TUN interface with routes to sample addresses, Fake-IP ranges and candidate DNS servers. A split route can be intentional. Check `network.routing`, `network.warnings` and `network.findings` even when `healthy` is true.
 
-If connections show only IP addresses, check `connection_names` for a sample of up to 256 live connections. Open a connection or look at `host_source` in `connections list` to see how Ratash identified its destination. When the sniffed name differs, you can search for either name.
+Connections and `connections list` show the active connections reported by the running Core. Older Supervisors can return only the first 256. Check `truncated` in the CLI to see whether the list is complete.
+
+If connections show only IP addresses, check `connection_names` in `doctor`. Open a connection or look at `host_source` in `connections list` to see how Ratash identified its destination. When the sniffed name differs, you can search for either name.
 
 On macOS, `network.dns` reports the Tailscale VPN state and whether its resolver is a default or split DNS candidate. With `--host`, `network.dns.fake_ip` shows whether the sampled answers fall in the Core’s Fake-IP ranges. A real IP can come from a local router, DNS filter or cache. Ratash can still recognize a name through sniffing when the application sends one.
 
