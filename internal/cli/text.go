@@ -480,8 +480,14 @@ func (p printer) network(r doctor.Report) {
 	if s := r.Core; s != nil {
 		p.line("Ratash TUN: %s | IPv6: %s | TUN IPv6: %s | DNS IPv6: %s", safe(s.Device), yes(s.IPv6), yes(s.TUNIPv6), yes(s.DNSIPv6))
 	}
+	if dns := r.DNS; dns.TailscaleVPN != "" && (dns.TailscaleVPN != "not_detected" || dns.TailscaleResolver != "none") {
+		p.line("Tailscale VPN: %s | Tailscale DNS candidate: %s", strings.ReplaceAll(dns.TailscaleVPN, "_", " "), dns.TailscaleResolver)
+	}
+	if r.DNS.ResolverScope != "" {
+		p.line("DNS resolver scope: %s", r.DNS.ResolverScope)
+	}
 	if r.Host != "" {
-		p.line("Host: %s", safe(r.Host))
+		p.line("Host: %s | Fake-IP answers: %s", safe(r.Host), strings.ReplaceAll(r.DNS.FakeIP, "_", " "))
 	}
 	if r.DNSError != "" {
 		p.line("System DNS: %s", r.DNSError)

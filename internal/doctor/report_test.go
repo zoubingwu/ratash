@@ -16,9 +16,11 @@ func TestSplitVPN(t *testing.T) {
 	core := Settings{TUN: true, Device: "utun4", IPv6: true, TUNIPv6: true, DNSIPv6: true, Fake4: netip.MustParsePrefix("198.19.0.1/16"), Proxy: "http", Port: 7890}
 	const host = "service.example"
 	sys := system{
-		routes:    true,
-		resolve:   func(context.Context, string) ([]netip.Addr, string) { return []netip.Addr{v4, v6}, "" },
-		resolvers: func(context.Context, string) []netip.Addr { return []netip.Addr{netip.MustParseAddr("10.1.2.3")} },
+		routes:  true,
+		resolve: func(context.Context, string) ([]netip.Addr, string) { return []netip.Addr{v4, v6}, "" },
+		resolvers: func(context.Context, string) ([]netip.Addr, DNS) {
+			return []netip.Addr{netip.MustParseAddr("10.1.2.3")}, DNS{}
+		},
 		route: func(_ context.Context, ip netip.Addr) string {
 			switch {
 			case ip == v4 || ip.IsPrivate():
@@ -73,6 +75,53 @@ func TestSplitVPN(t *testing.T) {
 	check("", "unknown")
 	sys.route = func(context.Context, netip.Addr) string { return "utun7" }
 	check("", "outside", "fake_ip_bypass")
+}
+
+func TestResolverOutsideTUNDoesNotDetermineAnswers(t *testing.T) {
+	core := Settings{TUN: true, Device: "utun5", Fake4: netip.MustParsePrefix("198.18.0.1/16")}
+	quad := netip.MustParseAddr("fd7a:115c:a1e0::53")
+	sys := system{
+		routes: true,
+		resolvers: func(context.Context, string) ([]netip.Addr, DNS) {
+			return []netip.Addr{quad}, DNS{TailscaleVPN: "connected", TailscaleResolver: "default"}
+		},
+		route: func(_ context.Context, ip netip.Addr) string {
+			if ip == quad {
+				return "utun4"
+			}
+			return core.Device
+		},
+	}
+	// Passive doctor has no lookup or HTTPS callback.
+	if r := inspect(t.Context(), &core, "", sys); r.DNS.FakeIP != "not_tested" || len(r.Issues) != 0 {
+		t.Fatal(r)
+	}
+	fake, real := netip.MustParseAddr("198.18.0.4"), netip.MustParseAddr("192.0.2.1")
+	sys.probe = func(context.Context, string, netip.Addr, *Settings) *Response { return &Response{Status: 200} }
+	for _, tc := range []struct {
+		want string
+		ips  []netip.Addr
+	}{
+		{"observed", []netip.Addr{fake}},
+		{"not_observed", []netip.Addr{real}},
+		{"mixed", []netip.Addr{real, fake}},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			sys.resolve = func(context.Context, string) ([]netip.Addr, string) { return tc.ips, "" }
+			r := inspect(t.Context(), &core, "service.example", sys)
+			if r.Routing != "tun" || r.DNS.FakeIP != tc.want || len(r.Issues) != 0 ||
+				!slices.Contains(r.Warnings, "dns_outside_tun") {
+				t.Fatal(r)
+			}
+		})
+	}
+	sys.resolve = func(context.Context, string) ([]netip.Addr, string) { return []netip.Addr{fake}, "" }
+	sys.route = func(context.Context, netip.Addr) string { return core.Device }
+	r := inspect(t.Context(), &core, "nas.team.ts.net", sys)
+	if len(r.Issues) != 0 || !slices.Contains(r.Warnings, "tailscale_dns_inside_tun") ||
+		!slices.Contains(r.Warnings, "tailscale_fake_ip") {
+		t.Fatal(r)
+	}
 }
 
 func TestProbeBoundary(t *testing.T) {

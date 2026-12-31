@@ -87,6 +87,10 @@ Plain `doctor` checks local health without contacting external sites. On macOS i
 
 If connections show only IP addresses, check `connection_names` for a sample of up to 256 live connections. Open a connection or look at `host_source` in `connections list` to see how Ratash identified its destination. When the sniffed name differs, you can search for either name.
 
+On macOS, `network.dns` reports the Tailscale VPN state and whether its resolver is a default or split DNS candidate. With `--host`, `network.dns.fake_ip` shows whether the sampled answers fall in the Core’s Fake-IP ranges. A real IP can come from a local router, DNS filter or cache. Ratash can still recognize a name through sniffing when the application sends one.
+
+If `tailscale_fake_ip` appears for a device on your tailnet, check that the Tailscale resolver is reachable outside Ratash. For queries handled by the Core, scope both `dns.nameserver-policy` and the Fake-IP exclusion to your exact tailnet suffix. An exclusion alone can send private names to your default DNS server.
+
 Use `--host` with a bare domain to test system DNS and HTTPS. Ratash sends a credential-free HEAD request to `/` for up to two addresses per family and compares an existing local mixed, HTTP or SOCKS listener when available. These requests can expose your IP to the site. A response such as 401 or 403 confirms transport connectivity. It does not confirm application access. If system requests fail outside Ratash and the proxy works, check competing VPN routes and DNS for that host.
 
 An omitted `dns.ipv6` follows the merged `ipv6` setting. Explicit DNS settings take precedence. When either setting disables IPv6, doctor shows any system IPv6 answers without probing those addresses.
