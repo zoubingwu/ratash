@@ -55,6 +55,16 @@ func (d *Directory) Snapshot(ctx context.Context) Names {
 	}
 	d.names = names
 	d.expires = time.Now().Add(30 * time.Second)
+	if len(names) != 0 {
+		// The last connections view may have closed before the next lookup.
+		time.AfterFunc(time.Until(d.expires), func() {
+			d.mu.Lock()
+			defer d.mu.Unlock()
+			if !time.Now().Before(d.expires) {
+				d.names = nil
+			}
+		})
+	}
 	return d.names
 }
 

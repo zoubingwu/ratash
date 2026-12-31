@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"mime"
@@ -289,24 +291,56 @@ func DecodeConnections(frame []byte) (Connections, error) {
 	var snap struct {
 		UploadTotal, DownloadTotal uint64
 		Memory                     *uint64
-		Connections                []json.RawMessage
+		Connections                connectionRows
 	}
+	// The pinned Core emits one metadata object per row. Use it only
+	// as a capacity hint, since empty or malformed rows can lack one.
+	snap.Connections.rows = make([]Connection, 0, min(MaxConnections, bytes.Count(frame, []byte(`"metadata"`))))
 	if json.Unmarshal(frame, &snap) != nil {
 		return Connections{}, errInvalid
 	}
-	result := Connections{
-		Count: len(snap.Connections), UploadTotal: snap.UploadTotal, DownloadTotal: snap.DownloadTotal,
-		Memory: snap.Memory, Rows: make([]Connection, 0, min(MaxConnections, len(snap.Connections))),
+	return Connections{
+		Count: snap.Connections.count, Rows: snap.Connections.rows,
+		UploadTotal: snap.UploadTotal, DownloadTotal: snap.DownloadTotal, Memory: snap.Memory,
+	}, nil
+}
+
+type connectionRows struct {
+	count int
+	rows  []Connection
+}
+
+type connectionRecord struct {
+	ID, Rule, RulePayload string
+	Upload, Download      uint64
+	Chains                []string
+	Metadata              connectionMetadata
+}
+
+// Project each row immediately instead of copying the entire Core frame
+// into individual RawMessages. Keep counting after the projection limit.
+func (c *connectionRows) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	c.count, c.rows = 0, c.rows[:0]
+	start, err := dec.ReadToken()
+	if err != nil || start.Kind() == 'n' {
+		return err
 	}
-	for _, raw := range snap.Connections[:cap(result.Rows)] {
-		var r struct {
-			ID, Rule, RulePayload string
-			Upload, Download      uint64
-			Chains                []string
-			Metadata              connectionMetadata
+	if start.Kind() != '[' {
+		return errInvalid
+	}
+	var r connectionRecord
+	for dec.PeekKind() != ']' {
+		c.count++
+		if c.count > MaxConnections {
+			if err := dec.SkipValue(); err != nil {
+				return err
+			}
+			continue
 		}
-		if json.Unmarshal(raw, &r) != nil {
-			return Connections{}, errInvalid
+		clear(r.Chains)
+		r = connectionRecord{Chains: r.Chains[:0]}
+		if err := jsonv2.UnmarshalDecode(dec, &r); err != nil {
+			return err
 		}
 		m := r.Metadata
 		host, source, sniffed := m.name()
@@ -314,7 +348,7 @@ func DecodeConnections(frame []byte) (Connections, error) {
 		for i := range chain {
 			chain[i] = bounded(r.Chains[i])
 		}
-		result.Rows = append(result.Rows, Connection{
+		c.rows = append(c.rows, Connection{
 			ID: bounded(r.ID), Network: bounded(m.Network), Host: host,
 			HostSource: source, SniffedHost: sniffed, Source: m.source(source),
 			Process: bounded(m.Process[strings.LastIndexAny(m.Process, `/\`)+1:]),
@@ -323,7 +357,8 @@ func DecodeConnections(frame []byte) (Connections, error) {
 			Up: r.Upload, Down: r.Download,
 		})
 	}
-	return result, nil
+	_, err = dec.ReadToken()
+	return err
 }
 
 // Inbounds is the allowlisted subset of /configs needed by doctor. Listener

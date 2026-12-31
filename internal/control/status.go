@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/netip"
 	"reflect"
+	"slices"
 	"strconv"
 	"time"
 
@@ -177,7 +178,8 @@ func labelConnections(ctx context.Context, m object, lookup func(context.Context
 		return
 	}
 	type labeled struct {
-		mihomo.Connection
+		*mihomo.Connection
+		Process       string `json:"process,omitempty"`
 		TailscaleName string `json:"tailscale_name,omitempty"`
 	}
 	rows := m["connections"].([]mihomo.Connection)
@@ -212,9 +214,11 @@ func labelConnections(ctx context.Context, m object, lookup func(context.Context
 			continue
 		}
 		if display == nil {
+			// Share immutable Core rows even when just one needs a label.
 			display = make([]labeled, len(rows))
 			for j := range rows {
-				display[j].Connection = rows[j]
+				display[j].Connection = &rows[j]
+				display[j].Process = rows[j].Process
 			}
 			m["connections"] = display
 		}
@@ -361,6 +365,10 @@ func (s *Supervisor) status(connectionLimit int, now time.Time) object {
 	rows := []mihomo.Connection{}
 	if n := min(connectionLimit, len(t.flows.Rows)); n > 0 {
 		rows = t.flows.Rows[:n:n]
+		if n < len(t.flows.Rows) {
+			// A legacy subscriber retains its sample until the next delta.
+			rows = slices.Clone(rows)
+		}
 	}
 	return object{
 		"supervisor":     object{"lifecycle": lifecycle, "started_at_unix_ms": s.started.UnixMilli(), "uptime_seconds": int64(now.Sub(s.started) / time.Second), "health_reasons": reasons},
