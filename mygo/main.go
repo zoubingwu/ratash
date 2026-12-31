@@ -137,16 +137,7 @@ func (d *desktop) openWindow() {
 		// Drop the virtual lists and renderer allocations before tray idle.
 		d.trimLater()
 	})
-	d.win.OnMinimize(func() {
-		d.pauseMeter()
-		d.minimized = true
-		d.trayOnly.Store(!d.prefs.MenuBar || !d.prefs.Speed)
-		d.cancelRead()
-		d.history = history{}
-		if d.tab == connections || d.tab == proxies {
-			d.watch()
-		}
-	})
+	d.win.OnMinimize(d.minimize)
 	d.win.OnRestore(func() {
 		d.minimized = false
 		d.trayOnly.Store(false)

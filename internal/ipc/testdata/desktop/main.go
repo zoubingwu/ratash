@@ -46,7 +46,8 @@ func main() {
 				"core": object{"lifecycle": "unconfigured"}, "tun": object{"reason": "no_active_profile"}}
 			if op == "subscribe_connections" {
 				rows := make([]mihomo.Connection, 301)
-				rows[300].ID = "last"
+				last := "last.example.test"
+				rows[300].Host = &last
 				snapshot["connections"], snapshot["connection_count"] = rows, len(rows)
 			}
 			if send(1, "snapshot", snapshot) != nil {

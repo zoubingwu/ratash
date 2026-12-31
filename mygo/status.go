@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net"
@@ -33,12 +36,36 @@ type sample struct {
 	State string
 }
 
-type flows []flow
+type flows []connection
 
-// Replace the rows, including nullable fields, when a new list arrives.
-func (f *flows) UnmarshalJSON(b []byte) error {
-	clear(*f)
-	return json.Unmarshal(b, (*[]flow)(f))
+// Keep one immutable list shared by the subscription and the view. An
+// omitted connections field reuses it. A replacement never edits old rows.
+func (f *flows) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	start, err := dec.ReadToken()
+	if err != nil || start.Kind() == 'n' {
+		*f = nil
+		return err
+	}
+	if start.Kind() != '[' {
+		return errReply
+	}
+	hint := bytes.Count(dec.UnreadBuffer(), []byte(`"destination_ip"`))
+	rows := make(flows, 0, min(maxConnections, hint))
+	var r flow
+	for dec.PeekKind() != ']' {
+		if len(rows) >= maxConnections {
+			return errReply
+		}
+		clear(r.Chains)
+		r = flow{Chains: r.Chains[:0]}
+		if err := jsonv2.UnmarshalDecode(dec, &r); err != nil {
+			return err
+		}
+		rows = append(rows, r.project())
+	}
+	_, err = dec.ReadToken()
+	*f = rows
+	return err
 }
 
 type status struct {
@@ -94,17 +121,17 @@ type scope struct {
 }
 
 type flow struct {
-	ID, Network, Host, Rule string
-	HostSource              string `json:"host_source"`
-	SniffedHost             string `json:"sniffed_host"`
-	TailscaleName           string `json:"tailscale_name"`
-	Process                 string
-	IP                      string `json:"destination_ip"`
-	Port                    string `json:"destination_port"`
-	Chains                  []string
-	Payload                 string `json:"rule_payload"`
-	Upload                  uint64 `json:"upload_bytes"`
-	Download                uint64 `json:"download_bytes"`
+	Network, Host, Rule string
+	HostSource          string `json:"host_source"`
+	SniffedHost         string `json:"sniffed_host"`
+	TailscaleName       string `json:"tailscale_name"`
+	Process             string
+	IP                  string `json:"destination_ip"`
+	Port                string `json:"destination_port"`
+	Chains              []string
+	Payload             string `json:"rule_payload"`
+	Upload              uint64 `json:"upload_bytes"`
+	Download            uint64 `json:"download_bytes"`
 }
 
 type connection struct {
@@ -201,12 +228,12 @@ func (w *subscription) merge(f streamFrame) (status, error) {
 	// A proxy update is a one-shot event, never part of the next merge.
 	w.current.Changes = nil
 	if json.Unmarshal(data, &w.current) != nil || w.current.Supervisor.Lifecycle == "" ||
-		w.current.Core.Lifecycle == "" || len(w.current.Connections) > maxConnections || !w.current.Changes.valid() {
+		w.current.Core.Lifecycle == "" || !w.current.Changes.valid() {
 		return status{}, errReply
 	}
 	w.seq = item.Sequence
 	w.current.at = item.Timestamp
-	// JSON reuses slice backing arrays on the next delta.
+	// Health is decoded in place on the next delta.
 	s := w.current
 	w.current.Changes = nil
 	s.Supervisor.Health = slices.Clone(s.Supervisor.Health)
@@ -249,6 +276,10 @@ func (cl *client) stream(ctx context.Context, op string, emit func(update) bool,
 		if err := p.read(&buf, &frame); err != nil {
 			return err
 		}
+		// A long-lived subscription can outlast a large connection burst.
+		if full && cap(buf) > max(256<<10, 4*(len(frame.Item.Snapshot)+len(frame.Item.Event))) {
+			buf = nil
+		}
 		// Older V1 servers reject an unknown operation either before or
 		// after decoding the request ID. Only fall back before a baseline.
 		if (op == proxyFeed || op == fullFeed) && w.current.at == 0 && frame.Version == 1 &&
@@ -281,11 +312,8 @@ func (cl *client) stream(ctx context.Context, op string, emit func(update) bool,
 			continue
 		}
 		var rows []connection
-		if full && len(s.Connections) != 0 {
-			rows = make([]connection, len(s.Connections))
-			for i, f := range s.Connections {
-				rows[i] = f.project()
-			}
+		if full {
+			rows = s.Connections
 		}
 		s.Connections = nil
 		changes := s.Changes

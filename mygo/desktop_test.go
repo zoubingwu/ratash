@@ -124,11 +124,21 @@ func TestStatusDeltaAndRecovery(t *testing.T) {
 	f.Item.Kind, f.Item.Sequence = "event", 2
 	f.Item.Event = json.RawMessage(`{"selected_node":null,"connections":[{"host":null,"destination_ip":"192.0.2.2"}]}`)
 	next, err := stream.merge(f)
-	if err != nil || next.key() != first.key() || next.Node.Value.ID != "" || next.Connections[0].project().destination != "192.0.2.2" {
+	if err != nil || next.key() != first.key() || next.Node.Value.ID != "" || next.Connections[0].destination != "192.0.2.2" {
 		t.Fatal("failed to distinguish omitted and null fields", err)
 	}
 	if _, err := stream.merge(f); err == nil {
 		t.Fatal("replayed a sequence")
+	}
+	f.Item.Sequence, f.Item.Event = 3, json.RawMessage(`{}`)
+	same, err := stream.merge(f)
+	if err != nil || len(same.Connections) != 1 || &same.Connections[0] != &next.Connections[0] || first.Connections[0].destination != "before" {
+		t.Fatal("omitted list rebuilt or overwrote a displayed connection")
+	}
+	f.Item.Sequence, f.Item.Event = 4, json.RawMessage(`{"connections":[]}`)
+	empty, err := stream.merge(f)
+	if err != nil || cap(empty.Connections) != 0 {
+		t.Fatal("empty list retained the previous connections")
 	}
 	d := testDesktop()
 	d.receive(update{status: first})
@@ -176,6 +186,10 @@ func TestIPv6ConnectionDetails(t *testing.T) {
 	view.Advance(time.Second)
 	if d.sheet.flow.destination != peer.IP || !view.HasText("[fd7a:115c:a1e0::9]:22") || !view.HasText("Copy IP") {
 		t.Fatal(view.Texts())
+	}
+	d.minimize()
+	if d.flows != nil || d.matches != nil || d.sheet.flow.destination != peer.IP {
+		t.Fatal("minimize should retain only the open connection detail")
 	}
 }
 

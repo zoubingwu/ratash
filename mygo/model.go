@@ -203,6 +203,21 @@ func (d *desktop) clearWindow() {
 	d.art.clear()
 }
 
+func (d *desktop) minimize() {
+	d.pauseMeter()
+	d.minimized = true
+	d.trayOnly.Store(!d.prefs.MenuBar || !d.prefs.Speed)
+	d.cancelRead()
+	d.history = history{}
+	if d.tab == connections {
+		d.flows, d.matches = nil, nil
+		d.trimLater()
+	}
+	if d.tab == connections || d.tab == proxies {
+		d.watch()
+	}
+}
+
 func (d *desktop) watch() {
 	if d.client == nil {
 		return
@@ -384,7 +399,14 @@ func (d *desktop) receive(u update) {
 	}
 	switch d.tab {
 	case connections:
+		// Coalesce cleanup after large bursts, never on ordinary updates.
+		if len(d.flows) >= 4096 && len(d.flows) > 4*len(u.rows) {
+			d.trimLater()
+		}
 		d.flows = u.rows
+		if cap(d.matches) > max(256, 4*len(d.flows)) {
+			d.matches = nil
+		}
 		d.filter(false)
 	case logs:
 		d.load()
