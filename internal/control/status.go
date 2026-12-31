@@ -25,6 +25,42 @@ type telemetry struct {
 	streams map[string]string
 }
 
+func (t *telemetry) connectionHealth(now time.Time) string {
+	health := t.streams["connections"]
+	if health == "" {
+		return "disconnected"
+	}
+	if health == "healthy" && now.UnixMilli()-t.flowsAt > 10000 {
+		return "stale"
+	}
+	return health
+}
+
+// Keep destination names and addresses out of doctor snapshots.
+func (t *telemetry) connectionNames() object {
+	var named, ipOnly, sniffed, fake int
+	for _, row := range t.flows.Rows {
+		switch row.HostSource {
+		case "ip_only":
+			ipOnly++
+			continue
+		case "sniffed":
+			sniffed++
+		case "fake_ip":
+			fake++
+		}
+		if row.Host != nil {
+			named++
+		}
+	}
+	n := len(t.flows.Rows)
+	return object{
+		"sampled": n, "total": t.flows.Count, "truncated": n < t.flows.Count,
+		"named": named, "ip_only": ipOnly, "unknown": n - named - ipOnly,
+		"sniffed": sniffed, "fake_ip": fake, "observed_at_unix_ms": t.flowsAt,
+	}
+}
+
 func (s *Supervisor) stream(ctx context.Context, kind, state string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -124,26 +160,40 @@ func (s *Supervisor) Status() object {
 	return s.status(true, time.Now())
 }
 
+func (s *Supervisor) doctorSnapshot(ctx context.Context) object {
+	id, settings := s.doctorSettings(ctx)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	m := s.status(false, now)
+	if settings != nil && s.instance == id.Instance && s.st.Generation == id.Generation && s.pid == id.PID {
+		m["network"] = settings
+	}
+	health := s.telemetry.connectionHealth(now)
+	m["stream_health"].(map[string]string)["connections"] = health
+	if health == "healthy" && m["core"].(object)["lifecycle"] == "ready" {
+		m["connection_names"] = s.telemetry.connectionNames()
+	}
+	return m
+}
+
 // Keep controller I/O off the regular status path and outside both locks.
 // A busy or replaced Core supplies no listener ownership evidence.
-func (s *Supervisor) doctorSnapshot(ctx context.Context) object {
+func (s *Supervisor) doctorSettings(ctx context.Context) (InstanceIdentity, *doctor.Settings) {
 	if !s.tx.TryLock() {
-		return s.Status()
+		return InstanceIdentity{}, nil
 	}
 	core, cfg := s.core, s.applied
 	id := s.Identity()
 	s.tx.Unlock()
 	if id.Instance == 0 || cfg == nil {
-		return s.Status()
+		return id, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	in, err := core.Inbounds(ctx)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	m := s.status(false, time.Now())
-	if err != nil || s.instance != id.Instance || s.st.Generation != id.Generation || s.pid != id.PID {
-		return m
+	if err != nil {
+		return id, nil
 	}
 	settings := doctor.Settings{
 		TUN: *in.TUN.Enable, Device: in.TUN.Device, IPv6: in.IPv6, TUNIPv6: len(in.TUN.Inet6) > 0,
@@ -157,8 +207,7 @@ func (s *Supervisor) doctorSnapshot(ctx context.Context) object {
 	case in.SOCKS >= 1024:
 		settings.Proxy, settings.Port = "socks5", in.SOCKS
 	}
-	m["network"] = settings
-	return m
+	return id, &settings
 }
 
 func Stopped() object {

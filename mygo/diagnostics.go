@@ -186,6 +186,12 @@ func (d *desktop) detail(c *ui.Context, s *sheet) {
 		value = func() string { return f.destination }
 		ui.Scroll(c).MaxHeight(320).Gap(15).Children(func() {
 			d.field(c, "Destination", f.destination, p.ink)
+			if f.source != "" {
+				d.field(c, "Name source", f.source, p.ink)
+			}
+			if f.sniffedHost != "" {
+				d.field(c, "Sniffed host", f.sniffedHost, p.ink)
+			}
 			d.field(c, "Address", f.address, p.ink)
 			d.field(c, "Network", f.network, p.ink)
 			d.field(c, "Matched rule", fallback(f.rule, "—"), p.ink)

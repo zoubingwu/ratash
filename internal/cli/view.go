@@ -181,7 +181,8 @@ func project(kind string, m object) bool {
 		}
 		for _, v := range array(m["observations"]) {
 			row := obj(v)
-			fields(row, "id", "network", "destination_port", "rule", "rule_payload", "chains", "local_rule")
+			fields(row, "id", "network", "host", "host_source", "sniffed_host", "destination_port",
+				"rule", "rule_payload", "chains", "local_rule")
 			fields(obj(row["local_rule"]), "index", "rule_string", "policy_target")
 		}
 		for _, v := range array(m["static_candidates"]) {

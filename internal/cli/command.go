@@ -36,7 +36,7 @@ var commands = []command{
 	{"stop", "Stop the Supervisor and its Managed Core", "stop", "lifecycle", nil},
 	{"restart", "Restart the Supervisor and restore its committed runtime", "restart", "lifecycle", nil},
 	{"route", "Inspect routing evidence", "", "", nil},
-	{"route explain", "Show observed routes and possible static rules for one host", "route_explain", "route", []argument{{"host", "Destination host without scheme, path or port"}}},
+	{"route explain", "Show observed routes and possible static rules for one host", "route_explain", "route", []argument{{"host", "Destination or sniffed host without scheme, path or port"}}},
 	{"connections", "Inspect active connections", "", "", nil},
 	{"connections list", "List a bounded snapshot of active connections", "get_status", "connections", nil},
 	{"doctor", "Check local health and routing, optionally probe one host", "doctor_snapshot", "doctor", nil},

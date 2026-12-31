@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -220,6 +221,46 @@ func (p printer) rules(m object) {
 	}
 }
 
+func connectionDestination(row object) string {
+	host, addr := str(row["host"]), str(row["destination_ip"])
+	if addr == "" || host == addr {
+		addr, host = host, ""
+	}
+	if addr == "" {
+		return "unknown"
+	}
+	if port := str(row["destination_port"]); port != "" {
+		addr = net.JoinHostPort(addr, port)
+	}
+	if host != "" {
+		return safe(host + " (" + addr + ")")
+	}
+	return safe(addr)
+}
+
+func connectionRule(row object) string {
+	return strings.TrimSpace(text(row["rule"]) + " " + safe(str(row["rule_payload"])))
+}
+
+func nameSource(row object) string {
+	source := str(row["host_source"])
+	switch source {
+	case "":
+		return ""
+	case "fake_ip":
+		source = "Fake-IP"
+	case "ip_only":
+		source = "IP only"
+	case "dns_mapping":
+		source = "DNS mapping"
+	}
+	detail := " | Name source: " + safe(source)
+	if sniffed := str(row["sniffed_host"]); sniffed != "" {
+		detail += " | Sniffed: " + safe(sniffed)
+	}
+	return detail
+}
+
 func human(w io.Writer, kind string, m object) error {
 	p := printer{bufio.NewWriter(w)}
 	if generation := m["runtime_generation"]; generation != nil {
@@ -246,7 +287,11 @@ func human(w io.Writer, kind string, m object) error {
 		p.line("%s: %s | stream=%s | truncated=%s", text(m["host"]), text(m["evidence"]), text(m["stream_health"]), yes(m["truncated"]))
 		for _, v := range array(m["observations"]) {
 			r := obj(v)
-			p.line("Observed: %s %s | %s", text(r["rule"]), text(r["rule_payload"]), joined(r["chains"]))
+			detail := nameSource(r)
+			if r["sniffed_host"] != nil {
+				detail = " | Destination: " + text(r["host"]) + detail
+			}
+			p.line("Observed: %s | %s%s", connectionRule(r), joined(r["chains"]), detail)
 			if local := obj(r["local_rule"]); local != nil {
 				p.line("Local rule %s: %s", text(local["index"]), text(local["rule_string"]))
 			}
@@ -259,11 +304,17 @@ func human(w io.Writer, kind string, m object) error {
 		p.line("Connection stream: %s | Truncated: %s", text(m["stream_health"]), yes(m["truncated"]))
 		for _, v := range array(m["connections"]) {
 			r := obj(v)
-			p.line("%s %s %s:%s | %s %s | %s", text(r["network"]), text(r["host"]), text(r["destination_ip"]), text(r["destination_port"]), text(r["rule"]), text(r["rule_payload"]), joined(r["chains"]))
+			p.line("%s %s | %s | %s%s", text(r["network"]), connectionDestination(r),
+				connectionRule(r), joined(r["chains"]), nameSource(r))
 		}
 	case "doctor":
 		p.status(m)
 		p.line("TUN reported effective: %s", yes(obj(m["tun"])["effective"]))
+		if names := obj(m["connection_names"]); names != nil {
+			p.line("Connections sampled: %s of %s | Named: %s (Fake-IP: %s, sniffed: %s) | IP only: %s | Unknown: %s",
+				text(names["sampled"]), text(names["total"]), text(names["named"]), text(names["fake_ip"]),
+				text(names["sniffed"]), text(names["ip_only"]), text(names["unknown"]))
+		}
 		if report, ok := m["network"].(doctor.Report); ok {
 			p.network(report)
 		}

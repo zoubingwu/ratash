@@ -7,6 +7,7 @@
       "metadata": {
         "destinationIP": "93.184.216.34",
         "destinationPort": "443",
+        "dnsMode": "fake-ip",
         "host": "example.com",
         "network": "tcp"
       },
@@ -21,7 +22,8 @@
       "id": "fixture-direct",
       "metadata": {
         "destinationIP": "1.1.1.1",
-        "destinationPort": "53",
+        "destinationPort": "443",
+        "dnsMode": "normal",
         "host": "",
         "network": "udp",
         "sniffHost": "dns.google"
@@ -30,6 +32,42 @@
       "rulePayload": "",
       "start": "2026-08-03T10:00:01.000000+08:00",
       "upload": 64
+    },
+    {
+      "chains": ["DIRECT"],
+      "id": "fixture-ip",
+      "metadata": {
+        "destinationIP": "192.0.2.19",
+        "destinationPort": "8090",
+        "dnsMode": "normal",
+        "network": "tcp"
+      },
+      "rule": "MATCH"
+    },
+    {
+      "chains": ["Manual"],
+      "id": "fixture-sniffed",
+      "metadata": {
+        "destinationPort": "443",
+        "dnsMode": "normal",
+        "host": "web.example.test",
+        "sniffHost": "web.example.test",
+        "network": "tcp"
+      },
+      "rule": "MATCH"
+    },
+    {
+      "chains": ["Manual"],
+      "id": "fixture-distinct",
+      "metadata": {
+        "destinationIP": "192.0.2.123",
+        "destinationPort": "443",
+        "dnsMode": "normal",
+        "host": "mapped.example.test",
+        "sniffHost": "different.example.test",
+        "network": "tcp"
+      },
+      "rule": "MATCH"
     }
   ],
   "downloadTotal": 8192,

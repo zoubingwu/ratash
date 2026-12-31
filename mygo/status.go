@@ -93,6 +93,8 @@ type scope struct {
 
 type flow struct {
 	ID, Network, Host, Rule string
+	HostSource              string `json:"host_source"`
+	SniffedHost             string `json:"sniffed_host"`
 	IP                      string `json:"destination_ip"`
 	Port                    string `json:"destination_port"`
 	Chains                  []string
@@ -102,12 +104,22 @@ type flow struct {
 }
 
 type connection struct {
-	destination, address, network, rule, chain string
-	upload, download                           uint64
+	destination, source, address, network, rule, chain string
+	sniffedHost                                        string
+	upload, download                                   uint64
+}
+
+var nameSources = map[string]string{
+	"fake_ip": "Fake-IP", "dns_mapping": "DNS mapping", "hosts": "Hosts",
+	"sniffed": "Sniffed", "ip_only": "IP only", "unknown": "Unknown",
 }
 
 func (f flow) project() connection {
-	c := connection{f.Host, f.IP, strings.ToUpper(f.Network), f.Rule, "", f.Upload, f.Download}
+	c := connection{
+		destination: f.Host, source: nameSources[f.HostSource], sniffedHost: f.SniffedHost,
+		address: f.IP, network: strings.ToUpper(f.Network),
+		rule: f.Rule, upload: f.Upload, download: f.Download,
+	}
 	if c.destination == "" {
 		c.destination = f.IP
 	}

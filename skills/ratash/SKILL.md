@@ -34,6 +34,7 @@ Only use `logs config` or `logs clear` with explicit authorization. These writes
 
 - Run `ratash doctor --json` and inspect `healthy` and `issues`. Use `ratash status --json` for the Active Profile, Core, TUN and Runtime Generation. If the Supervisor is unavailable, report that. Starting it may reconnect TUN.
 - Plain doctor does not test external connectivity. When authorized to send DNS and HTTPS requests, run `ratash doctor --host github.com --json` with the affected domain. Inspect `network.paths`, `network.proxy`, `network.warnings` and `network.findings`. On macOS, route lookups show the expected interface for each destination. Resolver candidates and split routes alone do not establish failure. A missing proxy comparison or unknown route leaves attribution open. A 401 or 403 proves HTTPS responded, without proving application access.
+- For missing names, compare `connection_names.ip_only` with `sampled` and check `truncated`. These counts cover the whole sample, even with `--host`. Older Supervisors may omit the counts and name sources.
 - For a site, use the bare host while the request is active. Substitute the requested host in these examples.
 
 ```sh
@@ -44,6 +45,8 @@ ratash rule list --filter github.com --limit 10 --json
 ```
 
 Only `evidence=observed` identifies a live route. Report the matched rule and proxy chain. Static candidates can miss provider and IP rules. If evidence is unknown, stale or truncated, state the limit. For a reproduction use `ratash logs --follow --filter github.com --timeout 15s --json`. Avoid sharing unrelated destinations.
+
+Inspect `host_source` before attributing an IP-only connection to DNS. A `sniffed` name can still match domain rules without a Fake-IP. If `sniffed_host` differs from `host`, report both. For a known TLS service outside the configured ports, a local override such as `sniffer: {sniff: {TLS: {ports: [443, 8443, 9443]}}}` adds 9443 to the defaults. Keep existing custom ports because lists are replaced. Only preview this change when requested. Traffic with no visible server name can remain IP-only.
 
 - For slow traffic, use `ratash proxy groups --limit 10 --json` then `ratash proxy list "$group" --sort delay --limit 10 --json`. Compare fresh successful readings. If a new test is requested, run `ratash latency probe "$node" --wait --json`. Check `completed`, `failed` and `timed_out`. Omitting the Node schedules all eligible Nodes.
 - For subscriptions, inspect `ratash profile list --limit 10 --json`. Use `--offset` to continue truncated lists and check the generation again before editing.

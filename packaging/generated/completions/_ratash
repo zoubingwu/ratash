@@ -419,7 +419,7 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
 (list)
 _arguments "${_arguments_options[@]}" : \
-'--host=[Match a destination host exactly]:HOST:_default' \
+'--host=[Match a destination or sniffed host exactly]:HOST:_default' \
 '--limit=[Limit the number of records]:COUNT:_default' \
 '--json[Emit a versioned JSON document or NDJSON stream]' \
 '-h[Print help]' \

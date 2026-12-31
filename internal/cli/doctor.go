@@ -8,6 +8,7 @@ import (
 )
 
 func diagnose(ctx context.Context, call callFunc, m object, host string) (object, *failure) {
+	names := obj(m["connection_names"])
 	var settings *doctor.Settings
 	if network := obj(m["network"]); network != nil {
 		raw, err := json.Marshal(network)
@@ -53,6 +54,10 @@ func diagnose(ctx context.Context, call callFunc, m object, host string) (object
 		issues = append(issues, "selection_restore_pending")
 	}
 	fields(m, "supervisor", "core", "tun", "active_profile", "runtime_generation", "runtime_apply", "stream_health", "probe_queue", "selection_restore_pending")
+	if names != nil && streams["connections"] == "healthy" {
+		fields(names, "sampled", "total", "truncated", "named", "ip_only", "unknown", "sniffed", "fake_ip", "observed_at_unix_ms")
+		m["connection_names"] = names
+	}
 	if host != "" || core["lifecycle"] == "ready" {
 		report := doctor.Inspect(ctx, settings, host)
 		if host != "" {

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/zoubingwu/ratash/internal/config"
+	"github.com/zoubingwu/ratash/internal/mihomo"
 )
 
 // Explain only observations from the current connection stream. The separate
@@ -14,14 +15,9 @@ func (s *Supervisor) explain(host string) (object, *failure) {
 		return nil, fail("usage", "Expected a destination host")
 	}
 	s.mu.Lock()
-	st, flows, at, health := s.st, s.telemetry.flows, s.telemetry.flowsAt, s.telemetry.streams["connections"]
+	st, flows, at := s.st, s.telemetry.flows, s.telemetry.flowsAt
+	health := s.telemetry.connectionHealth(time.Now())
 	s.mu.Unlock()
-	if health == "" {
-		health = "disconnected"
-	}
-	if health == "healthy" && time.Now().UnixMilli()-at > 10000 {
-		health = "stale"
-	}
 	const limit = 8
 	evidence := "unknown"
 	observed := []object{}
@@ -29,7 +25,7 @@ func (s *Supervisor) explain(host string) (object, *failure) {
 	truncated := flows.Count > len(flows.Rows)
 	if health == "healthy" {
 		for _, flow := range flows.Rows {
-			if flow.Host == nil || !strings.EqualFold(strings.TrimSuffix(*flow.Host, "."), strings.TrimSuffix(host, ".")) {
+			if flow.Host == nil || !mihomo.MatchesHost(host, *flow.Host, flow.SniffedHost) {
 				continue
 			}
 			if len(observed) == limit {
@@ -40,7 +36,14 @@ func (s *Supervisor) explain(host string) (object, *failure) {
 			if flow.Payload != nil {
 				payload = *flow.Payload
 			}
-			observed = append(observed, object{"id": flow.ID, "network": flow.Network, "destination_port": flow.Port, "rule": flow.Rule, "rule_payload": payload, "chains": flow.Chains})
+			row := object{
+				"id": flow.ID, "network": flow.Network, "destination_port": flow.Port,
+				"rule": flow.Rule, "rule_payload": payload, "chains": flow.Chains, "host_source": flow.HostSource,
+			}
+			if flow.SniffedHost != "" {
+				row["host"], row["sniffed_host"] = *flow.Host, flow.SniffedHost
+			}
+			observed = append(observed, row)
 			evidence = "observed"
 		}
 	}

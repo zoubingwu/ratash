@@ -158,16 +158,18 @@ func (c *Client) Subscribe(ctx context.Context, kind string, opened func(), rece
 }
 
 type Connection struct {
-	ID      string   `json:"id"`
-	Network string   `json:"network"`
-	Host    *string  `json:"host"`
-	IP      *string  `json:"destination_ip"`
-	Port    *string  `json:"destination_port"`
-	Chains  []string `json:"chains"`
-	Rule    string   `json:"rule"`
-	Payload *string  `json:"rule_payload"`
-	Up      uint64   `json:"upload_bytes"`
-	Down    uint64   `json:"download_bytes"`
+	ID          string   `json:"id"`
+	Network     string   `json:"network"`
+	Host        *string  `json:"host"`
+	HostSource  string   `json:"host_source"`
+	SniffedHost string   `json:"sniffed_host,omitempty"`
+	IP          *string  `json:"destination_ip"`
+	Port        *string  `json:"destination_port"`
+	Chains      []string `json:"chains"`
+	Rule        string   `json:"rule"`
+	Payload     *string  `json:"rule_payload"`
+	Up          uint64   `json:"upload_bytes"`
+	Down        uint64   `json:"download_bytes"`
 }
 
 type Connections struct {
@@ -175,6 +177,16 @@ type Connections struct {
 	UploadTotal, DownloadTotal uint64
 	Memory                     *uint64
 	Rows                       []Connection
+}
+
+// MatchesHost includes the name used for domain rules when it differs from
+// the destination retained by the Core.
+func MatchesHost(query, host, sniffed string) bool {
+	return sameHost(query, host) || sameHost(query, sniffed)
+}
+
+func sameHost(a, b string) bool {
+	return a != "" && b != "" && strings.EqualFold(strings.TrimSuffix(a, "."), strings.TrimSuffix(b, "."))
 }
 
 func bounded(s string) string {
@@ -192,6 +204,42 @@ func optional(s string) *string {
 	return &s
 }
 
+type connectionMetadata struct {
+	Network, Host, SniffHost, DNSMode, DestinationIP, DestinationPort string
+}
+
+// With override-destination, Mihomo copies sniffHost into host and resets
+// dnsMode. Otherwise the name used for rules can differ from the destination.
+func (m connectionMetadata) name() (*string, string, string) {
+	name := m.Host
+	if name == "" {
+		name = m.SniffHost
+	}
+	if name == "" {
+		if m.DestinationIP != "" {
+			return nil, "ip_only", ""
+		}
+		return nil, "unknown", ""
+	}
+	host := optional(name)
+	source := "unknown"
+	switch {
+	case net.ParseIP(strings.Trim(name, "[]")) != nil:
+		if m.SniffHost == "" || sameHost(name, m.SniffHost) {
+			return host, "ip_only", ""
+		}
+	case sameHost(name, m.SniffHost):
+		return host, "sniffed", ""
+	case m.DNSMode == "fake-ip":
+		source = "fake_ip"
+	case m.DNSMode == "redir-host":
+		source = "dns_mapping"
+	case m.DNSMode == "hosts":
+		source = "hosts"
+	}
+	return host, source, bounded(m.SniffHost)
+}
+
 func DecodeConnections(frame []byte) (Connections, error) {
 	var snap struct {
 		UploadTotal, DownloadTotal uint64
@@ -207,20 +255,24 @@ func DecodeConnections(frame []byte) (Connections, error) {
 			ID, Rule, RulePayload string
 			Upload, Download      uint64
 			Chains                []string
-			Metadata              struct{ Network, Host, SniffHost, DestinationIP, DestinationPort string }
+			Metadata              connectionMetadata
 		}
 		if json.Unmarshal(raw, &r) != nil {
 			return Connections{}, errInvalid
 		}
 		m := r.Metadata
-		if m.Host == "" {
-			m.Host = m.SniffHost
-		}
+		host, source, sniffed := m.name()
 		chain := make([]string, min(16, len(r.Chains)))
 		for i := range chain {
 			chain[i] = bounded(r.Chains[i])
 		}
-		result.Rows = append(result.Rows, Connection{bounded(r.ID), bounded(m.Network), optional(m.Host), optional(m.DestinationIP), optional(m.DestinationPort), chain, bounded(r.Rule), optional(r.RulePayload), r.Upload, r.Download})
+		result.Rows = append(result.Rows, Connection{
+			ID: bounded(r.ID), Network: bounded(m.Network), Host: host,
+			HostSource: source, SniffedHost: sniffed,
+			IP: optional(m.DestinationIP), Port: optional(m.DestinationPort),
+			Chains: chain, Rule: bounded(r.Rule), Payload: optional(r.RulePayload),
+			Up: r.Upload, Down: r.Download,
+		})
 	}
 	return result, nil
 }

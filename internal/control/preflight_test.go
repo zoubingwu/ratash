@@ -319,6 +319,39 @@ func TestRouteEvidence(t *testing.T) {
 	if stale["stream_health"] != "stale" || stale["evidence"] != "unknown" {
 		t.Fatal(stale)
 	}
+	if result := f.call(0, "doctor"); result["connection_names"] != nil {
+		t.Fatal("stale connection counts", result)
+	}
+}
+
+func TestConnectionNameEvidence(t *testing.T) {
+	f := cliSession(t)
+	f.apply("profile", "add", f.url)
+	observedRoute(t, f)
+	result := f.call(0, "doctor")
+	names, _ := result["connection_names"].(object)
+	if names["sampled"] != float64(5) || names["named"] != float64(4) || names["ip_only"] != float64(1) ||
+		names["sniffed"] != float64(2) || names["fake_ip"] != float64(1) || result["connections"] != nil {
+		t.Fatal(result)
+	}
+	rows := f.call(0, "connections", "list")["connections"].([]any)
+	sources := []string{"fake_ip", "sniffed", "ip_only", "sniffed", "unknown"}
+	if len(rows) != len(sources) {
+		t.Fatal(rows)
+	}
+	for i, want := range sources {
+		if rows[i].(object)["host_source"] != want {
+			t.Fatal(rows)
+		}
+	}
+	for _, host := range []string{"mapped.example.test", "DIFFERENT.example.test."} {
+		matches := f.call(0, "connections", "list", "--host", host)["connections"].([]any)
+		route := f.call(0, "route", "explain", host)
+		if len(matches) != 1 || matches[0].(object)["host"] != "mapped.example.test" ||
+			matches[0].(object)["sniffed_host"] != "different.example.test" || route["evidence"] != "observed" {
+			t.Fatal(matches, route)
+		}
+	}
 }
 
 func TestDoctorDoesNotConnect(t *testing.T) {
